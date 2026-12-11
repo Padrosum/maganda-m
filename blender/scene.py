@@ -1,9 +1,10 @@
-"""Vitrin sahnesi: şehir + chopper, gün batımı ışığı, kameralar.
+"""Vitrin sahnesi: şehir + altı motor başlangıç ızgarasında, gün batımı, kameralar.
 
   blender -b -P blender/scene.py            # sahneyi kurar, kaydeder, görselleri çeker
   blender blender/pmg_sahne.blend           # Blender'da açıp incelemek için
 
-Çıktılar: web/icon-192.png, web/icon-512.png, web/cover.jpg (itch/paylaşım kapağı)
+Çıktılar: renders/kapak.png, renders/simge_ham.png; tools/icons.py bunlardan
+web/icon-192.png, web/icon-512.png ve web/cover.jpg üretir.
 """
 
 import math
@@ -22,6 +23,7 @@ sc = bpy.context.scene
 sc.render.engine = "BLENDER_EEVEE"
 sc.view_settings.view_transform = "AgX"
 sc.view_settings.look = "AgX - Punchy"
+sc.view_settings.exposure = 0.7
 try:
     sc.eevee.use_shadows = True
     sc.eevee.use_raytracing = True
@@ -30,29 +32,37 @@ except AttributeError:
 
 bpy.ops.import_scene.gltf(filepath=os.path.join(lib.ASSETS, "city.glb"))
 city = [o for o in bpy.context.selected_objects]
-bpy.ops.import_scene.gltf(filepath=os.path.join(lib.ASSETS, "chopper.glb"))
-bike_objs = {o.name: o for o in bpy.context.selected_objects}
-root = bike_objs["PMG_Chopper"]
-arm = bike_objs["Rider_Armature"]
-
-# Motoru spawn noktasına koy
 import json  # noqa: E402
 
 tr = json.load(open(os.path.join(lib.ASSETS, "track.json")))
 pts = [Vector((p[0], -p[1], 0)) for p in tr["points"]]
 fwd = (pts[3] - pts[0]).normalized()
-pos = pts[0] - fwd * 14 + Vector((0, 0, 0.02))
-root.location = pos
-root.rotation_mode = "XYZ"
-root.rotation_euler = Euler((0, 0, math.atan2(fwd.y, fwd.x) - math.pi / 2))
+side = Vector((-fwd.y, fwd.x, 0))  # sol
+yaw = math.atan2(fwd.y, fwd.x) - math.pi / 2
 
-# Sürücü pozu: hafif sola dönüş + gaz
-act = bpy.data.actions.get("Ride")
-arm.animation_data_create()
-arm.animation_data.action = act
-if getattr(arm.animation_data, "action_suitable_slots", None):
-    arm.animation_data.action_slot = arm.animation_data.action_suitable_slots[0]
+# Başlangıç ızgarası: altı motor, iki sıra, kademeli
+GRID = ["panigale", "zx6r", "hayabusa", "zx4rr", "mt25", "chopper"]
+grid0 = pts[0] - fwd * 6
+bikes = {}
+for k, bid in enumerate(GRID):
+    before = set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(lib.ASSETS, f"{bid}.glb"))
+    objs = list(bpy.context.selected_objects)
+    root = [o for o in objs if o.name.startswith("PMG_")][0]
+    arm = [o for o in objs if o.name.startswith("Rider_Armature")][0]
+    new = [a for a in bpy.data.actions if a not in before]
+    ride = [a for a in new if a.name.startswith("Ride")][0]
+    row, col = k // 2, k % 2
+    root.location = grid0 - fwd * (row * 3.4 + col * 1.3) + side * (1.7 if col == 0 else -1.7) + Vector((0, 0, 0.02))
+    root.rotation_mode = "XYZ"
+    root.rotation_euler = Euler((0, 0, yaw))
+    arm.animation_data_create()
+    arm.animation_data.action = ride
+    if getattr(arm.animation_data, "action_suitable_slots", None):
+        arm.animation_data.action_slot = arm.animation_data.action_suitable_slots[0]
+    bikes[bid] = (root, arm, objs)
 sc.frame_set(1)
+pos = bikes["panigale"][0].location.copy()
 
 # Dünya: degrade gökyüzü (oyundakiyle aynı renkler)
 world = bpy.data.worlds.new("PMG_Gok")
@@ -83,19 +93,6 @@ sc.collection.objects.link(sun)
 d = Vector((-0.55, -0.82, 0.16)).normalized()
 sun.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
 
-# Far ışığı (vitrin için gerçek ışık)
-spot_d = bpy.data.lights.new("Far", "SPOT")
-spot_d.energy = 300
-spot_d.color = (1, 0.9, 0.75)
-spot_d.spot_size = math.radians(50)
-spot = bpy.data.objects.new("Far", spot_d)
-sc.collection.objects.link(spot)
-hl = bike_objs.get("Headlight")
-bpy.context.view_layer.update()
-spot.matrix_world = hl.matrix_world.copy()
-spot.rotation_euler = (hl.matrix_world.to_quaternion() @ Euler((math.radians(-90), 0, 0)).to_quaternion()).to_euler()
-
-
 def cam(name, loc, target, lens):
     c = bpy.data.cameras.new(name)
     c.lens = lens
@@ -107,9 +104,9 @@ def cam(name, loc, target, lens):
     return o
 
 
-side = Vector((-fwd.y, fwd.x, 0))
-c_cover = cam("Kamera_Kapak", pos + fwd * 1.3 + side * 5.4 + Vector((0, 0, 0.7)), pos + Vector((0, 0, 0.88)) + fwd * 0.9, 30)
-c_icon = cam("Kamera_Simge", pos + fwd * 2.2 + side * 3.0 + Vector((0, 0, 0.9)), pos + Vector((0, 0, 0.78)), 38)
+mid = grid0 - fwd * 4.2
+c_cover = cam("Kamera_Kapak", grid0 + fwd * 3.2 + side * 3.4 + Vector((0, 0, 0.55)), mid + side * 0.6 + Vector((0, 0, 0.95)), 24)
+c_icon = cam("Kamera_Simge", pos + fwd * 2.4 + side * 2.4 + Vector((0, 0, 0.8)), pos + Vector((0, 0, 0.72)), 36)
 sc.camera = c_cover
 
 out_web = os.path.join(lib.ROOT, "web")

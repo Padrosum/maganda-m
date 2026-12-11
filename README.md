@@ -1,13 +1,34 @@
 # PMG: Padros' Motor Game
 
-Web tabanlı, mobil öncelikli 3D motosiklet sürüş oyunu. İlk prototip: bir
-chopper, gün batımında şehir içi pist.
+Web tabanlı, mobil öncelikli 3D motosiklet sürüş oyunu: gün batımında şehir
+içi pist, garajdan seçilen altı motor, ön kaldırma.
+
+## Motorlar
+
+| Motor | Tür | Fizik karakteri |
+|---|---|---|
+| ZX-6R | Supersport | dengeli, yüksek devir (i4) |
+| ZX-4RR | Supersport | hafif, en çevik spor; daha az güç |
+| MT-25 | Naked | dik oturuş, düşük güç; ön kaldırmak için tam kaldırma gerekir |
+| Panigale V4 | Superbike | en güçlü ve hızlı; kendiliğinden kalkmaya hazır (V4) |
+| Hayabusa | Hyperbike | uzun ve ağır: düzde çok hızlı, virajda tembel |
+| Chopper | Cruiser | ağır, az yatar, V-twin |
+
+Modeller ve kaplamalar özgün, düşük poligonlu yorumlardır; logo ya da marka
+yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
+`web/src/bikes.js`'te.
+
+> Not: Model adları gerçek ürün adlarıdır. Oyun herkese açık yayımlanacaksa
+> (itch.io vb.) adları özgün adlarla değiştirmek gerekir; tek dosya:
+> `web/src/bikes.js` (`name`).
 
 ## Yapı
 
 | Yol | İçerik |
 |---|---|
-| `blender/chopper.py` | Chopper + sürücü + iskelet + animasyonlar → `assets/chopper.glb` |
+| `blender/chopper.py` | Chopper → `assets/chopper.glb` |
+| `blender/sport.py` | Beş spor motor (kesit istasyonlarıyla kaporta) → `assets/<id>.glb` |
+| `blender/rider.py` | Ortak sürücü: iskelet, gövde, pozlar (motora göre uyarlanır) |
 | `blender/city.py` | Pist (asfalt, çizgi, kerb, kaldırım, bariyer, start kapısı) ve şehir → `assets/city.glb`, `assets/track.json` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |
@@ -22,10 +43,10 @@ yok, her şey `./build-assets.sh` ile yeniden üretilir.
 
 Eksenler: Blender'da +Y ileri, +Z yukarı; three.js'te ileri −Z, yukarı +Y.
 
-**chopper.glb** (~430 KB, ~12 bin üçgen)
+**Motorlar** (her biri ~350-450 KB, 8,5-12 bin üçgen), aynı hiyerarşi:
 
 ```
-PMG_Chopper            kök (yerde, dingil mesafesinin ortası)
+PMG_<id>               kök (yerde, dingil mesafesinin ortası)
 ├─ Body                şasi, depo, V-twin, egzoz, sele, çamurluk
 │  ├─ Taillight, Exhaust_1, Exhaust_2   (boş noktalar)
 ├─ Wheel_Rear          orijin aksta; yerel X etrafında döner
@@ -49,6 +70,11 @@ Sürücü animasyonları (30 kare/sn):
 | `Lean_L`, `Lean_R` | virajda gövde içe; eklemeli |
 | `Tuck` | gazda öne eğilme; eklemeli |
 | `FootDown_L` | dururken sol ayak yerde; eklemeli |
+| `Wheelie` | ön kalkınca öne yüklenme, baş ufka; eklemeli |
+
+Spor motorlarda `Lean_L/R` virajın içine sarkma (hang-off, iç diz açık),
+gövde eğimi sürücünün kolları elciğe rahat uzanacak biçimde kendiliğinden
+bulunur (`rider.fit_lean`).
 
 Eklemeli klipler `AnimationUtils.makeClipAdditive(clip, 0, Ride)` ile
 `Ride`'ın ilk karesine göre farka çevrilir. Kollar her pozda IK ile elciklere
@@ -75,21 +101,37 @@ python3 tools/serve.py --lan    # telefondan: aynı Wi-Fi'de yazdığı adresi a
 Telefonda tarayıcıdan açıp "Ana ekrana ekle" denirse tam ekran, yatay
 uygulama gibi açılır (PWA manifest + simgeler).
 
-**Kontroller.** Dokunmatik: sol yarıda yatay sürükle = direksiyon, sağda GAZ
-ve FREN; başlık ekranında "Telefonu eğerek dön" seçilirse eğimle sürülür
-(deneysel). Klavye: ← → dön, ↑ gaz, ↓ / boşluk fren, R yeniden başla, Esc menü.
+**Kontroller.** Dokunmatik direksiyon garajda seçilir: *Kaydır* (sol yarıda
+yatay kaydır; başparmak menzili aşılınca merkez onu izler), *Düğme* (iki yön
+düğmesi), *Eğim* (telefonu direksiyon gibi çevir). Sağda Fren ve Gaz; Gaz'a
+basılıyken başparmağı yukarı kaydırmak ön kaldırır (ne kadar yukarı, o kadar).
+Titreşim: vites, yere iniş, çarpma, devrilme. Klavye: ← → / A D dön, ↑ / W
+gaz, ↓ / S fren, boşluk ön kaldır, R baştan, Esc duraklat; garajda ← → motor
+değiştirir, Enter sürer.
 
-**Sürüş.** Arcade fizik: dönüş hızı hem gidon geometrisi hem yanal tutuşla
-(~0,9 g) sınırlı; direksiyonu tam çekmek o hızdaki en dar virajı verir.
-Yatış `atan(v·ω/g)`. Bordüre sürtünen motor duvar boyunca kayar, hız çarpma
-açısına göre düşer. 6 vites, devir sesi WebAudio ile sentezlenir.
+**Sürüş.** Direksiyon hedef yatışı verir; yatış sönümlü bir yayla hedefe
+gider, dönüş yatıştan çıkar (`ω = g·tan φ / v`); düşük hızda gidon
+geometrisine geçilir. Çeviklik (yay sertliği) ve en büyük yatış motora göre.
+Motor: 6 vites otomatik, vites başına tork eğrisi, devir kesici, motor freni;
+son hız hava direnciyle kendiliğinden oturur. Süspansiyon gazda çöker, frende
+dalar.
+
+**Ön kaldırma.** Arka aks çevresinde yunuslama: itiş torku (a·h) ile
+yerçekimi torku (g·b) yarışır, sürücü geri yüklenince kalkış kolaylaşır.
+Denge açısını (`atan(b/h)`, ~45°) geçen motor devrilir; birkaç saniye sonra
+pistte yeniden başlar. *Ön kaldırma desteği* (varsayılan açık) gücü keserek
+motoru güvenli bir açıda tutar ve bırakınca yumuşak indirir; kapatılınca gazı
+aralıklı vererek dengede tutmak gerekir. Göstergedeki yay, açıyı ve sarı denge
+bölgesini gösterir. En uzun ön kaldırma ve en iyi tur her motor için ayrı
+saklanır.
 
 ## Test
 
 ```sh
 python3 tools/serve.py &
-python3 tools/smoke.py          # masaüstü: 4 dk otopilot (≥2 tur, hata yok)
-                                # mobil: 844×390, başlat, GAZ, sola sürükle
+python3 tools/smoke.py          # garaj, altı motorda destekli ön kaldırma,
+                                # Panigale otopilot turu, mobil (844×390):
+                                # motor seç, Gaz, sola kaydır, Gaz'da yukarı kaydır
 ```
 
 `tools/cdp.py` başsız Chrome'u DevTools protokolüyle sürer (yalnız standart
@@ -100,7 +142,9 @@ yollar (`tools/log.txt`). `pmg.simulate(sn)` oyunu çizmeden hızlı simüle ede
 
 ```sh
 ./build-assets.sh            # Blender 4.4+ (5.3 ile sınandı)
-./build-assets.sh --preview  # renders/ altına önizlemeler
-blender -b -P blender/scene.py   # vitrin sahnesi + kapak/simge renderları
+./build-assets.sh --preview  # renders/ altına önizlemeler + renders/motorlar.jpg
+blender -b -P blender/sport.py -- mt25   # tek motor
+blender -b -P blender/scene.py   # vitrin: altı motor başlangıç ızgarasında
+python3 tools/icons.py           # renderlardan web simgeleri ve kapak
 blender blender/pmg_sahne.blend  # sahneyi Blender'da açmak için
 ```

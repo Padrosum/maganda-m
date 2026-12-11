@@ -1,11 +1,12 @@
-// PMG: Padros' Motor Game — prototip.
-// Gün batımında şehir pisti, takip kamerası, mobil öncelikli çizim.
-// URL seçenekleri: ?log=1 hata/durum raporunu sunucuya yollar (tools/serve.py),
-// ?auto=1 otopilot oyunda da sürer (test), ?nomenu=1 başlık ekranını atlar.
+// PMG: Padros' Motor Game.
+// Gün batımında şehir pisti, motor seçme garajı, takip kamerası; mobil öncelikli.
+// URL: ?log=1 hata/durum raporunu sunucuya yollar (tools/serve.py),
+//      ?auto=1 otopilot sürer (test), ?nomenu=1 garajı atlar, ?bike=<id> motor.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Bike } from "./bike.js";
+import { BIKES, byId, ratings } from "./bikes.js";
 import { Track } from "./track.js";
 import { Input } from "./input.js";
 import { EngineSound } from "./audio.js";
@@ -14,7 +15,13 @@ import { Minimap } from "./minimap.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
+const AUTO = params.has("auto");
 const mobile = matchMedia("(pointer: coarse)").matches;
+const $ = (id) => document.getElementById(id);
+const store = {
+  get: (k, d = null) => { try { return localStorage.getItem(`pmg.${k}`) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(`pmg.${k}`, String(v)); } catch {} },
+};
 
 // ---------- Tanı raporu (yalnız ?log=1) ----------
 const report = (kind, data) => {
@@ -31,7 +38,8 @@ if (LOG) {
   }
 }
 
-const canvas = document.getElementById("view");
+// ---------- Çizici ve sahne ----------
+const canvas = $("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: "high-performance" });
 const MAX_PR = Math.min(devicePixelRatio, mobile ? 1.5 : 2);
 let pixelRatio = MAX_PR;
@@ -43,26 +51,19 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const HORIZON = new THREE.Color("#e0916a");
-const FOG = HORIZON.clone().lerp(new THREE.Color("#5b4a6e"), 0.45);
-scene.fog = new THREE.FogExp2(FOG, 0.0024);
-
+scene.fog = new THREE.FogExp2(HORIZON.clone().lerp(new THREE.Color("#5b4a6e"), 0.45), 0.0024);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.5;
 
-// ---------- Gökyüzü ----------
 const SUN_DIR = new THREE.Vector3(-0.55, 0.16, 0.82).normalize();
 const sky = new THREE.Mesh(
   new THREE.SphereGeometry(1500, 32, 16),
   new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
+    side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      top: { value: new THREE.Color("#1d2452") },
-      mid: { value: new THREE.Color("#7c4f86") },
-      horizon: { value: HORIZON },
-      sunDir: { value: SUN_DIR },
+      top: { value: new THREE.Color("#1d2452") }, mid: { value: new THREE.Color("#7c4f86") },
+      horizon: { value: HORIZON }, sunDir: { value: SUN_DIR },
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
@@ -81,17 +82,12 @@ sky.frustumCulled = false;
 sky.renderOrder = -1;
 scene.add(sky);
 
-// ---------- Işıklar ----------
 scene.add(new THREE.HemisphereLight("#a0a8e6", "#3a2520", 0.7));
 const sun = new THREE.DirectionalLight("#ffb27c", 2.6);
 sun.castShadow = true;
 const SM = mobile ? 1024 : 2048;
 sun.shadow.mapSize.set(SM, SM);
-const sc = sun.shadow.camera;
-sc.left = sc.bottom = -10;
-sc.right = sc.top = 10;
-sc.near = 1;
-sc.far = 120;
+Object.assign(sun.shadow.camera, { left: -10, bottom: -10, right: 10, top: 10, near: 1, far: 120 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
@@ -101,29 +97,36 @@ const baseFov = () => (innerWidth < innerHeight ? 80 : 62);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
-  camera.fov = baseFov();
   camera.updateProjectionMatrix();
 }
 addEventListener("resize", resize);
 resize();
 
 // ---------- Yükleme ----------
-const loadText = document.getElementById("load-text");
 const loader = new GLTFLoader();
 const progress = {};
-const load = (url) =>
-  new Promise((res, rej) =>
+const showProgress = () => {
+  const v = Object.values(progress);
+  $("load-text").textContent = `Yükleniyor, %${Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100)}`;
+};
+const load = (url, track = false) =>
+  new Promise((res, rej) => {
+    if (track) progress[url] = 0;
     loader.load(url, res, (e) => {
-      progress[url] = e.total ? e.loaded / e.total : 0;
-      const p = Object.values(progress).reduce((a, b) => a + b, 0) / 2;
-      loadText.textContent = `Yükleniyor… %${Math.round(p * 100)}`;
-    }, rej),
-  );
+      if (track && e.total) { progress[url] = e.loaded / e.total; showProgress(); }
+    }, rej);
+  });
+const bikeCache = new Map();
+const loadBike = (id, track = false) => {
+  if (!bikeCache.has(id)) bikeCache.set(id, load(`./assets/${id}.glb`, track));
+  return bikeCache.get(id);
+};
 
-const [cityGltf, bikeGltf, trackData] = await Promise.all([
-  load("./assets/city.glb"),
-  load("./assets/chopper.glb"),
+let currentId = byId[params.get("bike")] ? params.get("bike") : byId[store.get("bike")] ? store.get("bike") : "zx6r";
+const [cityGltf, trackData] = await Promise.all([
+  load("./assets/city.glb", true),
   fetch("./assets/track.json").then((r) => r.json()),
+  loadBike(currentId, true),
 ]);
 
 const city = cityGltf.scene;
@@ -140,89 +143,206 @@ city.traverse((o) => { o.matrixAutoUpdate = false; });
 scene.add(city);
 
 const track = new Track(trackData);
-const bike = new Bike(bikeGltf);
-scene.add(bike.object);
-const spawn = trackData.spawn;
-function respawn() {
-  bike.place(spawn.position[0], spawn.position[2], spawn.yaw);
-  track.reset(spawn.position[0], spawn.position[2]);
-  lap = 0;
-  lapStart = clock;
-  input.recenterTilt();
-}
-
 const input = new Input();
 const engine = new EngineSound();
-input.firstGesture = () => engine.start();
 const pilot = new Autopilot(track);
-const minimap = new Minimap(document.getElementById("minimap"), track);
+const minimap = new Minimap($("minimap"), track);
+const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
+input.firstGesture = startAudio;
+addEventListener("pointerdown", startAudio, { once: true });
 
-// ---------- Oyun durumu ----------
-const $ = (id) => document.getElementById(id);
-const hud = { kmh: $("kmh"), gear: $("gear"), lap: $("lap"), time: $("time"), best: $("best") };
+// ---------- Durum ----------
+let bike = null;
+let mode = "garage"; // garage | ride | paused
 let lap = 0, lapStart = 0, clock = 0;
-let best = Number(localStorage.getItem("pmg.best") || Infinity);
-let playing = false;
+const laps = [];
+const ZERO = { steer: 0, gas: 0, brake: 0, lift: 0 };
 const fmt = (t) => {
   if (!isFinite(t)) return "—";
   const m = Math.floor(t / 60), s = t - m * 60;
   return `${m}:${s.toFixed(2).padStart(5, "0")}`;
 };
-const showBest = () => {
-  const txt = isFinite(best) ? `EN İYİ ${fmt(best)}` : "";
-  hud.best.textContent = txt;
-  $("title-best").textContent = txt;
-};
-showBest();
+const bestLap = (id) => Number(store.get(`best.${id}`, Infinity));
+const bestWheelie = (id) => Number(store.get(`wheelie.${id}`, 0));
 
-function startGame() {
-  engine.start();
-  playing = true;
-  $("title").hidden = true;
+async function selectBike(id) {
+  currentId = id;
+  store.set("bike", id);
+  renderGarage();
+  const gltf = await loadBike(id);
+  if (currentId !== id) return;
+  if (bike) scene.remove(bike.object);
+  bike = new Bike(gltf, byId[id]);
+  bike.assist = $("assist").checked;
+  scene.add(bike.object);
+  placeAtSpawn();
+  engine.setEngine(bike.phys.engine);
+  // Arka planda diğer motorları da indir
+  for (const b of BIKES) loadBike(b.id);
+}
+
+function placeAtSpawn() {
+  const sp = trackData.spawn;
+  bike.place(sp.position[0], sp.position[2], sp.yaw);
+  track.reset(sp.position[0], sp.position[2]);
+  lap = 0;
+  lapStart = clock;
+  laps.length = 0;
+  input.recenterTilt();
+}
+
+/** Devrilmeden sonra: pistin ortasına, sürüş yönüne. */
+function respawnHere() {
+  const i = track.idx;
+  const p = track.pts[i], f = track.frame(i);
+  bike.place(p[0], p[1], Math.atan2(-f.tx, -f.tz));
+  track.idx = i;
+  placeCamera(0, true);
+}
+
+// ---------- Garaj ----------
+const revSegs = [];
+for (let i = 0; i < 24; i++) {
+  const el = document.createElement("i");
+  if (i >= 20) el.className = "red";
+  $("revbar").append(el);
+  revSegs.push(el);
+}
+for (const b of BIKES) {
+  const el = document.createElement("button");
+  el.textContent = b.name;
+  el.dataset.id = b.id;
+  el.addEventListener("click", () => selectBike(b.id));
+  $("bike-list").append(el);
+}
+function renderGarage() {
+  const b = byId[currentId];
+  document.documentElement.style.setProperty("--livery", b.color);
+  const name = $("bike-name");
+  name.textContent = b.name;
+  name.classList.remove("swap");
+  void name.offsetWidth;
+  name.classList.add("swap");
+  $("bike-kind").textContent = `${b.kind}, ${b.cc} cc`;
+  $("bike-spec").innerHTML = [["Güç", `${b.hp} hp`], ["Ağırlık", `${b.kg} kg`], ["Son hız", `${Math.round(b.phys.top * 3.6)} km/s`]]
+    .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  $("bike-bars").innerHTML = Object.entries(ratings(b))
+    .map(([k, v]) => `<span>${k}</span><div class="segs">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.round(v * 10) ? "on" : ""}"></i>`).join("")}</div>`)
+    .join("");
+  const bl = bestLap(b.id), bw = bestWheelie(b.id);
+  const rec = [];
+  if (isFinite(bl)) rec.push(`En iyi tur ${fmt(bl)}`);
+  if (bw > 0) rec.push(`en uzun ön kaldırma ${Math.round(bw)} m`);
+  $("bike-best").textContent = rec.length ? rec.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Bu motorla henüz tur atmadın";
+  for (const el of $("bike-list").children) el.setAttribute("aria-current", String(el.dataset.id === b.id));
+}
+const cycle = (d) => {
+  const i = BIKES.findIndex((b) => b.id === currentId);
+  selectBike(BIKES[(i + d + BIKES.length) % BIKES.length].id);
+};
+$("prev").addEventListener("click", () => cycle(-1));
+$("next").addEventListener("click", () => cycle(1));
+
+// Direksiyon biçimi ve ön kaldırma desteği
+const setSteerMode = async (m) => {
+  if (m === "tilt" && !(await input.enableTilt())) m = "drag";
+  input.setMode(m);
+  store.set("steer", m);
+  for (const el of $("steer-mode").children) el.setAttribute("aria-checked", String(el.dataset.mode === m));
+};
+for (const el of $("steer-mode").children) el.addEventListener("click", () => setSteerMode(el.dataset.mode));
+setSteerMode(store.get("steer", "drag") === "tilt" ? "drag" : store.get("steer", "drag"));
+$("assist").checked = store.get("assist", "1") === "1";
+$("assist").addEventListener("change", (e) => { store.set("assist", e.target.checked ? 1 : 0); if (bike) bike.assist = e.target.checked; });
+
+// Garajda sürükleyerek motorun çevresinde dön
+let orbit = 0.6, orbitDrag = null;
+$("garage").addEventListener("pointerdown", (e) => { if (e.target === $("garage")) orbitDrag = { x: e.clientX, o: orbit }; });
+addEventListener("pointermove", (e) => { if (orbitDrag) orbit = orbitDrag.o - (e.clientX - orbitDrag.x) * 0.008; });
+addEventListener("pointerup", () => (orbitDrag = null));
+
+function startRide() {
+  startAudio();
+  mode = "ride";
+  $("garage").hidden = true;
+  $("pause-menu").hidden = true;
   $("hud").hidden = false;
   $("touch").hidden = !mobile;
-  respawn();
+  placeAtSpawn();
   placeCamera(0, true);
   if (mobile) {
     document.documentElement.requestFullscreen?.({ navigationUI: "hide" })
-      .then(() => screen.orientation?.lock?.("landscape"))
-      .catch(() => {});
+      .then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
   }
-  report("start", {});
+  report("start", { bike: currentId });
 }
-function toMenu() {
-  playing = false;
-  $("title").hidden = false;
+function toGarage() {
+  mode = "garage";
+  $("garage").hidden = false;
   $("hud").hidden = true;
   $("touch").hidden = true;
-  respawn();
+  $("pause-menu").hidden = true;
+  input.release();
+  placeAtSpawn();
+  renderGarage();
+  engine.suspend(false);
 }
-$("start").addEventListener("click", startGame);
-$("restart").addEventListener("click", () => { respawn(); placeCamera(0, true); });
-$("menu").addEventListener("click", toMenu);
-$("tilt").addEventListener("change", async (e) => {
-  if (e.target.checked && !(await input.enableTilt())) e.target.checked = false;
-});
+function pause(on) {
+  if (on && mode !== "ride") return;
+  if (!on && mode !== "paused") return;
+  mode = on ? "paused" : "ride";
+  $("pause-menu").hidden = !on;
+  input.release();
+  engine.suspend(on);
+}
+$("start").addEventListener("click", startRide);
+$("pause").addEventListener("click", () => pause(true));
+$("resume").addEventListener("click", () => pause(false));
+$("restart").addEventListener("click", () => { pause(false); placeAtSpawn(); placeCamera(0, true); });
+$("to-garage").addEventListener("click", toGarage);
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(true); });
 addEventListener("keydown", (e) => {
-  if (e.code === "Enter" && !playing) startGame();
-  if (e.code === "KeyR" && playing) { respawn(); placeCamera(0, true); }
-  if (e.code === "Escape" && playing) toMenu();
+  if (mode === "garage") {
+    if (e.code === "Enter") startRide();
+    if (e.code === "ArrowLeft") cycle(-1);
+    if (e.code === "ArrowRight") cycle(1);
+  } else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
+  else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
 });
 
 // ---------- Kamera ----------
-const camPos = new THREE.Vector3();
-const camLook = new THREE.Vector3();
-const tmp = new THREE.Vector3();
-let shake = 0;
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THREE.Vector3();
+let camYaw = 0, shake = 0, kick = 0, wheelieCam = 0;
 function placeCamera(dt, snap = false) {
-  const b = bike.object;
-  const fx = -Math.sin(bike.yaw), fz = -Math.cos(bike.yaw);
-  const s01 = Math.min(1, bike.speed / 40);
-  const back = 5.0 + s01 * 1.8;
-  tmp.set(b.position.x - fx * back, 1.85 + s01 * 0.45, b.position.z - fz * back);
-  camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 5));
-  tmp.set(b.position.x + fx * 6, 1.0, b.position.z + fz * 6);
-  camLook.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 9));
+  const p = bike.object.position;
+  if (mode === "garage") {
+    orbit += dt * (orbitDrag ? 0 : 0.18);
+    const r = mobile ? 3.9 : 4.4;
+    tmp.set(p.x + Math.sin(orbit + bike.yaw) * r, 1.25, p.z + Math.cos(orbit + bike.yaw) * r);
+    camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 4));
+    camera.position.copy(camPos);
+    // Motor ekranın sağ yarısında dursun: bakış noktası sola kaydırılır
+    const right = new THREE.Vector3().subVectors(p, camPos).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP);
+    camera.lookAt(tmp.set(p.x, 0.75, p.z).addScaledVector(right, -1.25));
+    camera.fov = baseFov() - 8;
+    camera.updateProjectionMatrix();
+    return;
+  }
+  let d = bike.yaw - camYaw;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  camYaw = snap ? bike.yaw : camYaw + d * (1 - Math.exp(-dt * 5.5));
+  const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+  const s01 = Math.min(1, bike.speed / 45);
+  const back = 4.6 + s01 * 1.6;
+  const lift = bike.pitch * 0.9;
+  // Ön kalkınca kamera alçalır ve yana kayar: siluet görünsün
+  wheelieCam += ((bike.pitch > 0.08 ? 1 : 0) - wheelieCam) * (snap ? 1 : 1 - Math.exp(-dt * 2.5));
+  const side = wheelieCam * 1.6;
+  tmp.set(p.x - fx * back * (1 - wheelieCam * 0.2) - fz * side, 1.7 + s01 * 0.35 - wheelieCam * 0.55,
+    p.z - fz * back * (1 - wheelieCam * 0.2) + fx * side);
+  camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 8));
+  tmp.set(p.x + fx * 6, 0.95 + lift, p.z + fz * 6);
+  camLook.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 10));
   // Kamera bariyerin dışına (binaların içine) taşmasın
   const cl = track.probe(camPos.x, camPos.z);
   const lim = track.barrier - 1.2;
@@ -233,28 +353,57 @@ function placeCamera(dt, snap = false) {
   }
   camera.position.copy(camPos);
   shake += dt * 30;
-  const amp = s01 * s01 * 0.025;
+  kick *= Math.exp(-dt * 6);
+  const amp = s01 * s01 * 0.02 + kick * 0.08;
   camera.position.y += Math.sin(shake * 1.3) * amp;
   camera.position.x += Math.sin(shake * 0.9) * amp * 0.6;
   camera.lookAt(camLook);
-  camera.fov += (baseFov() + s01 * 12 - camera.fov) * Math.min(1, dt * 3);
+  camera.fov += (baseFov() + s01 * 14 - camera.fov) * Math.min(1, dt * 3);
   camera.updateProjectionMatrix();
-  camera.rotateZ(bike.lean * 0.2);
+  camera.rotateZ(bike.lean * 0.22);
 }
 
-respawn();
-placeCamera(0, true);
-document.getElementById("loading").classList.add("done");
-if (params.has("nomenu")) startGame();
+// ---------- Bildirimler ----------
+let toastTimer = 0;
+function toast(title, sub = "") {
+  $("toast").innerHTML = sub ? `${title}<small>${sub}</small>` : title;
+  $("toast").classList.add("show");
+  toastTimer = 1.8;
+}
+const buzz = (p) => { if (mode === "ride" && navigator.vibrate) navigator.vibrate(p); };
 
+function handleEvents() {
+  for (const e of bike.events) {
+    if (e === "shift") { engine.shift(); buzz(8); }
+    else if (e === "land") { engine.thump(0.5); buzz(20); kick = 1; }
+    else if (e === "hit") { engine.thump(0.3); buzz(30); kick = 0.6; }
+    else if (e === "crash") {
+      engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
+      toast("Devrildin", "Ön fazla kalktı, gazı erken kes");
+      report("crash", { bike: currentId });
+    } else if (e.wheelie && mode === "ride") {
+      const { dist } = e.wheelie;
+      if (dist > bestWheelie(currentId) && dist > 8) {
+        store.set(`wheelie.${currentId}`, dist.toFixed(1));
+        toast(`${Math.round(dist)} m ön kaldırma`, "Bu motorla en uzunu");
+      }
+    }
+  }
+}
 
 // ---------- Oyun adımı (çizimden bağımsız; testte hızlı simülasyon için) ----------
-const laps = [];
 function step(dt) {
+  if (mode === "paused") return null;
   clock += dt;
-  if (!playing || params.has("auto")) pilot.drive(bike, input, dt);
+  if (mode === "garage") {
+    bike.update(dt, ZERO);
+    return null;
+  }
+  if (AUTO) pilot.drive(bike, input, dt);
   else input.update(dt);
   bike.update(dt, input);
+  handleEvents();
+  if (bike.crashed > 1.6) respawnHere();
   const p = bike.object.position;
   const loc = track.locate(p.x, p.z);
   const limit = track.asphalt - 0.45; // bordür (kaldırım kenarı)
@@ -262,54 +411,82 @@ function step(dt) {
     const s = Math.sign(loc.lateral) * limit;
     p.x = loc.px + loc.nx * s + loc.tx * loc.along;
     p.z = loc.pz + loc.nz * s + loc.tz * loc.along;
-    if (bike.speed > 2 && navigator.vibrate && playing) navigator.vibrate(30);
-    bike.hitWall(loc.tx, loc.tz);
+    if (bike.speed > 2 && !bike.crashed) bike.hitWall(loc.tx, loc.tz);
   }
   // Tur: başlangıç çizgisi ileri yönde geçilince
   if (loc.prev > track.n - 40 && loc.i < 40) {
     if (lap > 0) {
       const t = clock - lapStart;
-      report("lap", { lap, t: +t.toFixed(2) });
       laps.push(+t.toFixed(2));
-      if (playing && t < best) {
-        best = t;
-        localStorage.setItem("pmg.best", String(best));
-        showBest();
+      report("lap", { lap, t: +t.toFixed(2), bike: currentId });
+      if (!AUTO && t < bestLap(currentId)) {
+        store.set(`best.${currentId}`, t.toFixed(3));
+        toast(fmt(t), "Bu motorla en iyi tur");
       }
     }
     lap++;
     lapStart = clock;
   }
-
   return loc;
 }
 
+// ---------- Gösterge ----------
+const ARC = (t0, t1) => {
+  const pt = (t) => [100 - 80 * Math.cos(t * Math.PI), 100 - 80 * Math.sin(t * Math.PI)];
+  const [x0, y0] = pt(t0), [x1, y1] = pt(t1);
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)} A80 80 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+};
+function drawHud() {
+  $("kmh").textContent = Math.round(bike.speed * 3.6);
+  const n = bike.speed < 0.5 && bike.gear === 1;
+  $("gear").textContent = n ? "N" : bike.gear;
+  $("gear").classList.toggle("n", n);
+  const rr = bike.rpm / bike.phys.redline;
+  const lit = Math.round(rr * 24);
+  revSegs.forEach((el, i) => el.classList.toggle("on", i < lit));
+  $("revbar").classList.toggle("shift", rr > 0.94 && bike.gear < 6 && Math.floor(clock * 12) % 2 === 0);
+  $("lap").textContent = lap ? `Tur ${lap}` : "Isınma turu";
+  $("time").textContent = fmt(clock - lapStart);
+  const bl = bestLap(currentId);
+  $("best").textContent = isFinite(bl) ? `En iyi ${fmt(bl)}` : "";
+  minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw);
+
+  const w = $("wheelie");
+  const up = bike.pitch > 0.04 && !bike.crashed;
+  w.hidden = !up;
+  if (up) {
+    const span = bike.thB + 0.1;
+    $("wheelie-zone").setAttribute("d", ARC(Math.max(0, (bike.thB - 0.3) / span), (bike.thB - 0.06) / span));
+    $("wheelie-needle").style.transform = `rotate(${-90 + 180 * Math.min(1, bike.pitch / span)}deg)`;
+    w.classList.toggle("danger", bike.pitch > bike.thB - 0.04);
+    $("wheelie-dist").textContent = `${Math.round(bike.wheelie.dist)} m`;
+  }
+}
+
 // ---------- Döngü ----------
+await selectBike(currentId);
+placeCamera(0, true);
+$("loading").classList.add("done");
+if (params.has("nomenu")) startRide();
+else renderGarage();
+
 let last = performance.now();
 let frames = 0, frameTime = 0, statAt = 0, lowFpsFor = 0;
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-
   const loc = step(dt);
+  if (mode === "ride") drawHud();
+  if (toastTimer > 0 && (toastTimer -= dt) <= 0) $("toast").classList.remove("show");
+  engine.update(bike.rpm, mode === "garage" ? 0 : bike.throttle, bike.speed);
+
   const p = bike.object.position;
-
-  if (playing) {
-    hud.kmh.textContent = Math.round(bike.speed * 3.6);
-    hud.gear.textContent = bike.speed < 0.5 ? "N" : `${bike.gear}. VİTES`;
-    hud.lap.textContent = lap ? `TUR ${lap}` : "TUR —";
-    hud.time.textContent = lap ? fmt(clock - lapStart) : "0:00.00";
-    minimap.draw(p.x, p.z, bike.yaw);
-  }
-  engine.update(bike.rpm, bike.throttle);
-
   sun.position.copy(p).addScaledVector(SUN_DIR, 60);
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
-  placeCamera(dt);
+  if (mode !== "paused") placeCamera(dt);
   renderer.render(scene, camera);
 
-  // Kare süresi: mobilde çözünürlüğü kendiliğinden ayarla
   frames++;
   frameTime += dt;
   if (now - statAt > 2000) {
@@ -321,25 +498,29 @@ renderer.setAnimationLoop((now) => {
       else if (fps > 58 && pixelRatio < MAX_PR) { pixelRatio = Math.min(MAX_PR, pixelRatio + 0.25); renderer.setPixelRatio(pixelRatio); }
     }
     const info = renderer.info.render;
-    report("stat", {
-      fps: +fps.toFixed(1), kmh: Math.round(bike.speed * 3.6), lap, idx: loc.i,
-      lateral: +loc.lateral.toFixed(2), calls: info.calls, tris: info.triangles, pr: pixelRatio, playing,
-    });
+    report("stat", { fps: +fps.toFixed(1), kmh: Math.round(bike.speed * 3.6), lap, idx: loc?.i, mode,
+      calls: info.calls, tris: info.triangles, pr: pixelRatio, bike: currentId });
     frames = 0; frameTime = 0; statAt = now;
   }
 });
 
 /** Test: çizmeden `sec` saniye oyun simüle eder (60 Hz). */
 function simulate(sec) {
-  let hits = 0;
+  let hits = 0, crashes = 0, maxPitch = 0, maxKmh = 0;
   const n = Math.round(sec * 60);
   for (let k = 0; k < n; k++) {
-    const before = bike.speed;
     step(1 / 60);
-    if (bike.speed < before * 0.7 && before > 3) hits++;
+    if (bike.events.includes("hit")) hits++;
+    if (bike.events.includes("crash")) crashes++;
+    maxPitch = Math.max(maxPitch, bike.pitch);
+    maxKmh = Math.max(maxKmh, bike.speed * 3.6);
   }
   placeCamera(0, true);
-  return { kmh: Math.round(bike.speed * 3.6), lap, laps: [...laps], idx: track.idx, hits };
+  return { kmh: Math.round(bike.speed * 3.6), maxKmh: Math.round(maxKmh), lap, laps: [...laps], idx: track.idx, hits, crashes,
+    maxPitch: +(maxPitch * 57.3).toFixed(1), gear: bike.gear };
 }
 
-Object.assign(window, { pmg: { bike, track, scene, renderer, camera, startGame, simulate, input } });
+window.pmg = {
+  get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
+  startRide, toGarage, selectBike, simulate, pause,
+};

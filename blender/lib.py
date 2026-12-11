@@ -221,6 +221,30 @@ class Builder:
         verts = [v for r in rows for v in r]
         return self._fin(verts, m, True, None, group)
 
+    def loft(self, rings, m, caps=(True, True), smooth=True, group=None):
+        """Eş sayıda noktalı kapalı kesitleri sırayla birleştirir (kaporta,
+        depo, sele). Normaller dışa doğru yeniden hesaplanır."""
+        bm = self.bm
+        vr = [[bm.verts.new(V(p)) for p in r] for r in rings]
+        faces = []
+        n = len(vr[0])
+        for i in range(len(vr) - 1):
+            r0, r1 = vr[i], vr[i + 1]
+            for j in range(n):
+                k = (j + 1) % n
+                faces.append(bm.faces.new((r0[j], r0[k], r1[k], r1[j])))
+        caps_f = []
+        if caps[0]:
+            caps_f.append(bm.faces.new(list(reversed(vr[0]))))
+        if caps[1]:
+            caps_f.append(bm.faces.new(vr[-1]))
+        bmesh.ops.recalc_face_normals(bm, faces=faces + caps_f)
+        verts = [v for r in vr for v in r]
+        self._fin(verts, m, smooth, None, group)
+        for f in caps_f:
+            f.smooth = False
+        return verts
+
     def poly(self, verts_xyz, faces, m, smooth=False, group=None):
         vs = [self.bm.verts.new(p) for p in verts_xyz]
         for f in faces:

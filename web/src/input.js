@@ -1,69 +1,109 @@
-// Girdi: dokunmatik (sol yarıda sürükle = direksiyon, GAZ/FREN düğmeleri)
-// ve klavye (oklar / WASD, boşluk = fren). Çıkış: steer [-1 sağ .. +1 sol], gas, brake [0..1].
+// Girdi. Çıkış değerleri: steer [-1 sağ .. +1 sol], gas, brake, lift [0..1].
+//
+// Dokunmatik direksiyon üç biçimde: "drag" (sol yarıda yatay kaydır),
+// "buttons" (sol başparmakta iki düğme), "tilt" (telefonu eğ).
+// Sağda FREN ve GAZ; GAZ'a basılıyken başparmağı yukarı kaydırmak ön kaldırır.
+// Klavye: ← → / A D dön, ↑ / W gaz, ↓ / S fren, boşluk ön kaldır.
+
+const clamp = (x, a = -1, b = 1) => Math.max(a, Math.min(b, x));
 
 export class Input {
   constructor() {
     this.steer = 0;
     this.gas = 0;
     this.brake = 0;
+    this.lift = 0;
+    this.mode = "drag";
     this.keys = new Set();
-    this.touchSteer = null; // { id, x0 }
-    this.touchSteerValue = 0;
+    this.drag = null; // { id, x0 }
+    this.dragValue = 0;
+    this.btn = { left: false, right: false };
+    this.gasTouch = null; // { id, y0 }
+    this.touchLift = 0;
     this.gasHeld = false;
     this.brakeHeld = false;
     this.firstGesture = null;
+    this.tilt = null;
 
-    addEventListener("keydown", (e) => { this.keys.add(e.code); this.#gesture(); });
+    addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+      this.keys.add(e.code);
+      this.#gesture();
+    });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
+    addEventListener("blur", () => this.release());
 
-    const zone = document.getElementById("steer-zone");
-    const knob = document.getElementById("steer-knob");
-    const RANGE = 70; // px: tam direksiyon
+    const $ = (id) => document.getElementById(id);
+    const capture = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch {} };
+
+    // --- Kaydırarak direksiyon ---
+    const zone = $("steer-zone"), knob = $("steer-knob");
+    const RANGE = 64;
     zone.addEventListener("pointerdown", (e) => {
       this.#gesture();
-      try { zone.setPointerCapture(e.pointerId); } catch {}
+      capture(zone, e);
       const r = zone.getBoundingClientRect();
-      this.touchSteer = { id: e.pointerId, x0: e.clientX };
+      this.drag = { id: e.pointerId, x0: e.clientX };
       zone.classList.add("active");
-      knob.style.left = `${e.clientX - r.left - 46}px`;
-      knob.style.top = `${e.clientY - r.top - 46}px`;
+      knob.style.left = `${e.clientX - r.left}px`;
+      knob.style.top = `${e.clientY - r.top}px`;
+      knob.style.setProperty("--dx", "0px");
     });
     zone.addEventListener("pointermove", (e) => {
-      if (!this.touchSteer || e.pointerId !== this.touchSteer.id) return;
-      const dx = e.clientX - this.touchSteer.x0;
-      this.touchSteerValue = Math.max(-1, Math.min(1, -dx / RANGE));
-      knob.style.transform = `translateX(${Math.max(-RANGE, Math.min(RANGE, dx))}px)`;
+      if (!this.drag || e.pointerId !== this.drag.id) return;
+      let dx = e.clientX - this.drag.x0;
+      // Başparmak menzili aşınca başlangıç noktası onu izler (yeniden ortalama gerekmez)
+      if (Math.abs(dx) > RANGE) { this.drag.x0 += dx - Math.sign(dx) * RANGE; dx = Math.sign(dx) * RANGE; }
+      this.dragValue = clamp(-dx / RANGE);
+      knob.style.setProperty("--dx", `${dx}px`);
     });
-    const end = (e) => {
-      if (!this.touchSteer || e.pointerId !== this.touchSteer.id) return;
-      this.touchSteer = null;
-      this.touchSteerValue = 0;
+    const dragEnd = (e) => {
+      if (!this.drag || e.pointerId !== this.drag.id) return;
+      this.drag = null;
+      this.dragValue = 0;
       zone.classList.remove("active");
-      knob.style.transform = "";
     };
-    zone.addEventListener("pointerup", end);
-    zone.addEventListener("pointercancel", end);
+    zone.addEventListener("pointerup", dragEnd);
+    zone.addEventListener("pointercancel", dragEnd);
 
-    const hold = (id, prop) => {
-      const el = document.getElementById(id);
-      const on = (e) => {
-        this.#gesture();
-        try { el.setPointerCapture(e.pointerId); } catch {}
-        this[prop] = true;
-        el.classList.add("on");
-      };
-      const off = () => { this[prop] = false; el.classList.remove("on"); };
-      el.addEventListener("pointerdown", on);
-      el.addEventListener("pointerup", off);
-      el.addEventListener("pointercancel", off);
+    // --- Basılı tutulan düğmeler ---
+    const hold = (el, on, off) => {
+      const down = (e) => { this.#gesture(); capture(el, e); on(e); el.classList.add("on"); };
+      const up = (e) => { off(e); el.classList.remove("on"); };
+      el.addEventListener("pointerdown", down);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
       el.addEventListener("contextmenu", (e) => e.preventDefault());
     };
-    hold("gas", "gasHeld");
-    hold("brake", "brakeHeld");
+    hold($("steer-left"), () => (this.btn.left = true), () => (this.btn.left = false));
+    hold($("steer-right"), () => (this.btn.right = true), () => (this.btn.right = false));
+    hold($("brake"), () => (this.brakeHeld = true), () => (this.brakeHeld = false));
+    const gasEl = $("gas");
+    hold(gasEl, (e) => { this.gasHeld = true; this.gasTouch = { id: e.pointerId, y0: e.clientY }; },
+      () => { this.gasHeld = false; this.gasTouch = null; this.touchLift = 0; gasEl.style.setProperty("--lift", 0); });
+    gasEl.addEventListener("pointermove", (e) => {
+      if (!this.gasTouch || e.pointerId !== this.gasTouch.id) return;
+      const up = this.gasTouch.y0 - e.clientY;
+      this.touchLift = clamp((up - 10) / 60, 0, 1);
+      gasEl.style.setProperty("--lift", this.touchLift.toFixed(2));
+    });
   }
 
   #gesture() {
     if (this.firstGesture) { this.firstGesture(); this.firstGesture = null; }
+  }
+
+  release() {
+    this.keys.clear();
+    this.gasHeld = this.brakeHeld = false;
+    this.btn.left = this.btn.right = false;
+    this.drag = this.gasTouch = null;
+    this.dragValue = this.touchLift = 0;
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    document.body.dataset.steer = mode;
   }
 
   /** Telefon eğimiyle direksiyon (iOS'ta izin ister; dokunuş içinde çağrılmalı). */
@@ -77,15 +117,18 @@ export class Input {
         return false;
       }
     }
+    if (this.tilt) return true;
     this.tilt = { beta0: null, value: 0 };
     addEventListener("deviceorientation", (e) => {
       if (!this.tilt || e.beta == null) return;
-      // Yatay tutuşta direksiyon dönüşü beta'yı değiştirir; yön ekran açısına bağlı.
+      // Yatay tutuşta direksiyon gibi çevirmek beta'yı değiştirir; yön ekran açısına bağlı.
       const ang = screen.orientation?.angle ?? window.orientation ?? 90;
       const sign = ang === 270 || ang === -90 ? 1 : -1;
       if (this.tilt.beta0 === null) this.tilt.beta0 = e.beta;
       const d = e.beta - this.tilt.beta0;
-      this.tilt.value = Math.max(-1, Math.min(1, (sign * d) / 22));
+      const x = (sign * d) / 24;
+      // Küçük ölü bölge, sonra yumuşak eğri
+      this.tilt.value = clamp(Math.sign(x) * Math.max(0, Math.abs(x) - 0.06) * 1.06);
     });
     return true;
   }
@@ -96,14 +139,30 @@ export class Input {
 
   update(dt) {
     const k = this.keys;
-    const left = k.has("ArrowLeft") || k.has("KeyA");
-    const right = k.has("ArrowRight") || k.has("KeyD");
-    const kbSteer = (left ? 1 : 0) - (right ? 1 : 0);
-    // Klavye direksiyonu yumuşak gelir/gider; dokunmatik doğrudan.
-    const target = this.touchSteer ? this.touchSteerValue : kbSteer || (this.tilt ? this.tilt.value : 0);
-    const rate = this.touchSteer ? 14 : 5;
+    const kbL = k.has("ArrowLeft") || k.has("KeyA");
+    const kbR = k.has("ArrowRight") || k.has("KeyD");
+    let target = 0, rate = 6;
+    if (kbL || kbR) {
+      target = (kbL ? 1 : 0) - (kbR ? 1 : 0);
+      rate = 4.5;
+    } else if (this.mode === "drag" && this.drag) {
+      target = this.dragValue;
+      rate = 16;
+    } else if (this.mode === "buttons" && (this.btn.left || this.btn.right)) {
+      target = (this.btn.left ? 1 : 0) - (this.btn.right ? 1 : 0);
+      rate = 5;
+    } else if (this.mode === "tilt" && this.tilt) {
+      target = this.tilt.value;
+      rate = 12;
+    }
+    // Merkeze dönüş girişten biraz hızlı: motor doğrulur
+    if (Math.abs(target) < Math.abs(this.steer)) rate *= 1.4;
     this.steer += (target - this.steer) * Math.min(1, rate * dt);
-    this.gas = (this.gasHeld || k.has("ArrowUp") || k.has("KeyW")) ? 1 : 0;
-    this.brake = (this.brakeHeld || k.has("ArrowDown") || k.has("KeyS") || k.has("Space")) ? 1 : 0;
+
+    this.gas = this.gasHeld || k.has("ArrowUp") || k.has("KeyW") ? 1 : 0;
+    this.brake = this.brakeHeld || k.has("ArrowDown") || k.has("KeyS") ? 1 : 0;
+    const kbLift = k.has("Space") || k.has("ShiftLeft") ? 1 : 0;
+    const liftT = Math.max(kbLift, this.touchLift);
+    this.lift += (liftT - this.lift) * Math.min(1, (liftT > this.lift ? 6 : 10) * dt);
   }
 }

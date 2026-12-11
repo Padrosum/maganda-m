@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#1a1420" />
+    <meta name="theme-color" content="#1b1628" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -13,42 +13,88 @@
     <title>PMG: Padros' Motor Game</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
-  <body>
+  <body data-steer="drag">
     <canvas id="view"></canvas>
 
     <div id="hud" hidden>
-      <div class="speed"><span id="kmh">0</span><small>km/s</small><div id="gear">N</div></div>
-      <div class="top-mid">
-        <button id="restart" class="chip" aria-label="Yeniden başla">↺</button>
-        <button id="menu" class="chip" aria-label="Menü">☰</button>
+      <div class="dash">
+        <div id="revbar" aria-hidden="true"></div>
+        <div class="dash-row">
+          <div class="speed"><span id="kmh">0</span><small>km/s</small></div>
+          <div id="gear" aria-label="Vites">N</div>
+        </div>
       </div>
-      <div class="lap"><div id="lap">TUR —</div><div id="time">0:00.00</div><div id="best"></div></div>
+      <div class="top-mid">
+        <button id="pause" class="chip" aria-label="Duraklat"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg></button>
+      </div>
+      <div class="timing">
+        <div id="lap">Isınma turu</div>
+        <div id="time">0:00.00</div>
+        <div id="best"></div>
+      </div>
       <canvas id="minimap" width="160" height="120"></canvas>
+      <div id="wheelie" hidden>
+        <svg viewBox="0 0 200 110" aria-hidden="true">
+          <path class="track" d="M20 100 A80 80 0 0 1 180 100" />
+          <path id="wheelie-zone" class="zone" d="" />
+          <line id="wheelie-needle" x1="100" y1="100" x2="100" y2="28" />
+        </svg>
+        <div id="wheelie-dist">0 m</div>
+      </div>
+      <div id="toast" role="status" aria-live="polite"></div>
     </div>
 
     <div id="touch" hidden>
-      <div id="steer-zone"><div id="steer-knob"></div><div class="hint">← sürükle →</div></div>
+      <div id="steer-zone"><div id="steer-knob"></div><div class="hint">Dönmek için sağa sola kaydır</div></div>
+      <div id="steer-buttons">
+        <button id="steer-left" aria-label="Sola dön"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg></button>
+        <button id="steer-right" aria-label="Sağa dön"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg></button>
+      </div>
       <div id="pedals">
-        <button id="brake" aria-label="Fren">FREN</button>
-        <button id="gas" aria-label="Gaz">GAZ</button>
+        <button id="brake">Fren</button>
+        <button id="gas"><span class="lift-meter" aria-hidden="true"></span><span class="lbl">Gaz</span><small>Yukarı kaydır, ön kalksın</small></button>
       </div>
     </div>
 
-    <div id="title">
-      <div class="brand">
-        <div class="logo">PMG</div>
-        <div class="sub">PADROS' MOTOR GAME</div>
-      </div>
-      <div class="actions">
-        <button id="start" class="primary">SÜR</button>
-        <label class="tilt"><input type="checkbox" id="tilt" /> Telefonu eğerek dön</label>
-        <div id="title-best"></div>
-        <div class="keys">Klavye: ← → dön · ↑ gaz · ↓ / boşluk fren · R yeniden</div>
+    <div id="garage">
+      <header class="brand"><span class="wordmark">PMG</span><span class="sub">Padros' Motor Game</span></header>
+      <section class="bike-info" aria-live="polite">
+        <h1 id="bike-name">—</h1>
+        <p id="bike-kind"></p>
+        <dl id="bike-spec"></dl>
+        <div id="bike-bars"></div>
+        <p id="bike-best"></p>
+      </section>
+      <button class="nav prev" id="prev" aria-label="Önceki motor"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg></button>
+      <button class="nav next" id="next" aria-label="Sonraki motor"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg></button>
+      <footer>
+        <nav id="bike-list" aria-label="Motor seç"></nav>
+        <div class="go">
+          <div class="settings">
+            <div class="seg touch-only" id="steer-mode" role="radiogroup" aria-label="Direksiyon">
+              <button data-mode="drag" role="radio">Kaydır</button>
+              <button data-mode="buttons" role="radio">Düğme</button>
+              <button data-mode="tilt" role="radio">Eğim</button>
+            </div>
+            <label class="toggle"><input type="checkbox" id="assist" checked /><span>Ön kaldırma desteği</span></label>
+          </div>
+          <button id="start" class="primary">Sür</button>
+        </div>
+      </footer>
+      <p class="keys">Oklar ya da WASD ile sür, boşluk ön kaldırır. Enter başlatır.</p>
+    </div>
+
+    <div id="pause-menu" hidden>
+      <div class="sheet">
+        <h2>Duraklatıldı</h2>
+        <button id="resume" class="primary">Devam et</button>
+        <button id="restart">Turu baştan al</button>
+        <button id="to-garage">Garaja dön</button>
       </div>
     </div>
 
-    <div id="loading"><div class="logo">PMG</div><div id="load-text">Yükleniyor…</div></div>
-    <div id="rotate">Telefonu yan çevir ↻</div>
+    <div id="loading"><span class="wordmark">PMG</span><div id="load-text">Yükleniyor</div></div>
+    <div id="rotate">Telefonu yan çevir</div>
     <script type="importmap">
       { "imports": { "three": "./vendor/three/build/three.module.js",
                      "three/addons/": "./vendor/three/addons/" } }
