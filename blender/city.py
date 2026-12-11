@@ -1,18 +1,23 @@
-"""PMG şehir pisti -> assets/city.glb + assets/track.json
+"""PMG şehri -> assets/city.glb + assets/city.json (+ assets/track.json)
 
-Kapalı şehir içi pist (~1,3 km): asfalt, şerit çizgileri, virajlarda
-kırmızı-beyaz kerb, kaldırım, beton bariyer, start/finiş kapısı. Çevresinde
-bloklar: kodla üretilmiş pencere dokulu binalar (akşam ışıkları yanık),
-sokak lambaları, ağaçlar, neon tabelalar, park.
+Izgara sokak ağı: farklı aralıklı caddeler, iki dört şeritli refüjlü bulvar,
+T kavşaklar (bazı sokak parçaları kaldırılıp adalar birleşir). Adalar 15 cm
+yüksek, bordürlü kaldırım; içinde binalar, park ya da yol kenarında BOŞ
+ARSA (kaldırımı kesen araç girişiyle, yol seviyesinde). Kavşaklarda yaya
+geçidi, dur çizgisi, trafik ışığı direkleri; sokak lambaları, ağaçlar,
+neon tabelalar. Tur rotası sokaklardan geçen kapalı bir döngüdür.
 
-Mobil için: her tür tek ağda birleşir, malzeme sayısı az (~20 çizim çağrısı).
-
-track.json (three.js koordinatları, metre):
-  points     orta çizgi, 2 m aralıklı [x, z] (kapalı döngü, artan yön = sürüş yönü)
-  half_width yol yarı genişliği (beyaz kenar çizgisi)
-  barrier    bariyerin orta çizgiye uzaklığı
-  length     tur uzunluğu
-  spawn      {position: [x,y,z], yaw}  (yaw: Y etrafında, motor -Z'ye bakar)
+city.json (three.js koordinatları: x doğu, z = -kuzey; metre):
+  solids    [[x0,z0,x1,z1]] motorun geçemediği bordürlü alanlar (ada, refüj)
+  walls     [[x0,z0,x1,z1]] bina tabanları (kamera için)
+  roads     [{a:[x,z], b:[x,z], hw, boulevard}] harita çizimi
+  segs      trafik şeritleri ve kavşak bağlantıları:
+            {pts:[[x,z]...], len, next:[dizin...], speed, node?, approach?, turn?}
+            node/approach yalnız kavşağa varan şeritte (ışık için)
+  nodes     [{id, p:[x,z], approaches:[0..3], lit, offset}]  0 K, 1 D, 2 G, 3 B
+  signals   [{node, approach, p:[x,y,z], yaw}] ışık başlıkları
+  lots      [{id, rect:[x0,z0,x1,z1], center:[x,z], entry:[x,z], yaw}] boş arsalar
+track.json  tur rotası (eski biçim): points, length, spawn, half_width, asphalt, barrier
 """
 
 import json
@@ -26,78 +31,157 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bmesh  # noqa: E402
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
-from mathutils import Matrix, Vector  # noqa: E402
-from mathutils.kdtree import KDTree  # noqa: E402
+from mathutils import Matrix  # noqa: E402
 
 import lib  # noqa: E402
 from lib import V, Builder, empty, mat  # noqa: E402
 
 lib.reset()
-rng = random.Random(7)
+rng = random.Random(11)
 
-# ---------------- Pist çizgisi ----------------
-CTRL = [(0, -150), (120, -150), (175, -125), (190, -65), (155, -25), (160, 30),
-        (205, 70), (205, 135), (155, 168), (60, 155), (0, 115), (-60, 150),
-        (-150, 155), (-195, 105), (-195, 0), (-160, -60), (-175, -120), (-120, -150)]
-
-
-def catmull_closed(pts, sub=24):
-    p = [V((x, y, 0)) for x, y in pts]
-    n = len(p)
-    out = []
-    for i in range(n):
-        p0, p1, p2, p3 = p[i - 1], p[i], p[(i + 1) % n], p[(i + 2) % n]
-        for k in range(sub):
-            t = k / sub
-            t2, t3 = t * t, t * t * t
-            out.append(0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
-                              + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
-    return out
+# ---------------- Yerleşim ----------------
+XS = [-320, -220, -130, -40, 50, 150, 240, 330]  # kuzey-güney caddeleri (x)
+YS = [-250, -160, -70, 20, 110, 200, 290]  # doğu-batı caddeleri (y)
+BLVD_X, BLVD_Y = 50, 20  # bulvarlar
+LANE = 3.6
+ST_HW, BV_HW = 5.0, 9.4  # asfalt yarı genişliği (sokak, bulvar)
+MEDIAN = 1.2  # bulvar refüjü yarı genişliği
+SW = 4.0  # kaldırım genişliği
+CROSS = 3.0  # yaya geçidi genişliği
+STOP_GAP = 1.0  # yaya geçidi ile dur çizgisi arası
+CURB = 0.15
+# Kaldırılan parçalar: (eksen, sabit koordinat, uç1, uç2) -> T kavşaklar
+REMOVED = {("ns", -130, -70, 20), ("ew", 200, -220, -130), ("ns", 240, 110, 200), ("ew", -160, 150, 240),
+           ("ns", -220, -250, -160)}
+ROUTE = [(-220, 20), (240, 20), (240, 110), (150, 110), (150, 290), (-40, 290), (-40, 110), (-220, 110)]
+STREET_KMH, BLVD_KMH = 50, 70
 
 
-def resample(pts, step):
-    n = len(pts)
-    seg = [(pts[(i + 1) % n] - pts[i]).length for i in range(n)]
-    total = sum(seg)
-    count = int(total // step)
-    step = total / count
-    out, i, acc = [], 0, 0.0
-    for k in range(count):
-        d = k * step
-        while acc + seg[i] < d:
-            acc += seg[i]
-            i += 1
-        t = (d - acc) / seg[i]
-        out.append(pts[i].lerp(pts[(i + 1) % n], t))
-    return out, total
+def hw_x(x):  # x'teki kuzey-güney caddesinin yarı genişliği
+    return BV_HW if x == BLVD_X else ST_HW
 
 
-P, LENGTH = resample(catmull_closed(CTRL), 2.0)
-N = len(P)
-T = [(P[(i + 1) % N] - P[i - 1]).normalized() for i in range(N)]
-NL = [V((-t.y, t.x, 0)) for t in T]  # sol normal
-CURV = []
-for i in range(N):
-    a = T[i - 1].to_2d().angle_signed(T[(i + 1) % N].to_2d(), 0.0)
-    CURV.append(abs(a) / 4.0)  # 1/yarıçap (2 aralık = 4 m)
-min_r = 1 / max(CURV)
-print(f"PIST uzunluk {LENGTH:.0f} m, {N} nokta, en dar yarıçap {min_r:.1f} m")
+def hw_y(y):
+    return BV_HW if y == BLVD_Y else ST_HW
 
-HALF = 6.0  # beyaz çizgiye kadar
-ASPH = 7.2  # asfalt kenarı
-WALK = 11.0  # kaldırım dış kenarı
-BAR = 11.35  # bariyer ekseni
+
+def is_blvd(ax, c):
+    return (ax == "ns" and c == BLVD_X) or (ax == "ew" and c == BLVD_Y)
+
+
+def lanes_of(ax, c):
+    """Yön başına şerit merkez ofsetleri (içten dışa)."""
+    if is_blvd(ax, c):
+        return [MEDIAN + LANE / 2, MEDIAN + LANE * 1.5]
+    return [LANE / 2]
+
+
+# Kenarlar (komşu kavşaklar arası)
+EDGES = []
+for x in XS:
+    for y0, y1 in zip(YS, YS[1:]):
+        if ("ns", x, y0, y1) not in REMOVED:
+            EDGES.append(("ns", x, y0, y1))
+for y in YS:
+    for x0, x1 in zip(XS, XS[1:]):
+        if ("ew", y, x0, x1) not in REMOVED:
+            EDGES.append(("ew", y, x0, x1))
+
+
+def edge_nodes(e):
+    ax, c, a, b = e
+    return ((c, a), (c, b)) if ax == "ns" else ((a, c), (b, c))
+
+
+# Kavşaklar ve bağlı yönler: 0 kuzey, 1 doğu, 2 güney, 3 batı
+DIRS = [V((0, 1, 0)), V((1, 0, 0)), V((0, -1, 0)), V((-1, 0, 0))]
+
+
+def dir_index(d):
+    return DIRS.index(V((round(d.x), round(d.y), 0)))
+
+
+NODES = {}
+for e in EDGES:
+    na, nb = edge_nodes(e)
+    d = (V((*nb, 0)) - V((*na, 0))).normalized()
+    NODES.setdefault(na, set()).add(dir_index(d))
+    NODES.setdefault(nb, set()).add(dir_index(-d))
+
+
+def box_half(node, d):
+    """Kavşak kutusunun d yönündeki yarı uzunluğu (karşı caddenin genişliği)."""
+    x, y = node
+    return hw_x(x) if d in (1, 3) else hw_y(y)
+
+
+def stop_dist(node, d):
+    return box_half(node, d) + CROSS + STOP_GAP
+
+
+def lane_line(node_a, node_b, k):
+    """a'dan b'ye giden yöndeki k. şeridin (dur çizgisinden dur çizgisine) uçları."""
+    a, b = V((*node_a, 0)), V((*node_b, 0))
+    d = (b - a).normalized()
+    di = dir_index(d)
+    right = V((d.y, -d.x, 0))
+    ax = "ns" if di in (0, 2) else "ew"
+    c = node_a[0] if ax == "ns" else node_a[1]
+    off = lanes_of(ax, c)[k]
+    start = a + d * stop_dist(node_a, di) + right * off
+    end = b - d * stop_dist(node_b, (di + 2) % 4) + right * off
+    return start, end, d, di
+
+
+def neighbor(node, di):
+    """node'dan di yönündeki komşu kavşak (kenar varsa)."""
+    if di not in NODES.get(node, ()):
+        return None
+    x, y = node
+    if di in (0, 2):
+        return (x, YS[YS.index(y) + (1 if di == 0 else -1)])
+    return (XS[XS.index(x) + (1 if di == 1 else -1)], y)
+
 
 # ---------------- Malzemeler ----------------
-ASPHALT = mat("Asphalt", (0.055, 0.055, 0.06), rough=0.92)
-PAINT_W = mat("Line_White", (0.85, 0.85, 0.82), rough=0.7)
-KERB_R = mat("Kerb_Red", (0.6, 0.04, 0.03), rough=0.6)
-KERB_W = mat("Kerb_White", (0.85, 0.85, 0.85), rough=0.6)
-CONCRETE = mat("Sidewalk", (0.42, 0.40, 0.37), rough=0.9)
-BARRIER = mat("Barrier", (0.62, 0.6, 0.56), rough=0.85)
-GROUND = mat("City_Ground", (0.09, 0.09, 0.095), rough=0.95)
-BLOCK = mat("Block_Pavement", (0.32, 0.3, 0.28), rough=0.9)
-GRASS = mat("Grass", (0.07, 0.16, 0.05), rough=0.95)
+def noise_tex(name, size, base, var, seed):
+    r = np.random.default_rng(seed)
+    acc = r.random((size, size)).astype(np.float32) * 0.4
+    for s in (4, 16, 64):
+        small = r.random((size // s + 1, size // s + 1)).astype(np.float32)
+        acc += np.kron(small, np.ones((s, s), np.float32))[:size, :size] * (0.6 / 3)
+    img = np.zeros((size, size, 4), np.float32)
+    for i in range(3):
+        img[..., i] = base[i] * (1 - var + 2 * var * acc)
+    img[..., 3] = 1
+    im = bpy.data.images.new(name, size, size, alpha=False)
+    im.pixels.foreach_set(img.ravel())
+    im.pack()
+    return im
+
+
+def tex_mat(name, img, rough=0.9):
+    m = bpy.data.materials.new(name)
+    try:
+        m.use_nodes = True
+    except Exception:
+        pass
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.image = img
+    nt.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = rough
+    return m
+
+
+ASPHALT = tex_mat("Asphalt", noise_tex("asphalt_tex", 256, (0.05, 0.05, 0.055), 0.45, 1), 0.93)
+PAVE = tex_mat("Sidewalk", noise_tex("pave_tex", 256, (0.36, 0.34, 0.31), 0.25, 2), 0.9)
+LOT = tex_mat("Lot_Gravel", noise_tex("gravel_tex", 256, (0.27, 0.25, 0.22), 0.55, 3), 0.95)
+PAINT_W = mat("Line_White", (0.8, 0.8, 0.77), rough=0.7)
+CURB_M = mat("Curb", (0.5, 0.49, 0.46), rough=0.85)
+GROUND = mat("City_Ground", (0.07, 0.07, 0.075), rough=0.95)
+GRASS = mat("Grass", (0.06, 0.14, 0.045), rough=0.95)
 ROOF = mat("Roof", (0.11, 0.11, 0.12), rough=0.9)
 POLE = mat("Pole_Metal", (0.08, 0.085, 0.09), metal=0.7, rough=0.45)
 LAMP = mat("Lamp_Street", (1, 0.85, 0.6), emit=(1, 0.78, 0.45), strength=5)
@@ -106,6 +190,8 @@ LEAF = mat("Tree_Leaf", (0.06, 0.15, 0.05), rough=0.85)
 CHECK_B = mat("Check_Black", (0.02, 0.02, 0.02), rough=0.7)
 GANTRY = mat("Gantry", (0.05, 0.05, 0.055), metal=0.6, rough=0.4)
 SIGN = mat("Sign_PMG", (1, 0.3, 0.05), emit=(1, 0.32, 0.06), strength=8)
+FENCE = mat("Fence", (0.2, 0.21, 0.22), metal=0.6, rough=0.5)
+SIGBOX = mat("Signal_Box", (0.03, 0.03, 0.03), rough=0.6)
 NEONS = [mat(f"Neon_{n}", c, emit=c, strength=6) for n, c in
          (("Pink", (1, 0.1, 0.5)), ("Cyan", (0.1, 0.8, 1)), ("Amber", (1, 0.6, 0.1)), ("Green", (0.2, 1, 0.4)))]
 
@@ -127,20 +213,17 @@ def facade(name, wall, glass, win_w, win_h, lit_ratio, mullion=False, seed=0):
             x1 = x0 + int(cell * win_w)
             y1 = y0 + int(cell * win_h)
             lit = r.random() < lit_ratio
-            g = np.array(glass) * (0.8 + 0.4 * r.random())
-            base[y0:y1, x0:x1, :3] = g
+            base[y0:y1, x0:x1, :3] = np.array(glass) * (0.8 + 0.4 * r.random())
             if lit:
                 warm = np.array((1.0, 0.72 + 0.2 * r.random(), 0.38 + 0.2 * r.random()))
                 level = 0.5 + 0.5 * r.random()
                 base[y0:y1, x0:x1, :3] = warm * 0.6
                 emis[y0:y1, x0:x1, :3] = warm * level
-                # perde/oda derinliği: pencerenin altı biraz koyu
                 emis[y0:y0 + (y1 - y0) // 4, x0:x1, :3] *= 0.55
             if mullion:
                 mx = (x0 + x1) // 2
                 base[y0:y1, mx:mx + 2, :3] = wall
                 emis[y0:y1, mx:mx + 2, :3] = 0
-            # pervaz
             base[y0 - 2:y0, x0 - 2:x1 + 2, :3] = np.array(wall) * 0.7
     imgs = []
     for suffix, px in (("", base), ("_emit", emis)):
@@ -171,148 +254,181 @@ FACADES = [
     facade("Facade_Glass", (0.16, 0.18, 0.2), (0.05, 0.09, 0.13), 0.86, 0.66, 0.30, mullion=True, seed=1),
     facade("Facade_Brick", (0.30, 0.12, 0.08), (0.04, 0.05, 0.06), 0.42, 0.52, 0.38, seed=2),
     facade("Facade_Concrete", (0.48, 0.44, 0.38), (0.05, 0.06, 0.07), 0.58, 0.55, 0.34, seed=3),
+    facade("Facade_Plaster", (0.55, 0.47, 0.36), (0.05, 0.05, 0.06), 0.40, 0.55, 0.42, seed=4),
 ]
 TILE_U, TILE_V = 12.0, 12.8  # doku 4 pencere (12 m) × 4 kat (3,2 m)
 
 root = empty("PMG_City", size=5)
 
+# ---------------- Zemin ve asfalt ----------------
+X0, X1 = XS[0] - ST_HW, XS[-1] + ST_HW
+Y0, Y1 = YS[0] - ST_HW, YS[-1] + ST_HW
+OUTER = 70  # dış halka ada derinliği
 
-def ring_strip(b, prof, mats, closed=True, idx=None):
-    """Orta çizgi boyunca profil (ofset, yükseklik) listesi şeritleri."""
+
+def uv_quad(b, pts, m, z, scale=8.0):
+    """Düz dörtgen; dünya koordinatından UV (doku tekrarı)."""
     bm = b.bm
-    rows = []
-    for i in range(N):
-        rows.append([bm.verts.new(P[i] + NL[i] * o + V((0, 0, z))) for o, z in prof])
-    allv = [v for r in rows for v in r]
-    faces = []
-    for i in range(N):
-        r0, r1 = rows[i], rows[(i + 1) % N]
-        for j in range(len(prof) - 1):
-            f = bm.faces.new((r0[j], r0[j + 1], r1[j + 1], r1[j]))
-            f.material_index = b._mi(mats[j])
-            faces.append(f)
-    return allv, faces
-
-
-# ---------------- Yol, çizgiler, kerb, kaldırım, bariyer ----------------
-road = Builder()
-_, fs = ring_strip(road, [(-ASPH, 0.02), (ASPH, 0.02)], [ASPHALT])
-for f in fs:
-    f.normal_update()
-    if f.normal.z < 0:
-        f.normal_flip()
-road_ob = road.build("Road", parent=root)
-
-lines = Builder()
-
-
-def quad_along(b, i0, i1, o0, o1, z, m):
-    bm = b.bm
-    vs = [bm.verts.new(P[i % N] + NL[i % N] * o + V((0, 0, z))) for i, o in
-          ((i0, o0), (i0, o1), (i1, o1), (i1, o0))]
+    uv = bm.loops.layers.uv.verify()
+    vs = [bm.verts.new((x, y, z)) for x, y in pts]
     f = bm.faces.new(vs)
     f.normal_update()
     if f.normal.z < 0:
         f.normal_flip()
     f.material_index = b._mi(m)
+    for loop in f.loops:
+        loop[uv].uv = (loop.vert.co.x / scale, loop.vert.co.y / scale)
+    return f
 
 
-for side in (-1, 1):  # kenar çizgileri
-    for i in range(N):
-        quad_along(lines, i, i + 1, side * (HALF - 0.1), side * (HALF + 0.1), 0.03, PAINT_W)
-for i in range(0, N, 5):  # kesik orta çizgi: 4 m çizgi, 6 m boşluk
-    quad_along(lines, i, i + 2, -0.08, 0.08, 0.03, PAINT_W)
-# Start/finiş: dama tahtası
-for row in range(2):
-    for col in range(12):
-        o0 = -HALF + col
-        m = CHECK_B if (row + col) % 2 else PAINT_W
-        bm = lines.bm
-        base = P[0] + T[0] * (row * 1.0 - 1.0)
-        vs = [bm.verts.new(base + T[0] * dt + NL[0] * o + V((0, 0, 0.035)))
-              for dt, o in ((0, o0), (0, o0 + 1), (1, o0 + 1), (1, o0))]
-        f = bm.faces.new(vs)
-        f.normal_update()
-        if f.normal.z < 0:
-            f.normal_flip()
-        f.material_index = lines._mi(m)
-lines.build("Markings", parent=root)
+gnd = Builder()
+gnd.poly([(-1200, -1200, -0.02), (1200, -1200, -0.02), (1200, 1200, -0.02), (-1200, 1200, -0.02)], [(0, 1, 2, 3)],
+         GROUND)
+gnd.build("Ground", parent=root, weighted=False)
 
-kerb = Builder()
-for i in range(N):
-    if max(CURV[i - 2:i + 3] or [CURV[i]]) < 1 / 90:
-        continue
-    m = KERB_R if (i // 1) % 2 else KERB_W
-    for side in (-1, 1):
-        quad_along(kerb, i, i + 1, side * HALF, side * ASPH, 0.045, m)
-kerb.build("Kerbs", parent=root)
-
-walk = Builder()
-for side in (-1, 1):
-    prof = [(side * ASPH, 0.02), (side * ASPH, 0.17), (side * WALK, 0.17), (side * WALK, 0.0)]
-    _, fs = ring_strip(walk, prof, [CONCRETE] * 3)
-walk_ob = walk.build("Sidewalk", parent=root)
-# yüz yönlerini dışarı çevir
-bm = bmesh.new()
-bm.from_mesh(walk_ob.data)
-bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-bm.to_mesh(walk_ob.data)
-bm.free()
-
-bar = Builder()
-for side in (-1, 1):
-    s = side
-    prof = [(s * (BAR - 0.35), 0.17), (s * (BAR - 0.2), 0.45), (s * (BAR - 0.12), 1.0),
-            (s * (BAR + 0.12), 1.0), (s * (BAR + 0.2), 0.45), (s * (BAR + 0.35), 0.17)]
-    ring_strip(bar, prof, [BARRIER] * 5)
-bar_ob = bar.build("Barriers", parent=root)
-bm = bmesh.new()
-bm.from_mesh(bar_ob.data)
-bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-bm.to_mesh(bar_ob.data)
-bm.free()
-
-# ---------------- Zemin ----------------
-gb = Builder()
-gb.poly([(-900, -900, 0), (900, -900, 0), (900, 900, 0), (-900, 900, 0)], [(0, 1, 2, 3)], GROUND)
-gb.build("Ground", parent=root)
-
-# ---------------- Binalar ----------------
-kd = KDTree(N)
-for i, p in enumerate(P):
-    kd.insert(p, i)
-kd.balance()
+road = Builder()
+# Asfaltı ızgaraya böl (dev tek dörtgende doku/derinlik hassasiyeti bozulmasın)
+for i in range(8):
+    for j in range(8):
+        ax0 = X0 - SW + (X1 - X0 + 2 * SW) * i / 8
+        ax1 = X0 - SW + (X1 - X0 + 2 * SW) * (i + 1) / 8
+        ay0 = Y0 - SW + (Y1 - Y0 + 2 * SW) * j / 8
+        ay1 = Y0 - SW + (Y1 - Y0 + 2 * SW) * (j + 1) / 8
+        uv_quad(road, [(ax0, ay0), (ax1, ay0), (ax1, ay1), (ax0, ay1)], ASPHALT, 0.0)
+road.build("Road", parent=root, weighted=False)
 
 
-def clear_of_track(x0, y0, x1, y1, margin):
-    for fx in (0, 0.25, 0.5, 0.75, 1):
-        for fy in (0, 0.25, 0.5, 0.75, 1):
-            p = V((x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy, 0))
-            if kd.find(p)[2] < margin:
-                return False
-    return True
+# ---------------- Adalar (bloklar) ----------------
+def rect_minus(R, L):
+    """R dikdörtgeninden (x0,y0,x1,y1) L'yi çıkarır; en çok 4 dikdörtgen."""
+    x0, y0, x1, y1 = R
+    a0, b0, a1, b1 = max(L[0], x0), max(L[1], y0), min(L[2], x1), min(L[3], y1)
+    if a0 >= a1 or b0 >= b1:
+        return [R]
+    out = []
+    if b0 > y0:
+        out.append((x0, y0, x1, b0))
+    if b1 < y1:
+        out.append((x0, b1, x1, y1))
+    if a0 > x0:
+        out.append((x0, b0, a0, b1))
+    if a1 < x1:
+        out.append((a1, b0, x1, b1))
+    return [r for r in out if r[2] - r[0] > 0.01 and r[3] - r[1] > 0.01]
 
 
-def inside_loop(p):
-    """Nokta pist döngüsünün içinde mi (ışın sayımı)."""
-    c = False
-    for i in range(N):
-        a, b = P[i], P[(i + 1) % N]
-        if (a.y > p.y) != (b.y > p.y):
-            x = a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
-            if x > p.x:
-                c = not c
+# Hücreleri birleştir: kaldırılan parça iki hücreyi tek adaya çevirir
+cells = {(i, j): (i, j) for i in range(len(XS) - 1) for j in range(len(YS) - 1)}
+
+
+def find(c):
+    while cells[c] != c:
+        cells[c] = cells[cells[c]]
+        c = cells[c]
     return c
 
 
+for ax, c, a, b in REMOVED:
+    if ax == "ns":
+        i, j = XS.index(c), YS.index(a)
+        if 0 < i < len(XS) - 1:
+            cells[find((i - 1, j))] = find((i, j))
+    else:
+        j, i = YS.index(c), XS.index(a)
+        if 0 < j < len(YS) - 1:
+            cells[find((i, j - 1))] = find((i, j))
+groups = {}
+for c in list(cells):
+    groups.setdefault(find(c), []).append(c)
+
+BLOCKS = []  # (x0, y0, x1, y1, kind)
+for g in groups.values():
+    i0, i1 = min(c[0] for c in g), max(c[0] for c in g)
+    j0, j1 = min(c[1] for c in g), max(c[1] for c in g)
+    BLOCKS.append([XS[i0] + hw_x(XS[i0]), YS[j0] + hw_y(YS[j0]), XS[i1 + 1] - hw_x(XS[i1 + 1]),
+                   YS[j1 + 1] - hw_y(YS[j1 + 1]), "inner"])
+# Kenar parçası kaldırılmış dış caddeler (ör. x=-220 güneyi): o boşluğu dış halka kapatır
+BLOCKS += [[X0 - OUTER, Y0 - OUTER, X1 + OUTER, Y0, "outer_s"], [X0 - OUTER, Y1, X1 + OUTER, Y1 + OUTER, "outer_n"],
+           [X0 - OUTER, Y0, X0, Y1, "outer_w"], [X1, Y0, X1 + OUTER, Y1, "outer_e"]]
+
+
+OUTER_RECTS = [tuple(bk[:4]) for bk in BLOCKS if bk[4] != "inner"]
+
+
+def near_route(x0, y0, x1, y1):
+    for (ax, ay), (bx, by) in zip(ROUTE, ROUTE[1:] + ROUTE[:1]):
+        if ax == bx:
+            if min(ay, by) < (y0 + y1) / 2 < max(ay, by) and min(abs(x0 - ax), abs(x1 - ax)) < 15:
+                return True
+        elif min(ax, bx) < (x0 + x1) / 2 < max(ax, bx) and min(abs(y0 - ay), abs(y1 - ay)) < 15:
+            return True
+    return False
+
+
+slab = Builder()
+grass = Builder()
+lotb = Builder()
 bld = Builder()
-uv = bld.bm.loops.layers.uv.verify()
-blocks = Builder()
+buv = bld.bm.loops.layers.uv.verify()
 trees = Builder()
 neon = Builder()
+lamps = Builder()
+SOLIDS, WALLS, LOTS = [], [], []
 
 
-def building(x0, y0, x1, y1, h, fm, z0=0.17):
+CORNER_R = 5.0
+
+
+def outline(r, radii, n=6):
+    """Köşeleri yuvarlatılmış dikdörtgen çevresi (saat yönü tersine).
+    radii: (sol-alt, sağ-alt, sağ-üst, sol-üst) Blender köşeleri."""
+    x0, y0, x1, y1 = r
+    pts = []
+    for (cx, cy, sx, sy, a0), rc in zip(((x0, y0, 1, 1, 180), (x1, y0, -1, 1, 270), (x1, y1, -1, -1, 0),
+                                         (x0, y1, 1, -1, 90)), radii):
+        if rc <= 0:
+            pts.append((cx, cy))
+            continue
+        ox, oy = cx + sx * rc, cy + sy * rc
+        for k in range(n + 1):
+            a = math.radians(a0 + 90 * k / n)
+            pts.append((ox + rc * math.cos(a), oy + rc * math.sin(a)))
+    return pts
+
+
+def corner_radii(r, pieces):
+    """Parçanın yalnız dışa açık (dışbükey) köşeleri yuvarlanır; komşu
+    parçaya değen köşede boşluk kalmasın."""
+    x0, y0, x1, y1 = r
+    out = []
+    for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+        inside = 0
+        for dx in (-0.3, 0.3):
+            for dy in (-0.3, 0.3):
+                px, py = cx + dx, cy + dy
+                if any(q[0] < px < q[2] and q[1] < py < q[3] for q in pieces):
+                    inside += 1
+        out.append(min(CORNER_R, (x1 - x0) / 2 - 0.01, (y1 - y0) / 2 - 0.01) if inside == 1 else 0.0)
+    return out
+
+
+def slab_box(b, r, m_top, h=CURB, radii=(0, 0, 0, 0)):
+    pts = outline(r, radii)
+    uv_quad(b, pts, m_top, h, 4.0)
+    bm = b.bm
+    cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+    for (ax, ay), (bx, by) in zip(pts, pts[1:] + pts[:1]):
+        if abs(ax - bx) + abs(ay - by) < 1e-4:
+            continue
+        vs = [bm.verts.new(p) for p in ((ax, ay, 0), (bx, by, 0), (bx, by, h), (ax, ay, h))]
+        f = bm.faces.new(vs)
+        f.material_index = b._mi(CURB_M)
+        f.normal_update()
+        if f.normal.dot(V(((ax + bx) / 2 - cx, (ay + by) / 2 - cy, 0))) < 0:
+            f.normal_flip()
+
+
+def building(x0, y0, x1, y1, h, fm, z0=CURB):
     bm = bld.bm
     ox = rng.randrange(4) * 3.0
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
@@ -326,115 +442,378 @@ def building(x0, y0, x1, y1, h, fm, z0=0.17):
         f = bm.faces.new((lo[a], lo[b], hi[b], hi[a]))
         f.material_index = fi
         for loop, (u, v) in zip(f.loops, ((run, 0), (run + w, 0), (run + w, h), (run, h))):
-            loop[uv].uv = ((u + ox) / TILE_U, (v + 1.0) / TILE_V)
+            loop[buv].uv = ((u + ox) / TILE_U, (v + 1.0) / TILE_V)
         run += w
     top = bm.faces.new(hi)
     top.material_index = bld._mi(ROOF)
     for loop in top.loops:
-        loop[uv].uv = (0, 0)
+        loop[buv].uv = (0, 0)
 
 
-def tree(x, y, s=1.0):
-    trees.cyl((x, y, 0.15), (x, y, 2.4 * s), 0.14 * s, 0.1 * s, m=TRUNK, seg=6)
+def tree(x, y, s=1.0, z=CURB):
+    trees.cyl((x, y, z), (x, y, z + 2.4 * s), 0.14 * s, 0.1 * s, m=TRUNK, seg=6)
     for dz, r in ((3.0, 1.6), (4.1, 1.15)):
         res = bmesh.ops.create_icosphere(trees.bm, subdivisions=1, radius=r * s)
-        trees._fin(res["verts"], LEAF, False, Matrix.Translation((x + rng.uniform(-0.2, 0.2), y, dz * s)))
+        trees._fin(res["verts"], LEAF, False, Matrix.Translation((x + rng.uniform(-0.2, 0.2), y, z + dz * s)))
 
 
-BLOCK_SIZE, STREET = 58.0, 14.0
-PITCH = BLOCK_SIZE + STREET
-count = 0
-for gx in range(-9, 10):
-    for gy in range(-9, 10):
-        bx0 = gx * PITCH - BLOCK_SIZE / 2
-        by0 = gy * PITCH - BLOCK_SIZE / 2
-        bx1, by1 = bx0 + BLOCK_SIZE, by0 + BLOCK_SIZE
-        cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
-        dist_c = math.hypot(cx, cy)
-        block_clear = clear_of_track(bx0, by0, bx1, by1, WALK + 3)
-        park = rng.random() < 0.1 and block_clear and dist_c < 500
-        if block_clear:
-            blocks.box((cx, cy, 0.075), (BLOCK_SIZE, BLOCK_SIZE, 0.15), GRASS if park else BLOCK)
-        if park:
-            for _ in range(14):
-                tree(rng.uniform(bx0 + 4, bx1 - 4), rng.uniform(by0 + 4, by1 - 4), rng.uniform(0.9, 1.4))
+def height_at(cx, cy):
+    tall = max(0.0, 1 - math.hypot(cx, cy - 60) / 260)  # merkez: bulvarların kesişimi
+    h = rng.uniform(9, 20) + tall * rng.uniform(20, 85)
+    return round(h / 3.2) * 3.2
+
+
+lot_budget = 8
+for x0, y0, x1, y1, kind in BLOCKS:
+    R = (x0, y0, x1, y1)
+    W, H = x1 - x0, y1 - y0
+    inner = (x0 + SW, y0 + SW, x1 - SW, y1 - SW)
+    outer = kind != "inner"
+    lot = None
+    if (not outer and len(LOTS) < lot_budget and W > 50 and H > 50
+            and (near_route(*R) or rng.random() < 0.35) and rng.random() < 0.75):
+        side = rng.choice(("s", "n", "w", "e"))
+        lw = rng.uniform(26, 34)  # cepheye paralel
+        ld = rng.uniform(22, 28)  # derinlik (kaldırım dahil)
+        if side in ("s", "n"):
+            cx = rng.uniform(x0 + lw / 2 + 8, x1 - lw / 2 - 8)
+            lot = (cx - lw / 2, y0, cx + lw / 2, y0 + ld) if side == "s" else (cx - lw / 2, y1 - ld, cx + lw / 2, y1)
+            entry = V((cx, y0 if side == "s" else y1, 0))
+            ydir = V((0, -1 if side == "s" else 1, 0))
+        else:
+            cy = rng.uniform(y0 + lw / 2 + 8, y1 - lw / 2 - 8)
+            lot = (x0, cy - lw / 2, x0 + ld, cy + lw / 2) if side == "w" else (x1 - ld, cy - lw / 2, x1, cy + lw / 2)
+            entry = V((x0 if side == "w" else x1, cy, 0))
+            ydir = V((-1 if side == "w" else 1, 0, 0))
+    pieces = rect_minus(R, lot) if lot else [R]
+    for r in pieces:
+        rad = corner_radii(r, pieces + (OUTER_RECTS if outer else []))
+        slab_box(slab, r, PAVE, radii=rad)
+        SOLIDS.append((r, rad))
+    if lot:
+        lx0, ly0, lx1, ly1 = lot
+        uv_quad(lotb, [(lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1)], LOT, 0.015, 6.0)
+        c = V(((lx0 + lx1) / 2, (ly0 + ly1) / 2, 0))
+        for (ax, ay), (bx, by) in (((lx0, ly0), (lx1, ly0)), ((lx1, ly0), (lx1, ly1)), ((lx1, ly1), (lx0, ly1)),
+                                   ((lx0, ly1), (lx0, ly0))):
+            mid = V(((ax + bx) / 2, (ay + by) / 2, 0))
+            if (mid - c).normalized().dot(ydir) > 0.9:
+                continue  # yola bakan kenar açık
+            n = max(2, int((V((bx, by, 0)) - V((ax, ay, 0))).length / 2.5))
+            for k in range(n + 1):
+                p = V((ax, ay, 0)).lerp(V((bx, by, 0)), k / n)
+                lotb.cyl(p + V((0, 0, CURB)), p + V((0, 0, CURB + 1.2)), 0.04, m=FENCE, seg=6)
+            for z in (0.5, 1.1):
+                lotb.cyl(V((ax, ay, CURB + z)), V((bx, by, CURB + z)), 0.025, m=FENCE, seg=6)
+        LOTS.append({"rect": lot, "entry": entry, "dir": ydir})
+    if (not outer) and not lot and rng.random() < 0.12:  # park
+        grass.box(((inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2, CURB + 0.03),
+                  (inner[2] - inner[0], inner[3] - inner[1], 0.06), GRASS)
+        for _ in range(int(W * H / 260)):
+            tree(rng.uniform(inner[0] + 3, inner[2] - 3), rng.uniform(inner[1] + 3, inner[3] - 3),
+                 rng.uniform(0.9, 1.4), CURB + 0.06)
+        continue
+    ix0, iy0, ix1, iy1 = inner
+    if outer:  # dış halka: yalnız şehre bakan şerit
+        depth = 26
+        if kind == "outer_s":
+            iy0, iy1 = y1 - SW - depth, y1 - SW
+        elif kind == "outer_n":
+            iy0, iy1 = y0 + SW, y0 + SW + depth
+        elif kind == "outer_w":
+            ix0, ix1 = x1 - SW - depth, x1 - SW
+        else:
+            ix0, ix1 = x0 + SW, x0 + SW + depth
+    nx = max(1, round((ix1 - ix0) / rng.uniform(24, 34)))
+    ny = max(1, round((iy1 - iy0) / rng.uniform(24, 34)))
+    for i in range(nx):
+        for j in range(ny):
+            px0 = ix0 + i * (ix1 - ix0) / nx + 1.2
+            py0 = iy0 + j * (iy1 - iy0) / ny + 1.2
+            px1 = ix0 + (i + 1) * (ix1 - ix0) / nx - 1.2
+            py1 = iy0 + (j + 1) * (iy1 - iy0) / ny - 1.2
+            if lot and not (px1 < lot[0] - 2 or px0 > lot[2] + 2 or py1 < lot[1] - 2 or py0 > lot[3] + 2):
+                continue
+            if min(px0 - x0, x1 - px1, py0 - y0, y1 - py1) > 40:
+                continue  # ada içinin derini avlu
+            cx, cy = (px0 + px1) / 2, (py0 + py1) / 2
+            h = max(6.4, round(height_at(cx, cy) * (0.6 if outer else 1.0) / 3.2) * 3.2)
+            fm = rng.choice(FACADES) if h < 40 else (FACADES[0] if rng.random() < 0.7 else FACADES[2])
+            building(px0, py0, px1, py1, h, fm)
+            WALLS.append((px0, py0, px1, py1))
+            if h > 45 and rng.random() < 0.6:  # kademeli kule
+                ins = min(px1 - px0, py1 - py0) * 0.18
+                building(px0 + ins, py0 + ins, px1 - ins, py1 - ins, round(rng.uniform(10, 30) / 3.2) * 3.2, fm,
+                         z0=CURB + h)
+            if rng.random() < 0.35:  # neon tabela
+                side = rng.choice(("s", "n", "w", "e"))
+                if side in ("s", "n"):
+                    y = py0 - 0.15 if side == "s" else py1 + 0.15
+                    neon.box((rng.uniform(px0 + 3, px1 - 3), y, rng.uniform(4.5, 8)),
+                             (rng.uniform(3, 6), 0.25, rng.uniform(0.8, 1.6)), rng.choice(NEONS))
+                else:
+                    x = px0 - 0.15 if side == "w" else px1 + 0.15
+                    neon.box((x, rng.uniform(py0 + 3, py1 - 3), rng.uniform(4.5, 8)),
+                             (0.25, rng.uniform(3, 6), rng.uniform(0.8, 1.6)), rng.choice(NEONS))
+print("ADA", len(BLOCKS), "ARSA", len(LOTS), "BINA", len(WALLS))
+
+# Bulvar refüjü (kavşaklarda kesik), üstünde ağaçlar
+for e in EDGES:
+    ax, c, a, b = e
+    if not is_blvd(ax, c):
+        continue
+    na, nb = edge_nodes(e)
+    d = (V((*nb, 0)) - V((*na, 0))).normalized()
+    di = dir_index(d)
+    p0 = V((*na, 0)) + d * (stop_dist(na, di) + 1)
+    p1 = V((*nb, 0)) - d * (stop_dist(nb, (di + 2) % 4) + 1)
+    if ax == "ns":
+        r = (c - MEDIAN, min(p0.y, p1.y), c + MEDIAN, max(p0.y, p1.y))
+    else:
+        r = (min(p0.x, p1.x), c - MEDIAN, max(p0.x, p1.x), c + MEDIAN)
+    rad = [min(MEDIAN - 0.01, CORNER_R)] * 4
+    slab_box(slab, r, PAVE, radii=rad)
+    grass.box(((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, CURB + 0.03), (r[2] - r[0] - 0.4, r[3] - r[1] - 0.4, 0.06), GRASS)
+    SOLIDS.append((r, rad))
+    nt = int((p1 - p0).length / 14)
+    for k in range(nt):
+        p = p0.lerp(p1, (k + 0.5) / nt)
+        tree(p.x, p.y, rng.uniform(0.75, 0.95), CURB + 0.06)
+
+# ---------------- Yol çizgileri ----------------
+marks = Builder()
+
+
+def strip(p0, p1, w, m, z=0.012):
+    d = p1 - p0
+    if d.length < 1e-3:
+        return
+    n = V((-d.y, d.x, 0)).normalized() * (w / 2)
+    uv_quad(marks, [(p0 - n).to_2d(), (p1 - n).to_2d(), (p1 + n).to_2d(), (p0 + n).to_2d()], m, z)
+
+
+def dashed(p0, p1, w, dash, gap, m):
+    L = (p1 - p0).length
+    u = (p1 - p0) / L
+    t = 0.0
+    while t < L:
+        strip(p0 + u * t, p0 + u * min(L, t + dash), w, m)
+        t += dash + gap
+
+
+for e in EDGES:
+    ax, c, a, b = e
+    na, nb = edge_nodes(e)
+    d = (V((*nb, 0)) - V((*na, 0))).normalized()
+    di = dir_index(d)
+    right = V((d.y, -d.x, 0))
+    ctr0 = V((*na, 0)) + d * stop_dist(na, di)
+    ctr1 = V((*nb, 0)) - d * stop_dist(nb, (di + 2) % 4)
+    blvd = is_blvd(ax, c)
+    hw = BV_HW if blvd else ST_HW
+    if blvd:
+        for sgn in (-1, 1):
+            dashed(ctr0 + right * sgn * (MEDIAN + LANE), ctr1 + right * sgn * (MEDIAN + LANE), 0.15, 3, 6, PAINT_W)
+    else:
+        dashed(ctr0, ctr1, 0.15, 3, 5, PAINT_W)
+    for sgn in (-1, 1):
+        strip(ctr0 + right * sgn * (hw - 0.6), ctr1 + right * sgn * (hw - 0.6), 0.12, PAINT_W)
+    # Her uçta yaya geçidi (zebra) ve kavşağa varan şeritlerde dur çizgisi
+    for node, out_dir in ((na, d), (nb, -d)):
+        bh = box_half(node, dir_index(out_dir))
+        base = V((*node, 0)) + out_dir * (bh + 0.2)
+        r2 = V((out_dir.y, -out_dir.x, 0))
+        o = -hw + 0.6
+        while o < hw - 0.6:
+            if not (blvd and abs(o + 0.25) < MEDIAN):
+                strip(base + r2 * (o + 0.25), base + r2 * (o + 0.25) + out_dir * CROSS, 0.5, PAINT_W)
+            o += 1.0
+        sl = base + out_dir * (CROSS + STOP_GAP * 0.5)
+        strip(sl - r2 * (MEDIAN if blvd else 0.0), sl - r2 * (hw - 0.6), 0.4, PAINT_W)
+marks.build("Markings", parent=root, weighted=False)
+
+# ---------------- Trafik şeritleri ----------------
+SEGS = []
+
+
+def add_seg(pts, speed, node=None, approach=None):
+    pts = [V(p) for p in pts]
+    L = sum((b - a).length for a, b in zip(pts, pts[1:]))
+    SEGS.append({"pts": pts, "len": L, "next": [], "node": node, "approach": approach, "speed": speed})
+    return len(SEGS) - 1
+
+
+def resample(pts, step=3.0):
+    out = [pts[0]]
+    acc = 0.0
+    for a, b in zip(pts, pts[1:]):
+        L = (b - a).length
+        if L < 1e-6:
             continue
-        # Bloğu 2x2'ye kadar parsellere böl
-        nx, ny = rng.choice((1, 2, 2)), rng.choice((1, 2, 2))
-        for i in range(nx):
-            for j in range(ny):
-                px0 = bx0 + i * BLOCK_SIZE / nx + 2
-                py0 = by0 + j * BLOCK_SIZE / ny + 2
-                px1 = bx0 + (i + 1) * BLOCK_SIZE / nx - 2
-                py1 = by0 + (j + 1) * BLOCK_SIZE / ny - 2
-                if not clear_of_track(px0, py0, px1, py1, WALK + 5):
-                    continue
-                # Şehir merkezi (kuzeybatı) yüksek, kenarlar alçak
-                dt = math.hypot(cx + 260, cy - 300)
-                tall = max(0.0, 1 - dt / 380)
-                h = rng.uniform(9, 22) + tall * rng.uniform(25, 95)
-                if dist_c > 700:
-                    h *= 0.6
-                h = round(h / 3.2) * 3.2
-                fm = rng.choice(FACADES) if h < 40 else FACADES[0] if rng.random() < 0.7 else FACADES[2]
-                building(px0, py0, px1, py1, h, fm)
-                if h > 45 and rng.random() < 0.6:  # kademeli kule
-                    inset = min(px1 - px0, py1 - py0) * 0.18
-                    building(px0 + inset, py0 + inset, px1 - inset, py1 - inset,
-                             round(rng.uniform(10, 30) / 3.2) * 3.2, fm, z0=0.17 + h)
-                count += 1
-                # Piste bakan cephelere neon tabela
-                d = kd.find(V(((px0 + px1) / 2, (py0 + py1) / 2, 0)))[2]
-                if d < 45 and rng.random() < 0.7:
-                    q = P[kd.find(V(((px0 + px1) / 2, (py0 + py1) / 2, 0)))[1]]
-                    c = V(((px0 + px1) / 2, (py0 + py1) / 2, 0))
-                    dx, dy = q.x - c.x, q.y - c.y
-                    if abs(dx) > abs(dy):
-                        x = px1 + 0.15 if dx > 0 else px0 - 0.15
-                        y = rng.uniform(py0 + 3, py1 - 3)
-                        size = (0.25, rng.uniform(3, 6), rng.uniform(0.8, 1.6))
-                    else:
-                        y = py1 + 0.15 if dy > 0 else py0 - 0.15
-                        x = rng.uniform(px0 + 3, px1 - 3)
-                        size = (rng.uniform(3, 6), 0.25, rng.uniform(0.8, 1.6))
-                    neon.box((x, y, rng.uniform(4.5, 8)), size, rng.choice(NEONS))
-print("BINA", count)
-bld.build("Buildings", parent=root)
-blocks.build("Blocks", parent=root)
+        t = step - acc
+        while t < L:
+            out.append(a.lerp(b, t / L))
+            t += step
+        acc = (acc + L) % step
+    if (out[-1] - pts[-1]).length > 0.3:
+        out.append(pts[-1])
+    else:
+        out[-1] = pts[-1]
+    return out
 
-# ---------------- Sokak lambaları ve kaldırım ağaçları ----------------
-lights = Builder()
-for k, i in enumerate(range(0, N, 22)):
-    side = 1 if k % 2 else -1
-    base = P[i] + NL[i] * side * (WALK - 0.8)
-    top = base + V((0, 0, 7.2))
-    lights.cyl(base + V((0, 0, 0.17)), top, 0.11, 0.07, m=POLE, seg=8)
-    arm_end = top - NL[i] * side * 2.2 + V((0, 0, 0.2))
-    lights.sweep(lib.smooth_path([top - V((0, 0, 0.3)), top + V((0, 0, 0.1)), arm_end], 3), 0.05, POLE, seg=6)
-    lights.box(arm_end - V((0, 0, 0.12)), (0.5, 0.5, 0.12), POLE,
-               rot=Matrix.Rotation(math.atan2(NL[i].y, NL[i].x), 4, "Z"))
-    lights.box(arm_end - V((0, 0, 0.2)), (0.4, 0.4, 0.04), LAMP,
-               rot=Matrix.Rotation(math.atan2(NL[i].y, NL[i].x), 4, "Z"))
-    # lambalar arasına kaldırım ağacı (bariyerin arkasında)
-    j = (i + 11) % N
-    tp = P[j] + NL[j] * side * (WALK + 2.5)
-    if kd.find(tp)[2] > WALK + 1.5:
-        tree(tp.x, tp.y, rng.uniform(0.8, 1.1))
-lights.build("Streetlights", parent=root)
-trees.build("Trees", parent=root)
-neon.build("Neon", parent=root)
 
-# ---------------- Start kapısı ----------------
+LANES = {}  # (node_a, node_b, k) -> seg dizini
+NLANES = {}
+for e in EDGES:
+    ax, c, a, b = e
+    na, nb = edge_nodes(e)
+    spd = (BLVD_KMH if is_blvd(ax, c) else STREET_KMH) / 3.6
+    for p, q in ((na, nb), (nb, na)):
+        NLANES[(p, q)] = len(lanes_of(ax, c))
+        for k in range(NLANES[(p, q)]):
+            s, e_, d, di = lane_line(p, q, k)
+            LANES[(p, q, k)] = add_seg(resample([s, e_]), spd, q, (di + 2) % 4)
+
+
+def bezier(p0, p1, p2, p3, n=10):
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        u = 1 - t
+        out.append(p0 * u ** 3 + p1 * 3 * u * u * t + p2 * 3 * u * t * t + p3 * t ** 3)
+    return out
+
+
+CONN = {}  # (giriş şeridi, çıkış şeridi) -> bağlantı
+for (p, q, k), sid in list(LANES.items()):
+    d_in = (V((*q, 0)) - V((*p, 0))).normalized()
+    di_in = dir_index(d_in)
+    for di_out in NODES[q]:
+        if di_out == (di_in + 2) % 4:
+            continue  # U dönüşü yok
+        r = neighbor(q, di_out)
+        turn = (di_out - di_in) % 4  # 0 düz, 1 sağ, 3 sol
+        nk_in, nk_out = NLANES[(p, q)], NLANES[(q, r)]
+        if turn == 0:
+            ko = min(k, nk_out - 1)
+        elif turn == 1:
+            if k != nk_in - 1:
+                continue
+            ko = nk_out - 1
+        else:
+            if k != 0:
+                continue
+            ko = 0
+        tid = LANES[(q, r, ko)]
+        P0, P3 = SEGS[sid]["pts"][-1], SEGS[tid]["pts"][0]
+        Lc = (P3 - P0).length
+        pts = bezier(P0, P0 + d_in * Lc * 0.45, P3 - DIRS[di_out] * Lc * 0.45, P3, max(4, int(Lc / 2.5)))
+        spd = min(SEGS[sid]["speed"], 14 if turn == 0 else (6.5 if turn == 1 else 8.5))
+        cid = add_seg(pts, spd)
+        SEGS[cid]["next"] = [tid]
+        SEGS[cid]["turn"] = turn
+        SEGS[sid]["next"].append(cid)
+        CONN[(sid, tid)] = cid
+print("SERIT", len(LANES), "BAGLANTI", len(CONN))
+
+# ---------------- Kavşak ışıkları, sokak lambaları ----------------
+NODE_LIST = sorted(NODES)
+NODE_ID = {n: i for i, n in enumerate(NODE_LIST)}
+SIGNALS = []
+poles = Builder()
+for n in NODE_LIST:
+    if len(NODES[n]) < 3:
+        continue
+    for di in NODES[n]:  # bu koldan kavşağa gelen trafik için ışık
+        out_dir = DIRS[di]
+        r2 = V((out_dir.y, -out_dir.x, 0))
+        hw = hw_x(n[0]) if di in (0, 2) else hw_y(n[1])
+        # Gelen trafiğin sağı = out_dir'e göre sol (-r2): direk kaldırım köşesinde
+        base = V((*n, 0)) + out_dir * (stop_dist(n, di) + 0.6) - r2 * (hw + 1.0)
+        top = base + V((0, 0, 4.6))
+        poles.cyl(base + V((0, 0, CURB)), top, 0.09, 0.07, m=POLE, seg=8)
+        arm_end = top + r2 * 2.6
+        poles.cyl(top - V((0, 0, 0.2)), arm_end - V((0, 0, 0.2)), 0.05, m=POLE, seg=6)
+        head = arm_end - V((0, 0, 0.75))
+        poles.box(head, (0.36, 0.3, 1.05), SIGBOX,
+                  rot=Matrix.Rotation(math.atan2(out_dir.y, out_dir.x) - math.pi / 2, 4, "Z"))
+        SIGNALS.append({"node": NODE_ID[n], "approach": di, "p": head + out_dir * 0.16, "dir": out_dir})
+for e in EDGES:
+    ax, c, a, b = e
+    na, nb = edge_nodes(e)
+    A, B = V((*na, 0)), V((*nb, 0))
+    d = (B - A).normalized()
+    right = V((d.y, -d.x, 0))
+    hw = BV_HW if is_blvd(ax, c) else ST_HW
+    L = (B - A).length
+    n = max(1, int((L - 30) / 32))
+    for k in range(n):
+        t = 15 + (L - 30) * (k + 0.5) / n
+        side = 1 if k % 2 else -1
+        base = A + d * t + right * side * (hw + 0.8)
+        top = base + V((0, 0, 7.2))
+        lamps.cyl(base + V((0, 0, CURB)), top, 0.11, 0.07, m=POLE, seg=8)
+        arm_end = top - right * side * 2.2 + V((0, 0, 0.2))
+        lamps.sweep(lib.smooth_path([top - V((0, 0, 0.3)), top + V((0, 0, 0.1)), arm_end], 3), 0.05, POLE, seg=6)
+        rot = Matrix.Rotation(math.atan2(right.y, right.x), 4, "Z")
+        lamps.box(arm_end - V((0, 0, 0.12)), (0.5, 0.5, 0.12), POLE, rot=rot)
+        lamps.box(arm_end - V((0, 0, 0.2)), (0.4, 0.4, 0.04), LAMP, rot=rot)
+        tp = A + d * (t + 16) + right * side * (hw + 2.2)
+        if (tp - B).length > 20:
+            tree(tp.x, tp.y, rng.uniform(0.8, 1.05))
+
+slab.build("Sidewalk", parent=root, weighted=False)
+grass.build("Grass", parent=root, weighted=False)
+lotb.build("Lots", parent=root, weighted=False)
+bld.build("Buildings", parent=root, weighted=False)
+trees.build("Trees", parent=root, weighted=False)
+neon.build("Neon", parent=root, weighted=False)
+lamps.build("Streetlights", parent=root, weighted=False)
+poles.build("Signals", parent=root, weighted=False)
+
+# ---------------- Tur rotası ----------------
+chain = []  # rota boyunca kavşaklar (aradakiler düz geçilir)
+for i in range(len(ROUTE)):
+    a, b = ROUTE[i], ROUTE[(i + 1) % len(ROUTE)]
+    di = dir_index((V((*b, 0)) - V((*a, 0))).normalized())
+    n = a
+    while n != b:
+        chain.append(n)
+        n = neighbor(n, di)
+        assert n is not None, f"rota kenarı yok: {a} -> {b}"
+pts = []
+M = len(chain)
+for i in range(M):
+    p, q, r = chain[i], chain[(i + 1) % M], chain[(i + 2) % M]
+    sid = LANES[(p, q, 0)]
+    pts += SEGS[sid]["pts"][:-1]
+    cid = None
+    for ko in range(NLANES[(q, r)]):
+        cid = CONN.get((sid, LANES[(q, r, ko)])) or cid
+    assert cid is not None, f"rota dönüşü yok: {p} {q} {r}"
+    pts += SEGS[cid]["pts"][:-1]
+P = resample(pts + [pts[0]], 2.0)[:-1]
+LENGTH = sum((P[(i + 1) % len(P)] - P[i]).length for i in range(len(P)))
+print(f"ROTA {LENGTH:.0f} m, {len(P)} nokta")
+
+# Start kapısı ve dama çizgisi: rotanın başında (bulvarda, doğuya)
+T0 = (P[3] - P[0]).normalized()
+NL0 = V((-T0.y, T0.x, 0))
+g0 = V((P[0].x, BLVD_Y, 0))
 gt = Builder()
-g0 = P[0] + T[0] * 1.5
+span = BV_HW + 1.0
 for side in (-1, 1):
-    b = g0 + NL[0] * side * (BAR + 0.9)
-    gt.box(b + V((0, 0, 4.2)), (0.6, 0.6, 8.4), GANTRY, rot=Matrix.Rotation(math.atan2(T[0].y, T[0].x), 4, "Z"))
-ang = Matrix.Rotation(math.atan2(NL[0].y, NL[0].x), 4, "Z")
-gt.box(g0 + V((0, 0, 7.6)), (2 * BAR + 2.4, 1.0, 1.6), GANTRY, rot=ang)
-gantry = gt.build("Gantry", parent=root)
-
-# "PMG" yazısı (font eğrisinden ağ)
+    gt.box(g0 + NL0 * side * span + V((0, 0, 4.2)), (0.6, 0.6, 8.4), GANTRY)
+gt.box(g0 + V((0, 0, 7.6)), (1.0, 2 * span + 1, 1.6), GANTRY)
+gantry = gt.build("Gantry", parent=root, weighted=False)
+chk = Builder()
+w = (BV_HW - MEDIAN - 0.6) / 8
+for row in range(2):
+    for col in range(8):
+        base = V((P[0].x, BLVD_Y, 0)) + T0 * (row - 1.0) - NL0 * (MEDIAN + col * w)
+        uv_quad(chk, [base.to_2d(), (base - NL0 * w).to_2d(), (base - NL0 * w + T0).to_2d(), (base + T0).to_2d()],
+                CHECK_B if (row + col) % 2 else PAINT_W, 0.016)
+chk.build("StartLine", parent=root, weighted=False)
 cu = bpy.data.curves.new("PMG_Text", "FONT")
 cu.body = "PMG"
 cu.size = 1.3
@@ -447,44 +826,74 @@ bpy.context.view_layer.update()
 ev = tob.evaluated_get(bpy.context.evaluated_depsgraph_get())
 tm = bpy.data.meshes.new_from_object(ev)
 bpy.data.objects.remove(tob)
-for face_dir in (-1, 1):  # iki yüzde de okunur
+for face_dir in (-1, 1):
     tb = Builder()
     tb.bm.from_mesh(tm)
     verts = list(tb.bm.verts)
-    # metin XY düzleminde; dikey yap, kapının yüzüne koy
-    # face_dir +1: yaklaşan sürücünün gördüğü yüz (-T tarafı)
-    yaw = math.atan2(T[0].y, T[0].x) + (-math.pi / 2 if face_dir > 0 else math.pi / 2)
-    M = (Matrix.Translation(g0 + T[0] * face_dir * 0.53 * -1 + V((0, 0, 7.6)))
-         @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "X"))
-    tb._fin(verts, SIGN, False, M)
-    tb.build(f"Sign_{'Front' if face_dir > 0 else 'Back'}", parent=gantry)
-
-# Spawn / start bilgisi
-empty("Spawn", P[0] - T[0] * 6 + V((0, 0, 0.02)),
-      rot=Matrix.Rotation(math.atan2(T[0].y, T[0].x) - math.pi / 2, 4, "Z"), parent=root, size=2)
+    yaw = math.atan2(T0.y, T0.x) + (-math.pi / 2 if face_dir > 0 else math.pi / 2)
+    Mx = (Matrix.Translation(g0 - T0 * face_dir * 0.53 + V((0, 0, 7.6)))
+          @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "X"))
+    tb._fin(verts, SIGN, False, Mx)
+    tb.build(f"Sign_{'Front' if face_dir > 0 else 'Back'}", parent=gantry, weighted=False)
 
 # ---------------- Dışa aktar ----------------
-out = os.path.join(lib.ASSETS, "city.glb")
-lib.export_glb(root, out)
+lib.export_glb(root, os.path.join(lib.ASSETS, "city.glb"))
 
 
-def to_three(v):
-    return [round(v.x, 3), round(-v.y, 3)]
+def t3(v):
+    return [round(v[0], 2), round(-v[1], 2)]
 
 
-sp = P[0] - T[0] * 6
-fwd3 = (T[0].x, -T[0].y)  # three.js (x, z)
-data = {
-    "points": [to_three(p) for p in P],
-    "half_width": HALF,
-    "asphalt": ASPH,
-    "barrier": BAR - 0.35,
+def rect3(r):
+    x0, y0, x1, y1 = r
+    return [round(x0, 2), round(-y1, 2), round(x1, 2), round(-y0, 2)]
+
+
+segs_json = []
+for s in SEGS:
+    e = {"pts": [t3(p) for p in s["pts"]], "len": round(s["len"], 2), "next": s["next"],
+         "speed": round(s["speed"], 2)}
+    if s["node"] is not None:
+        e["node"] = NODE_ID[s["node"]]
+        e["approach"] = s["approach"]
+    if "turn" in s:
+        e["turn"] = s["turn"]
+    segs_json.append(e)
+city = {
+    # [x0, z0, x1, z1, r00, r10, r11, r01]: köşe yarıçapları three köşe sırasıyla
+    "solids": [rect3(r) + [round(rad[3], 2), round(rad[2], 2), round(rad[1], 2), round(rad[0], 2)]
+               for r, rad in SOLIDS],
+    "walls": [rect3(r) for r in WALLS],
+    "roads": [{"a": t3(edge_nodes(e)[0]), "b": t3(edge_nodes(e)[1]),
+               "hw": BV_HW if is_blvd(e[0], e[1]) else ST_HW, "boulevard": is_blvd(e[0], e[1])} for e in EDGES],
+    "segs": segs_json,
+    "nodes": [{"id": NODE_ID[n], "p": t3(n), "approaches": sorted(NODES[n]), "lit": len(NODES[n]) >= 3,
+               "offset": round(rng.uniform(0, 40), 2)} for n in NODE_LIST],
+    # yaw: başlığın baktığı yön, three'de Y etrafında (0 = +Z'ye bakar)
+    "signals": [{"node": s["node"], "approach": s["approach"],
+                 "p": [round(s["p"].x, 2), 3.85, round(-s["p"].y, 2)],
+                 "yaw": round(math.atan2(s["dir"].x, -s["dir"].y), 4)} for s in SIGNALS],
+    "lots": [{"id": i, "rect": rect3(L["rect"]),
+              "center": t3(((L["rect"][0] + L["rect"][2]) / 2, (L["rect"][1] + L["rect"][3]) / 2)),
+              "entry": t3(L["entry"]), "yaw": round(math.atan2(L["dir"].x, -L["dir"].y), 4)}
+             for i, L in enumerate(LOTS)],
+    "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],
+}
+with open(os.path.join(lib.ASSETS, "city.json"), "w") as f:
+    json.dump(city, f, separators=(",", ":"))
+
+sp = P[0] - T0 * 6
+track = {
+    "points": [t3(p) for p in P],
+    "half_width": LANE,
+    "asphalt": BV_HW,
+    "barrier": BV_HW,
     "length": round(LENGTH, 2),
-    "spawn": {"position": [round(sp.x, 3), 0.02, round(-sp.y, 3)],
-              "yaw": round(math.atan2(-fwd3[0], -fwd3[1]), 5)},
+    "spawn": {"position": [round(sp.x, 3), 0.02, round(-sp.y, 3)], "yaw": round(math.atan2(-T0.x, T0.y), 5)},
 }
 with open(os.path.join(lib.ASSETS, "track.json"), "w") as f:
-    json.dump(data, f, separators=(",", ":"))
+    json.dump(track, f, separators=(",", ":"))
 tris = sum(len(p.vertices) - 2 for o in lib.descendants(root) if o.type == "MESH" for p in o.data.polygons)
 print("UCGEN", tris, "MALZEME", len({m for o in lib.descendants(root) if o.type == "MESH" for m in o.data.materials}))
+print("JSON KB", os.path.getsize(os.path.join(lib.ASSETS, "city.json")) // 1024)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(lib.ROOT, "blender", "city.blend"))

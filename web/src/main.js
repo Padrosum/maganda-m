@@ -16,6 +16,8 @@ import { Input } from "./input.js";
 import { EngineSound } from "./audio.js";
 import { Autopilot } from "./autopilot.js";
 import { Minimap } from "./minimap.js";
+import { City } from "./city.js";
+import { Traffic } from "./traffic.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -172,14 +174,16 @@ const loadBike = (id, track = false) => {
 };
 
 let currentId = byId[params.get("bike")] ? params.get("bike") : byId[store.get("bike")] ? store.get("bike") : "zx6r";
-const [cityGltf, trackData] = await Promise.all([
+const [cityGltf, trackData, cityData, carsGltf] = await Promise.all([
   load("./assets/city.glb", true),
   fetch("./assets/track.json").then((r) => r.json()),
+  fetch("./assets/city.json").then((r) => r.json()),
+  load("./assets/cars.glb", true),
   loadBike(currentId, true),
 ]);
 
 const city = cityGltf.scene;
-const SHADOW_RECEIVERS = new Set(["Road", "Markings", "Kerbs", "Sidewalk", "Barriers"]);
+const SHADOW_RECEIVERS = new Set(["Road", "Markings", "Sidewalk", "Lots", "StartLine", "Grass"]);
 city.traverse((o) => {
   if (!o.isMesh) return;
   let top = o;
@@ -192,10 +196,13 @@ city.traverse((o) => { o.matrixAutoUpdate = false; });
 scene.add(city);
 
 const track = new Track(trackData);
+const cityMap = new City(cityData);
+const CAR_COUNT = params.has("notraffic") ? 0 : mobile ? 26 : 42;
+const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT, { shadows: !mobile });
 const input = new Input();
 const engine = new EngineSound();
-const pilot = new Autopilot(track);
-const minimap = new Minimap($("minimap"), track);
+const pilot = new Autopilot(track, traffic);
+const minimap = new Minimap($("minimap"), track, cityMap);
 const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
@@ -224,7 +231,8 @@ async function selectBike(id) {
   bike = new Bike(gltf, byId[id]);
   bike.assist = $("assist").checked;
   scene.add(bike.object);
-  placeAtSpawn();
+  if (mode === "garage") placeGarage();
+  else placeAtSpawn();
   engine.setEngine(bike.phys.engine);
   // Arka planda diğer motorları da indir
   for (const b of BIKES) loadBike(b.id);
@@ -234,18 +242,25 @@ function placeAtSpawn() {
   const sp = trackData.spawn;
   bike.place(sp.position[0], sp.position[2], sp.yaw);
   track.reset(sp.position[0], sp.position[2]);
+  traffic.spawnAll(CAR_COUNT, [sp.position[0], sp.position[2]]);
   lap = 0;
   lapStart = clock;
   laps.length = 0;
   input.recenterTilt();
 }
 
-/** Devrilmeden sonra: pistin ortasına, sürüş yönüne. */
+/** Garaj: motor başlangıca en yakın boş arsada, yola bakar. */
+const sp0 = trackData.spawn.position;
+const garageLot = cityMap.lots.reduce((a, b) =>
+  Math.hypot(a.center[0] - sp0[0], a.center[1] - sp0[2]) < Math.hypot(b.center[0] - sp0[0], b.center[1] - sp0[2]) ? a : b);
+function placeGarage() {
+  bike.place(garageLot.center[0], garageLot.center[1], garageLot.yaw + Math.PI);
+}
+
+/** Devrilmeden sonra: olduğu yerde, aynı yöne doğrulur. */
 function respawnHere() {
-  const i = track.idx;
-  const p = track.pts[i], f = track.frame(i);
-  bike.place(p[0], p[1], Math.atan2(-f.tx, -f.tz));
-  track.idx = i;
+  const p = bike.object.position;
+  bike.place(p.x, p.z, bike.yaw);
   placeCamera(0, true);
 }
 
@@ -332,7 +347,7 @@ function toGarage() {
   $("touch").hidden = true;
   $("pause-menu").hidden = true;
   input.release();
-  placeAtSpawn();
+  placeGarage();
   renderGarage();
   engine.suspend(false);
 }
@@ -392,13 +407,11 @@ function placeCamera(dt, snap = false) {
   camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 8));
   tmp.set(p.x + fx * 6, 0.95 + lift, p.z + fz * 6);
   camLook.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 10));
-  // Kamera bariyerin dışına (binaların içine) taşmasın
-  const cl = track.probe(camPos.x, camPos.z);
-  const lim = track.barrier - 1.2;
-  if (Math.abs(cl.lateral) > lim) {
-    const k2 = Math.sign(cl.lateral) * lim;
-    camPos.x = cl.px + cl.nx * k2 + cl.tx * cl.along;
-    camPos.z = cl.pz + cl.nz * k2 + cl.tz * cl.along;
+  // Kamera binaların içine girmesin: motordan kameraya ilk duvarda dur
+  const kc = cityMap.clampCamera(p.x, p.z, camPos.x, camPos.z, camPos.y);
+  if (kc < 1) {
+    camPos.x = p.x + (camPos.x - p.x) * kc;
+    camPos.z = p.z + (camPos.z - p.z) * kc;
   }
   camera.position.copy(camPos);
   shake += dt * 30;
@@ -444,6 +457,7 @@ function handleEvents() {
 function step(dt) {
   if (mode === "paused") return null;
   clock += dt;
+  traffic.update(dt, bike, mode === "ride");
   if (mode === "garage") {
     bike.update(dt, ZERO);
     return null;
@@ -454,16 +468,16 @@ function step(dt) {
   handleEvents();
   if (bike.crashed > 1.6) respawnHere();
   const p = bike.object.position;
-  const loc = track.locate(p.x, p.z);
-  const limit = track.asphalt - 0.45; // bordür (kaldırım kenarı)
-  if (Math.abs(loc.lateral) > limit) {
-    const s = Math.sign(loc.lateral) * limit;
-    p.x = loc.px + loc.nx * s + loc.tx * loc.along;
-    p.z = loc.pz + loc.nz * s + loc.tz * loc.along;
-    if (bike.speed > 2 && !bike.crashed) bike.hitWall(loc.tx, loc.tz);
+  // Bordür (kaldırım, refüj) ve trafikteki araçlar: dışarı it, yana kaydır
+  const wall = cityMap.collide(p.x, p.z) || traffic.collide(p.x, p.z);
+  if (wall) {
+    p.x = wall.x;
+    p.z = wall.z;
+    if (bike.speed > 2 && !bike.crashed) bike.hitWall(-wall.nz, wall.nx);
   }
-  // Tur: başlangıç çizgisi ileri yönde geçilince
-  if (loc.prev > track.n - 40 && loc.i < 40) {
+  const loc = track.locate(p.x, p.z);
+  // Tur: rota üstündeyken başlangıç çizgisi ileri yönde geçilince
+  if (loc.dist < 12 && loc.prev > track.n - 40 && loc.i < 40) {
     if (lap > 0) {
       const t = clock - lapStart;
       laps.push(+t.toFixed(2));
@@ -557,21 +571,26 @@ renderer.setAnimationLoop((now) => {
 /** Test: çizmeden `sec` saniye oyun simüle eder (60 Hz). */
 function simulate(sec) {
   let hits = 0, crashes = 0, maxPitch = 0, maxKmh = 0;
+  const hitAt = [];
   const n = Math.round(sec * 60);
   for (let k = 0; k < n; k++) {
     step(1 / 60);
-    if (bike.events.includes("hit")) hits++;
+    if (bike.events.includes("hit")) {
+      hits++;
+      const q = bike.object.position;
+      if (hitAt.length < 40) hitAt.push([Math.round(q.x), Math.round(q.z), Math.round(bike.speed * 3.6)]);
+    }
     if (bike.events.includes("crash")) crashes++;
     maxPitch = Math.max(maxPitch, bike.pitch);
     maxKmh = Math.max(maxKmh, bike.speed * 3.6);
   }
   placeCamera(0, true);
   return { kmh: Math.round(bike.speed * 3.6), maxKmh: Math.round(maxKmh), lap, laps: [...laps], idx: track.idx, hits, crashes,
-    maxPitch: +(maxPitch * 57.3).toFixed(1), gear: bike.gear };
+    maxPitch: +(maxPitch * 57.3).toFixed(1), gear: bike.gear, hitAt };
 }
 
 window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
-  startRide, toGarage, selectBike, simulate, pause,
+  startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };
