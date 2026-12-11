@@ -59,12 +59,25 @@ if which in ("all", "desktop"):
         print("konsol hataları:", errors(b) or "yok")
         ok &= not errors(b)
     with Browser(1280, 720) as b:
+        b.open(URL + "?auto=1&nomenu=1&bike=panigale&notraffic=1")
+        b.wait_for("window.pmg && pmg.simulate && pmg.bike", 120)
+        r = b.eval("pmg.simulate(240)")
+        r.pop("hitAt", None)
+        print("otopilot trafiksiz 240 sn:", json.dumps(r))
+        if r["lap"] < 3 or r["hits"] > 0:
+            print("HATA: otopilot turu (bordür)"); ok = False
+    with Browser(1280, 720) as b:
         b.open(URL + "?auto=1&nomenu=1&bike=panigale")
         b.wait_for("window.pmg && pmg.simulate && pmg.bike", 120)
-        r = b.eval("pmg.simulate(150)")
-        print("otopilot 150 sn (Panigale):", json.dumps(r))
-        if r["lap"] < 3 or r["hits"] > 2:
-            print("HATA: otopilot turu"); ok = False
+        r = b.eval("pmg.simulate(270)")
+        r.pop("hitAt", None)
+        t = b.eval("""(()=>{const c=pmg.traffic.cars; return {cars:c.length, moving:c.filter(x=>x.v>1).length,
+            ortKmh: Math.round(c.reduce((a,x)=>a+x.v,0)/c.length*3.6)}})()""")
+        print("otopilot trafikte 270 sn:", json.dumps(r), "trafik:", json.dumps(t))
+        if r["lap"] < 2 or r["crashes"] > 0 or r["hits"] > 4:
+            print("HATA: otopilot trafikte"); ok = False
+        if t["moving"] < t["cars"] * 0.3:
+            print("HATA: trafik akmıyor"); ok = False
         b.sleep(2)
         b.screenshot(f"{OUT}/test_masaustu_viraj.png")
         ok &= not errors(b)

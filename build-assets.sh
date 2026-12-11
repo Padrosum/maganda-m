@@ -1,5 +1,5 @@
 #!/bin/sh
-# Blender varlıklarını yeniden üretir: assets/*.glb (6 motor + şehir), assets/track.json
+# Blender varlıklarını yeniden üretir: assets/*.glb (6 motor, şehir, trafik araçları), city.json, track.json
 # Önizleme için: ./build-assets.sh --preview  (renders/ altına PNG)
 set -e
 cd "$(dirname "$0")"
@@ -7,9 +7,10 @@ BIKES="chopper zx6r zx4rr mt25 panigale hayabusa"
 blender -b -P blender/chopper.py
 blender -b -P blender/sport.py
 blender -b -P blender/city.py
+blender -b -P blender/cars.py
 mkdir -p web/assets
 for b in $BIKES; do cp "assets/$b.glb" web/assets/; done
-cp assets/city.glb assets/track.json web/assets/
+cp assets/city.glb assets/city.json assets/cars.glb assets/track.json web/assets/
 if [ "$1" = "--preview" ]; then
   for b in $BIKES; do blender -b -P blender/preview.py -- "$b"; done
   blender -b -P blender/preview.py -- city

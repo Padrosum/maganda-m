@@ -4,8 +4,9 @@
 const G = 9.81;
 
 export class Autopilot {
-  constructor(track) {
+  constructor(track, traffic = null) {
     this.track = track;
+    this.traffic = traffic;
     this.margin = 0.82; // yatışın ne kadarını kullansın
   }
 
@@ -25,7 +26,7 @@ export class Autopilot {
     const i = t.idx;
 
     // --- Yön ---
-    const lookPts = Math.round(4 + v * 0.32);
+    const lookPts = Math.round(2.5 + v * 0.26);
     const q = t.pts[(i + lookPts) % t.n];
     const dx = q[0] - p.x, dz = q[1] - p.z;
     const Ld = Math.max(3, Math.hypot(dx, dz));
@@ -48,7 +49,28 @@ export class Autopilot {
       const vc = Math.sqrt(latMax * r);
       vAllow = Math.min(vAllow, Math.sqrt(vc * vc + 2 * brk * d));
     }
-    input.gas = v < vAllow - 0.5 ? 1 : 0;
+    // Öndeki araç: onun hızına, güvenli mesafede inecek biçimde
+    if (this.traffic) {
+      const ob = this.traffic.obstacleAhead(p.x, p.z, bike.yaw, 80);
+      // Virajda burun araca bakmaz: rotanın üstündeki araçlara da bak
+      const near = this.traffic.cars.filter((c) => Math.abs(c.x - p.x) < 90 && Math.abs(c.z - p.z) < 90);
+      if (near.length) {
+        for (let k = 1; k <= 42 && k * 2 < ob.dist; k++) {
+          const rp = t.pts[(i + k) % t.n];
+          const c = near.find((c) => (c.x - rp[0]) ** 2 + (c.z - rp[1]) ** 2 < 2.0 * 2.0);
+          if (c) { ob.dist = Math.max(0, k * 2 - c.len / 2); ob.speed = c.v; break; }
+        }
+      }
+      if (ob.dist < 80) vAllow = Math.min(vAllow, Math.sqrt(ob.speed ** 2 + 2 * brk * Math.max(0, ob.dist - 7)));
+      // Kırmızı/sarı ışık: dur çizgisinde duracak kadar fren mesafesi varsa dur
+      const sd = this.traffic.stopAhead(p.x, p.z, bike.yaw, 40 + v * 3);
+      const need = (v * v) / (2 * brk);
+      if (sd < 200 && (need < sd + 2 || this.stopping)) {
+        this.stopping = true;
+        vAllow = Math.min(vAllow, Math.sqrt(2 * brk * Math.max(0, sd - 2.5)));
+      } else this.stopping = false;
+    }
+    input.gas = v < vAllow - 0.5 ? Math.min(1, (vAllow - v) / 4 + (this.radius(i + 3) > 60 ? 1 : 0.15)) : 0;
     input.brake = v > vAllow + 1.5 ? Math.min(1, (v - vAllow) / 4) : 0;
     input.lift = 0;
   }

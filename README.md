@@ -1,7 +1,7 @@
 # PMG: Padros' Motor Game
 
-Web tabanlı, mobil öncelikli 3D motosiklet sürüş oyunu: gün batımında şehir
-içi pist, garajdan seçilen altı motor, ön kaldırma.
+Web tabanlı, mobil öncelikli 3D motosiklet sürüş oyunu: gün batımında akan
+trafikli bir şehir, garajdan seçilen altı motor, ön kaldırma.
 
 ## Motorlar
 
@@ -29,7 +29,8 @@ yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
 | `blender/chopper.py` | Chopper → `assets/chopper.glb` |
 | `blender/sport.py` | Beş spor motor (kesit istasyonlarıyla kaporta) → `assets/<id>.glb` |
 | `blender/rider.py` | Ortak sürücü: iskelet, gövde, pozlar (motora göre uyarlanır) |
-| `blender/city.py` | Pist (asfalt, çizgi, kerb, kaldırım, bariyer, start kapısı) ve şehir → `assets/city.glb`, `assets/track.json` |
+| `blender/city.py` | Şehir: yol ağı, bulvarlar, kavşak ışıkları, bordürlü adalar, binalar, boş arsalar → `assets/city.glb`, `city.json`, `track.json` |
+| `blender/cars.py` | Trafik araçları (sedan, hatchback, SUV, taksi, dolmuş) → `assets/cars.glb` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |
 | `blender/scene.py` | Vitrin sahnesi (`blender/pmg_sahne.blend`), kapak ve simge görselleri |
@@ -80,12 +81,34 @@ Eklemeli klipler `AnimationUtils.makeClipAdditive(clip, 0, Ride)` ile
 `Ride`'ın ilk karesine göre farka çevrilir. Kollar her pozda IK ile elciklere
 oturtulup kareye yazıldı (çalışma anında IK gerekmez).
 
-**city.glb** (~2,8 MB, ~54 bin üçgen, 24 malzeme): 1,37 km kapalı pist,
-906 bina (kodla üretilmiş pencere ve ışıma dokuları), sokak lambası, ağaç,
-neon tabela, park, PMG start kapısı, `Spawn` noktası.
+**city.glb** (~3 MB, ~60 bin üçgen, 25 malzeme): 8×7 ızgara yol ağı (iki
+şeritli sokaklar 50 km/s; x=50 ve y=20'de refüjlü, yön başına iki şeritli
+bulvarlar 70 km/s), birkaç kapatılmış sokakla T kavşaklar, 41 bordürlü ada
+(köşeleri yuvarlatılmış), 344 bina, sinyalize kavşaklar, sokak lambası, ağaç,
+park, PMG start kapısı. **8 boş arsa** yola açık, çakıl zeminli ve çitli: ileride
+motor yıkama yerleri buraya gelecek.
 
-**track.json**: orta çizgi (2 m aralıklı `[x, z]`), `half_width`, `barrier`,
-`length`, `spawn {position, yaw}`.
+**city.json** (three.js koordinatlarında): `solids` (bordürlü alanlar
+`[x0, z0, x1, z1, köşe yarıçapları]`), `walls` (binalar, kamera için),
+`roads`, şerit grafiği `segs` (`pts`, `next`, `speed`, kavşağa varanlarda
+`node`/`approach`, bağlantılarda `turn`), `nodes` (ışık kolları ve faz
+kayması), `signals` (ışık başları), `lots` (`rect`, `center`, `entry`, `yaw`),
+`bounds`.
+
+**cars.glb** (~0,6 MB, araç başına ~5-6 bin üçgen): `Car_<tür>` kökleri;
+`Car_Paint` örnek başına renklenir, far/stop/taksi lambası malzemeleri oyunda
+ışıyan renkle değişir (frende stop parlar).
+
+**track.json**: bulvardan başlayıp sokaklardan dönen 1,44 km tur rotası
+(2 m aralıklı `[x, z]`), `length`, `spawn {position, yaw}`.
+
+**Trafik** (`web/src/traffic.js`): masaüstünde 42, telefonda 26 araç şerit
+grafiğinde ilerler, kavşakta rastgele yön seçer (düz gitme daha olası). Takip
+akıllı sürücü modeliyle (IDM): öndeki araç, kırmızı ışık ve önündeki motor
+engel sayılır. Işıklar her kavşakta kolları sırayla yeşile alır (8 s yeşil,
+2,5 s sarı, 1,5 s hepsi kırmızı). Her tür ve malzeme için tek InstancedMesh.
+Motor araca ya da bordüre çarpınca yana itilir (`web/src/city.js`); kamera
+binaya girmez. `?notraffic=1` trafiği kapatır.
 
 ## Çalıştırma
 
@@ -109,6 +132,11 @@ Titreşim: vites, yere iniş, çarpma, devrilme. Klavye: ← → / A D dön, ↑
 gaz, ↓ / S fren, boşluk ön kaldır, R baştan, Esc duraklat; garajda ← → motor
 değiştirir, Enter sürer.
 
+**Şehir.** Tur rotası zorunlu değil: bütün sokaklarda serbestçe sürülür.
+Tur, başlangıç çizgisi rota üstündeyken ileri geçilince sayılır. Sağ üstteki
+küçük harita motoru merkeze alır, gidiş yönü yukarı: yollar, turuncu tur
+rotası ve mavi boş arsalar. Garajda motor başlangıca en yakın arsada durur.
+
 **Sürüş.** Direksiyon hedef yatışı verir; yatış sönümlü bir yayla hedefe
 gider, dönüş yatıştan çıkar (`ω = g·tan φ / v`); düşük hızda gidon
 geometrisine geçilir. Çeviklik (yay sertliği) ve en büyük yatış motora göre.
@@ -119,7 +147,7 @@ dalar.
 **Ön kaldırma.** Arka aks çevresinde yunuslama: itiş torku (a·h) ile
 yerçekimi torku (g·b) yarışır, sürücü geri yüklenince kalkış kolaylaşır.
 Denge açısını (`atan(b/h)`, ~45°) geçen motor devrilir; birkaç saniye sonra
-pistte yeniden başlar. *Ön kaldırma desteği* (varsayılan açık) gücü keserek
+olduğu yerde doğrulur. *Ön kaldırma desteği* (varsayılan açık) gücü keserek
 motoru güvenli bir açıda tutar ve bırakınca yumuşak indirir; kapatılınca gazı
 aralıklı vererek dengede tutmak gerekir. Göstergedeki yay, açıyı ve sarı denge
 bölgesini gösterir. En uzun ön kaldırma ve en iyi tur her motor için ayrı
@@ -130,7 +158,9 @@ saklanır.
 ```sh
 python3 tools/serve.py &
 python3 tools/smoke.py          # garaj, altı motorda destekli ön kaldırma,
-                                # Panigale otopilot turu, mobil (844×390):
+                                # Panigale otopilot: trafiksiz 3 tur (bordüre
+                                # sıfır çarpma), trafikte 2 tur (ışığa uyar,
+                                # öndeki araca göre yavaşlar), mobil (844×390):
                                 # motor seç, Gaz, sola kaydır, Gaz'da yukarı kaydır
 ```
 

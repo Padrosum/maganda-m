@@ -33,6 +33,13 @@ export class Track {
       const d = (p[0] - x) ** 2 + (p[1] - z) ** 2;
       if (d < bestD) { bestD = d; best = i; }
     }
+    // Rotadan uzaklaşıldıysa (şehirde başka sokak) tüm rotada yeniden ara
+    if (bestD > 18 * 18) {
+      this.pts.forEach((p, i) => {
+        const d = (p[0] - x) ** 2 + (p[1] - z) ** 2;
+        if (d < bestD) { bestD = d; best = i; }
+      });
+    }
     const prev = this.idx;
     this.idx = best;
     const p = this.pts[best];
@@ -45,6 +52,7 @@ export class Track {
       along: dx * f.tx + dz * f.tz,
       ...f,
       px: p[0], pz: p[1],
+      dist: Math.sqrt(bestD),
     };
   }
 

@@ -56,7 +56,7 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 #lap { font-size: 16px; color: var(--dusk); }
 #time { font-size: 38px; font-weight: 600; line-height: 1; }
 #best { font-size: 16px; color: var(--sodium); min-height: 1.2em; }
-#minimap { position: absolute; right: var(--pad-r); top: calc(var(--pad-t) + 92px); width: 120px; height: 90px; opacity: 0.85; }
+#minimap { position: absolute; right: var(--pad-r); top: calc(var(--pad-t) + 88px); width: 124px; height: 124px; opacity: 0.92; }
 
 #wheelie { position: absolute; left: 50%; top: calc(var(--pad-t) + 52px); width: 180px; transform: translateX(-50%); text-align: center; }
 #wheelie svg { height: 100px; }
@@ -163,7 +163,7 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
   .primary { padding: 10px 30px; font-size: 24px; }
   .speed { font-size: 50px; }
   #time { font-size: 28px; }
-  #minimap { top: calc(var(--pad-t) + 76px); width: 100px; height: 75px; }
+  #minimap { top: calc(var(--pad-t) + 72px); width: 96px; height: 96px; }
   #wheelie { width: 130px; top: calc(var(--pad-t) + 46px); }
   #wheelie svg { height: 72px; }
   #wheelie-dist { font-size: 21px; margin-top: -8px; }
