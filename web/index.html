@@ -7,24 +7,52 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
     <title>PMG: Padros' Motor Game</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <canvas id="view"></canvas>
-    <div id="hud">
-      <div class="speed"><span id="kmh">0</span><small>km/s</small></div>
+
+    <div id="hud" hidden>
+      <div class="speed"><span id="kmh">0</span><small>km/s</small><div id="gear">N</div></div>
+      <div class="top-mid">
+        <button id="restart" class="chip" aria-label="Yeniden başla">↺</button>
+        <button id="menu" class="chip" aria-label="Menü">☰</button>
+      </div>
       <div class="lap"><div id="lap">TUR —</div><div id="time">0:00.00</div><div id="best"></div></div>
+      <canvas id="minimap" width="160" height="120"></canvas>
     </div>
-    <div id="touch">
-      <div id="steer-zone"><div id="steer-knob"></div></div>
+
+    <div id="touch" hidden>
+      <div id="steer-zone"><div id="steer-knob"></div><div class="hint">← sürükle →</div></div>
       <div id="pedals">
         <button id="brake" aria-label="Fren">FREN</button>
         <button id="gas" aria-label="Gaz">GAZ</button>
       </div>
     </div>
+
+    <div id="title">
+      <div class="brand">
+        <div class="logo">PMG</div>
+        <div class="sub">PADROS' MOTOR GAME</div>
+      </div>
+      <div class="actions">
+        <button id="start" class="primary">SÜR</button>
+        <label class="tilt"><input type="checkbox" id="tilt" /> Telefonu eğerek dön</label>
+        <div id="title-best"></div>
+        <div class="keys">Klavye: ← → dön · ↑ gaz · ↓ / boşluk fren · R yeniden</div>
+      </div>
+    </div>
+
     <div id="loading"><div class="logo">PMG</div><div id="load-text">Yükleniyor…</div></div>
-    <div id="rotate">Telefonu yan çevir</div>
+    <div id="rotate">Telefonu yan çevir ↻</div>
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three/build/three.module.js",
+                     "three/addons/": "./vendor/three/addons/" } }
+    </script>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
