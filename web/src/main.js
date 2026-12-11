@@ -4,7 +4,11 @@
 //      ?auto=1 otopilot sürer (test), ?nomenu=1 garajı atlar, ?bike=<id> motor.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Bike } from "./bike.js";
 import { BIKES, byId, ratings } from "./bikes.js";
 import { Track } from "./track.js";
@@ -45,16 +49,14 @@ const MAX_PR = Math.min(devicePixelRatio, mobile ? 1.5 : 2);
 let pixelRatio = MAX_PR;
 renderer.setPixelRatio(pixelRatio);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.25;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.info.autoReset = false; // son işlem geçişleri dahil kare başına sayılır
 
 const scene = new THREE.Scene();
 const HORIZON = new THREE.Color("#e0916a");
 scene.fog = new THREE.FogExp2(HORIZON.clone().lerp(new THREE.Color("#5b4a6e"), 0.45), 0.0024);
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.5;
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.16, 0.82).normalize();
 const sky = new THREE.Mesh(
@@ -82,20 +84,67 @@ sky.frustumCulled = false;
 sky.renderOrder = -1;
 scene.add(sky);
 
+// Yansıma ortamı: aynı gökyüzü + koyu asfalt zemin + birkaç sokak lambası
+// parıltısı. Vernikli boya, krom ve vizör gün batımını yansıtır.
+{
+  const env = new THREE.Scene();
+  const s2 = sky.clone();
+  s2.geometry = new THREE.SphereGeometry(50, 32, 16);
+  env.add(s2);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(49, 32), new THREE.MeshBasicMaterial({ color: "#1b1719" }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -1.5;
+  env.add(ground);
+  const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 3.4, 1.6) });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.4;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.5), glow);
+    m.position.set(Math.cos(a) * 30, 9, Math.sin(a) * 30);
+    m.lookAt(0, 0, 0);
+    env.add(m);
+  }
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(env, 0.02).texture;
+  scene.environmentIntensity = 0.85;
+  pmrem.dispose();
+}
+
 scene.add(new THREE.HemisphereLight("#a0a8e6", "#3a2520", 0.7));
 const sun = new THREE.DirectionalLight("#ffb27c", 2.6);
 sun.castShadow = true;
-const SM = mobile ? 1024 : 2048;
+const SM = mobile ? 2048 : 4096;
 sun.shadow.mapSize.set(SM, SM);
-Object.assign(sun.shadow.camera, { left: -10, bottom: -10, right: 10, top: 10, near: 1, far: 120 });
-sun.shadow.bias = -0.0004;
+Object.assign(sun.shadow.camera, { left: -8, bottom: -8, right: 8, top: 8, near: 1, far: 120 });
+sun.shadow.radius = 3;
+sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
 
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2000);
 const baseFov = () => (innerWidth < innerHeight ? 80 : 62);
+// Son işlem: MSAA'lı HDR hedef -> (masaüstünde) GTAO temas gölgesi -> hafif
+// bloom (farlar, stop, güneş) -> ton eşleme ve renk uzayı.
+const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 2 : 4 });
+const composer = new EffectComposer(renderer, rt);
+composer.addPass(new RenderPass(scene, camera));
+let gtao = null;
+if (!mobile && !params.has("noao")) {
+  gtao = new GTAOPass(scene, camera, 1, 1);
+  gtao.output = GTAOPass.OUTPUT.Default;
+  gtao.blendIntensity = 0.85;
+  gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 12 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  composer.addPass(gtao);
+}
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const setPR = (pr) => { renderer.setPixelRatio(pr); composer.setPixelRatio(pr); };
+setPR(pixelRatio);
+
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
+  composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -485,7 +534,8 @@ renderer.setAnimationLoop((now) => {
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
   if (mode !== "paused") placeCamera(dt);
-  renderer.render(scene, camera);
+  renderer.info.reset();
+  composer.render(dt);
 
   frames++;
   frameTime += dt;
@@ -494,8 +544,8 @@ renderer.setAnimationLoop((now) => {
     if (mobile) {
       if (fps < 45) lowFpsFor++;
       else lowFpsFor = 0;
-      if (lowFpsFor >= 2 && pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); lowFpsFor = 0; }
-      else if (fps > 58 && pixelRatio < MAX_PR) { pixelRatio = Math.min(MAX_PR, pixelRatio + 0.25); renderer.setPixelRatio(pixelRatio); }
+      if (lowFpsFor >= 2 && pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); setPR(pixelRatio); lowFpsFor = 0; }
+      else if (fps > 58 && pixelRatio < MAX_PR) { pixelRatio = Math.min(MAX_PR, pixelRatio + 0.25); setPR(pixelRatio); }
     }
     const info = renderer.info.render;
     report("stat", { fps: +fps.toFixed(1), kmh: Math.round(bike.speed * 3.6), lap, idx: loc?.i, mode,
@@ -523,4 +573,5 @@ function simulate(sec) {
 window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   startRide, toGarage, selectBike, simulate, pause,
+  get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };

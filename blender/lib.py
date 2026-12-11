@@ -22,7 +22,10 @@ def reset():
     bpy.context.scene.render.fps = 30
 
 
-def mat(name, color, metal=0.0, rough=0.5, emit=None, strength=1.0):
+def mat(name, color, metal=0.0, rough=0.5, emit=None, strength=1.0, coat=0.0,
+        coat_rough=0.03, alpha=None, double=False, transmission=0.0):
+    """Principled malzeme. coat>0 vernik katmanı (glTF clearcoat) ekler:
+    boyalı kaporta, kask. alpha<1 saydam (cam, far camı)."""
     m = bpy.data.materials.get(name)
     if m:
         return m
@@ -38,6 +41,18 @@ def mat(name, color, metal=0.0, rough=0.5, emit=None, strength=1.0):
     if emit is not None:
         b.inputs["Emission Color"].default_value = (*emit, 1.0)
         b.inputs["Emission Strength"].default_value = strength
+    if coat:
+        b.inputs["Coat Weight"].default_value = coat
+        b.inputs["Coat Roughness"].default_value = coat_rough
+    if transmission:
+        b.inputs["Transmission Weight"].default_value = transmission
+    if alpha is not None:
+        b.inputs["Alpha"].default_value = alpha
+        try:
+            m.surface_render_method = "BLENDED"
+        except Exception:
+            pass
+    m.use_backface_culling = not double
     m.diffuse_color = (*color, 1.0)
     return m
 
@@ -78,6 +93,58 @@ def smooth_path(points, sub=4):
     return out
 
 
+def catmull(vals, sub):
+    """Sayı demetleri listesini Catmull-Rom ile sıklaştırır (istasyonlar)."""
+    p = [tuple(v) for v in vals]
+    if len(p) < 3 or sub <= 1:
+        return p
+    ext = [tuple(2 * a - b for a, b in zip(p[0], p[1]))] + p + \
+          [tuple(2 * a - b for a, b in zip(p[-1], p[-2]))]
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        for k in range(sub):
+            t = k / sub
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2
+                                    + (-a + 3 * b - 3 * c + d) * t3)
+                             for a, b, c, d in zip(p0, p1, p2, p3)))
+    out.append(p[-1])
+    return out
+
+
+def rrect(w, h, r=None, n=3):
+    """Köşeleri yuvarlatılmış dikdörtgen kesit (merkezde, w x h), saat yönü
+    tersine. Kiriş, salıncak, kol kesitleri için."""
+    r = min(w, h) * 0.3 if r is None else min(r, w / 2 - 1e-4, h / 2 - 1e-4)
+    pts = []
+    for cx, cy, a0 in ((w / 2 - r, h / 2 - r, 0), (-w / 2 + r, h / 2 - r, 90),
+                       (-w / 2 + r, -h / 2 + r, 180), (w / 2 - r, -h / 2 + r, 270)):
+        for i in range(n + 1):
+            a = math.radians(a0 + 90 * i / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def ellipse(w, h, n=12):
+    return [(w / 2 * math.cos(2 * math.pi * i / n), h / 2 * math.sin(2 * math.pi * i / n))
+            for i in range(n)]
+
+
+def ring2(y, top, bot, zs, wt, wb, nt, nb, seg=44):
+    pts = []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        c, s = math.cos(a), math.sin(a)
+        f = (s + 1) / 2
+        w = wb + (wt - wb) * f
+        n = nb + (nt - nb) * f
+        x = w * math.copysign(abs(c) ** (2 / n), c)
+        h = (top - zs) if s > 0 else (zs - bot)
+        z = zs + h * math.copysign(abs(s) ** (2 / n), s)
+        pts.append((x, y, z))
+    return pts
+
 class Builder:
     """Tek bmesh'e malzeme dizinleriyle parça ekler; sonunda tek nesne olur.
     `group` verilirse parçanın köşeleri o kemik grubuna (ağırlık 1) yazılır."""
@@ -87,6 +154,218 @@ class Builder:
         self.mats = []
         self.groups = []
         self.deform = self.bm.verts.layers.deform.verify()
+        self.part = self.bm.faces.layers.int.new("part")
+        self.nparts = 0
+
+    def tag(self, verts):
+        """Köşelerin yüzlerine yeni parça kimliği verir; kesme/boyama
+        sonrası parçanın güncel yüzleri faces_of(kimlik) ile bulunur."""
+        self.nparts += 1
+        for f in {f for v in verts for f in v.link_faces}:
+            f[self.part] = self.nparts
+        return self.nparts
+
+    def faces_of(self, pid):
+        return [f for f in self.bm.faces if f[self.part] == pid]
+
+    # --- kesme, boyama, oyuk ---
+    def bisect(self, faces, co, no):
+        """Yüzleri düzlemle böler; aynı bölgenin güncel yüzlerini döndürür."""
+        pids = {f[self.part] for f in faces}
+        geom = list(faces) + list({e for f in faces for e in f.edges}) + \
+            list({v for f in faces for v in f.verts})
+        bmesh.ops.bisect_plane(self.bm, geom=geom, plane_co=V(co), plane_no=V(no).normalized(),
+                               dist=1e-5)
+        return [f for f in self.bm.faces if f[self.part] in pids]
+
+    def region(self, pid, planes, m=None, inset=0.0, depth=0.0, smooth=None):
+        """planes [(nokta, normal)] yarı uzaylarının (normal tarafı) kesişimi
+        içindeki yüzler. Önce sınırlar temizce kesilir. m verilirse boyanır;
+        depth<0 ise yüzler içe gömülür (hava kanalı, panel)."""
+        faces = self.faces_of(pid)
+        for co, no in planes:
+            faces = self.bisect(faces, co, no)
+
+        def inside(f):
+            c = f.calc_center_median()
+            return all((c - V(co)).dot(V(no)) > 0 for co, no in planes)
+
+        sel = [f for f in faces if inside(f)]
+        if not sel:
+            return []
+        if inset or depth:
+            res = bmesh.ops.inset_region(self.bm, faces=sel, thickness=inset, depth=depth,
+                                         use_even_offset=True)
+            walls = res["faces"]
+            if m is not None:
+                i = self._mi(m)
+                for f in walls:
+                    f.material_index = i
+                    f.smooth = False
+        if m is not None:
+            i = self._mi(m)
+            for f in sel:
+                f.material_index = i
+                if smooth is not None:
+                    f.smooth = smooth
+        return sel
+
+    def paint(self, pid, planes, m):
+        return self.region(pid, planes, m)
+
+    def groove(self, pid, co, no, m, width=0.004, depth=0.003):
+        """Panel arası çizgi: düzlem boyunca dar, içe basık, koyu şerit."""
+        no = V(no).normalized()
+        co = V(co)
+        faces = self.faces_of(pid)
+        faces = self.bisect(faces, co - no * width / 2, no)
+        faces = self.bisect(faces, co + no * width / 2, no)
+        strip = [f for f in faces if abs((f.calc_center_median() - co).dot(no)) < width / 2]
+        i = self._mi(m)
+        vs = {v for f in strip for v in f.verts}
+        for f in strip:
+            f.material_index = i
+        for v in vs:
+            if abs((v.co - co).dot(no)) < width / 2 - 1e-5:
+                v.co -= v.normal * depth
+        return strip
+
+    def _add_bm(self, tmp, m, smooth=True, M=None, group=None):
+        """Geçici bmesh'i (tek malzeme) ana bmesh'e kopyalar."""
+        if M is not None:
+            bmesh.ops.transform(tmp, matrix=M, verts=list(tmp.verts))
+        vmap = {}
+        for v in tmp.verts:
+            vmap[v] = self.bm.verts.new(v.co)
+        i = self._mi(m)
+        for f in tmp.faces:
+            try:
+                nf = self.bm.faces.new([vmap[v] for v in f.verts])
+            except ValueError:
+                continue
+            nf.material_index = i
+            nf.smooth = smooth
+        tmp.free()
+        verts = list(vmap.values())
+        if group:
+            self.weight(verts, group if isinstance(group, dict) else {group: 1.0})
+        return verts
+
+    def rbox(self, c, size, m, rot=None, bevel=0.008, segs=2, group=None):
+        """Kenarları pahlı kutu (sert yüzey parçaları: kapak, kaliper, ...)."""
+        t = bmesh.new()
+        bmesh.ops.create_cube(t, size=1.0)
+        bmesh.ops.transform(t, matrix=scale(*size), verts=list(t.verts))
+        bw = min(bevel, min(size) * 0.45)
+        if bw > 0:
+            bmesh.ops.bevel(t, geom=list(t.edges), offset=bw, segments=segs, profile=0.5,
+                            affect="EDGES", clamp_overlap=True)
+        R = rot if rot is not None else Matrix.Identity(4)
+        return self._add_bm(t, m, True, Matrix.Translation(V(c)) @ R, group)
+
+    def lathe(self, profile, c, m, seg=32, axis="X", smooth=True, group=None, rot=None,
+              rfun=None):
+        """profile [(eksen boyu, yarıçap)] eğrisini eksen etrafında döndürür.
+        Yarıçapı 0 uçlar tek noktada kapanır. rfun(a, i) yarıçap çarpanı
+        (dalgalı disk, dişli)."""
+        bm = self.bm
+        rings = []
+        for i, (ax, r) in enumerate(profile):
+            if r < 1e-6:
+                rings.append([bm.verts.new((ax, 0, 0))])
+                continue
+            ring = []
+            for j in range(seg):
+                a = 2 * math.pi * j / seg
+                rr = r * (rfun(a, i) if rfun else 1.0)
+                ring.append(bm.verts.new((ax, rr * math.cos(a), rr * math.sin(a))))
+            rings.append(ring)
+        for r0, r1 in zip(rings, rings[1:]):
+            if len(r0) == 1 and len(r1) == 1:
+                continue
+            for j in range(seg):
+                k = (j + 1) % seg
+                if len(r0) == 1:
+                    bm.faces.new((r0[0], r1[k], r1[j]))
+                elif len(r1) == 1:
+                    bm.faces.new((r0[j], r0[k], r1[0]))
+                else:
+                    bm.faces.new((r0[j], r0[k], r1[k], r1[j]))
+        verts = [v for r in rings for v in r]
+        A = {"X": Matrix.Identity(4),
+             "Y": Matrix.Rotation(math.radians(90), 4, "Z"),
+             "Z": Matrix.Rotation(math.radians(-90), 4, "Y")}[axis]
+        R = rot if rot is not None else Matrix.Identity(4)
+        M = Matrix.Translation(V(c)) @ R @ A
+        faces = list({f for v in verts for f in v.link_faces})
+        bmesh.ops.recalc_face_normals(bm, faces=faces)
+        return self._fin(verts, m, smooth, M, group)
+
+    def sweep_sec(self, points, sec, m, scl=None, up=(0, 0, 1), caps=True, smooth=True,
+                  group=None, sub=1):
+        """Yol boyunca 2B kesit süpürür. sec [(yan, yukarı)] kapalı döngü;
+        scl(t) -> (sx, sy) kesiti yol boyunca ölçekler (sivrilen kiriş)."""
+        bm = self.bm
+        pts = [V(p) for p in (smooth_path(points, sub) if sub > 1 else points)]
+        n = len(pts)
+        rings = []
+        upv = V(up).normalized()
+        for i, p in enumerate(pts):
+            a = pts[max(i - 1, 0)]
+            b = pts[min(i + 1, n - 1)]
+            t = (b - a).normalized()
+            u = (upv - t * upv.dot(t))
+            if u.length < 1e-6:
+                u = t.orthogonal()
+            u.normalize()
+            s = t.cross(u)
+            sx, sy = scl(i / (n - 1)) if scl else (1, 1)
+            rings.append([bm.verts.new(p + s * (x * sx) + u * (y * sy)) for x, y in sec])
+        k = len(sec)
+        faces = []
+        for r0, r1 in zip(rings, rings[1:]):
+            for j in range(k):
+                q = (j + 1) % k
+                faces.append(bm.faces.new((r0[j], r0[q], r1[q], r1[j])))
+        cf = []
+        if caps:
+            cf = [bm.faces.new(list(reversed(rings[0]))), bm.faces.new(rings[-1])]
+        bmesh.ops.recalc_face_normals(bm, faces=faces + cf)
+        verts = [v for r in rings for v in r]
+        self._fin(verts, m, smooth, None, group)
+        for f in cf:
+            f.smooth = False
+        return verts
+
+    def helix(self, p0, p1, R, wire, turns, m, seg=6, per_turn=14, group=None):
+        """Amortisör yayı."""
+        p0, p1 = V(p0), V(p1)
+        d = p1 - p0
+        Mx = Matrix.Translation(p0) @ look(d)
+        n = int(turns * per_turn)
+        pts = [Mx @ V((R * math.cos(2 * math.pi * turns * i / n), R * math.sin(2 * math.pi * turns * i / n),
+                       d.length * i / n)) for i in range(n + 1)]
+        return self.sweep(pts, wire, m, seg=seg, group=group)
+
+    def merge(self, other, M=None, group=None):
+        """Başka bir Builder'ın geometrisini (malzemeleriyle) bu bmesh'e
+        kopyalar; M dönüşümüyle. Kask gibi yerel kurulan parçalar için."""
+        ob = other.bm
+        if M is not None:
+            bmesh.ops.transform(ob, matrix=M, verts=list(ob.verts))
+        vmap = {v: self.bm.verts.new(v.co) for v in ob.verts}
+        for f in ob.faces:
+            try:
+                nf = self.bm.faces.new([vmap[v] for v in f.verts])
+            except ValueError:
+                continue
+            nf.material_index = self._mi(other.mats[f.material_index])
+            nf.smooth = f.smooth
+        ob.free()
+        verts = list(vmap.values())
+        if group:
+            self.weight(verts, group if isinstance(group, dict) else {group: 1.0})
+        return verts
 
     def _mi(self, m):
         if m not in self.mats:
@@ -221,18 +500,20 @@ class Builder:
         verts = [v for r in rows for v in r]
         return self._fin(verts, m, True, None, group)
 
-    def loft(self, rings, m, caps=(True, True), smooth=True, group=None):
-        """Eş sayıda noktalı kapalı kesitleri sırayla birleştirir (kaporta,
-        depo, sele). Normaller dışa doğru yeniden hesaplanır."""
+    def loft(self, rings, m, caps=(True, True), smooth=True, group=None, closed=True):
+        """Eş sayıda noktalı kesitleri sırayla birleştirir (kaporta, depo,
+        sele). closed=False açık kesit (panel). Normaller dışa doğru."""
         bm = self.bm
         vr = [[bm.verts.new(V(p)) for p in r] for r in rings]
         faces = []
         n = len(vr[0])
         for i in range(len(vr) - 1):
             r0, r1 = vr[i], vr[i + 1]
-            for j in range(n):
+            for j in range(n if closed else n - 1):
                 k = (j + 1) % n
                 faces.append(bm.faces.new((r0[j], r0[k], r1[k], r1[j])))
+        if not closed:
+            caps = (False, False)
         caps_f = []
         if caps[0]:
             caps_f.append(bm.faces.new(list(reversed(vr[0]))))
@@ -251,7 +532,7 @@ class Builder:
             self.bm.faces.new([vs[i] for i in f])
         return self._fin(vs, m, smooth, None, group)
 
-    def build(self, name, pivot=None, parent=None):
+    def build(self, name, pivot=None, parent=None, weighted=True, sharp=48):
         """Nesneyi oluşturur. pivot (4x4, dünya) nesnenin orijini ve
         yönelimidir; geometri ona göre yerel koordinata çevrilir."""
         if pivot is not None:
@@ -267,6 +548,16 @@ class Builder:
         bpy.context.scene.collection.objects.link(ob)
         for g in self.groups:
             ob.vertex_groups.new(name=g)
+        if weighted:
+            # Keskin kenarlar açıdan; büyük düz yüzler pahlı kenarlara rağmen
+            # düz görünsün diye alan ağırlıklı normaller (glTF'e özel normal).
+            me.set_sharp_from_angle(angle=math.radians(sharp))
+            mod = ob.modifiers.new("WN", "WEIGHTED_NORMAL")
+            mod.keep_sharp = True
+            mod.weight = 50
+            bpy.context.view_layer.objects.active = ob
+            with bpy.context.temp_override(object=ob, active_object=ob):
+                bpy.ops.object.modifier_apply(modifier="WN")
         if pivot is not None:
             ob.matrix_world = pivot
         if parent is not None:
