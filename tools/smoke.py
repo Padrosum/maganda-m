@@ -19,45 +19,74 @@ ok = True
 
 
 def state(b):
-    return b.eval("""({kmh: Math.round(pmg.bike.speed*3.6), idx: pmg.track.idx, n: pmg.track.n,
+    return b.eval("""({kmh: Math.round(pmg.bike.speed*3.6), idx: pmg.track.idx, n: pmg.track.n, gear: pmg.bike.gear,
         lean: +(pmg.bike.lean*57.3).toFixed(1), steer: +(pmg.bike.steer*57.3).toFixed(1),
         calls: pmg.renderer.info.render.calls, tris: pmg.renderer.info.render.triangles})""")
 
 
+def errors(b):
+    return [c for c in b.console if "EXCEPTION" in c or c.startswith("error")]
+
+
 if which in ("all", "desktop"):
     with Browser(1280, 720) as b:
-        b.open(URL + "?auto=1&nomenu=1")
-        b.wait_for("window.pmg && pmg.simulate", 120)
-        r = b.eval("pmg.simulate(240)")  # 4 dk otopilot, çizimsiz
-        print("otopilot 4 dk:", json.dumps(r))
-        if r["lap"] < 3:
-            print("HATA: otopilot tur tamamlayamadı"); ok = False
+        b.open(URL)
+        b.wait_for("window.pmg && pmg.bike && document.getElementById('loading').classList.contains('done')", 120)
+        b.sleep(3)
+        b.screenshot(f"{OUT}/test_garaj.png")
+        laps = {}
+        for bid in ("zx6r", "zx4rr", "mt25", "panigale", "hayabusa", "chopper"):
+            b.eval(f"pmg.selectBike('{bid}')")
+            b.sleep(1.5)
+            b.eval("pmg.startRide(); pmg.bike.assist = true")
+            # Otopilot yerine elle: düz yolda gaz + ön kaldırma, sonra otopilot turu
+            b.eval("pmg.input.release(); pmg.input.gasHeld = true; pmg.input.touchLift = 1")
+            w = b.eval("pmg.simulate(3)")
+            b.eval("pmg.input.release()")
+            laps[bid] = w
+            print(f"{bid}: 3 sn gaz+kaldırma -> en yüksek {w['maxPitch']}°, {w['kmh']} km/s, devrilme {w['crashes']}")
+            if w["crashes"]:
+                print("HATA: destekle devrildi"); ok = False
+        b.eval("pmg.selectBike('zx6r')")
+        b.sleep(1.5)
+        b.eval("pmg.startRide(); pmg.input.release(); pmg.input.gasHeld = true; pmg.input.touchLift = 1")
+        b.eval("pmg.simulate(1.6)")
         b.sleep(2)
-        b.screenshot(f"{OUT}/test_masaustu.png")
-        b.eval("pmg.simulate(9)")
+        b.screenshot(f"{OUT}/test_wheelie.png")
+        b.eval("pmg.input.release(); pmg.input.gasHeld = true; pmg.simulate(6)")
+        b.sleep(2)
+        b.screenshot(f"{OUT}/test_surus.png")
+        print("konsol hataları:", errors(b) or "yok")
+        ok &= not errors(b)
+    with Browser(1280, 720) as b:
+        b.open(URL + "?auto=1&nomenu=1&bike=panigale")
+        b.wait_for("window.pmg && pmg.simulate && pmg.bike", 120)
+        r = b.eval("pmg.simulate(150)")
+        print("otopilot 150 sn (Panigale):", json.dumps(r))
+        if r["lap"] < 3 or r["hits"] > 2:
+            print("HATA: otopilot turu"); ok = False
         b.sleep(2)
         b.screenshot(f"{OUT}/test_masaustu_viraj.png")
-        print("durum:", json.dumps(state(b)))
-        errs = [c for c in b.console if "EXCEPTION" in c or c.startswith("error")]
-        print("konsol hataları:", errs or "yok")
-        ok &= not errs
+        ok &= not errors(b)
 
 if which in ("all", "mobile"):
     with Browser(844, 390, mobile=True, scale=2) as b:
         b.open(URL)
-        b.wait_for("window.pmg && document.getElementById('loading').classList.contains('done')", 180)
+        b.wait_for("window.pmg && pmg.bike && document.getElementById('loading').classList.contains('done')", 180)
         b.sleep(4)
-        b.screenshot(f"{OUT}/test_mobil_baslik.png")
+        b.screenshot(f"{OUT}/test_mobil_garaj.png")
         # Dokunmatik işaretçi olayları (pointerType touch) doğrudan öğelere
         PTR = """((id, type, x, y, pid) => { const el = document.getElementById(id);
             const r = el.getBoundingClientRect();
             el.dispatchEvent(new PointerEvent(type, {bubbles: true, pointerId: pid, pointerType: 'touch',
               isPrimary: pid === 1, clientX: x ?? r.x + r.width / 2, clientY: y ?? r.y + r.height / 2})); })"""
+        b.eval("document.querySelector('#bike-list [data-id=mt25]').click()")
+        b.sleep(2)
         b.eval("document.getElementById('start').click()")
         b.sleep(1)
-        print("başlık gizli:", b.eval("document.getElementById('title').hidden"),
+        print("garaj gizli:", b.eval("document.getElementById('garage').hidden"),
               "dokunmatik görünür:", b.eval("!document.getElementById('touch').hidden"))
-        b.eval(f"{PTR}('gas', 'pointerdown', null, null, 1)")
+        b.eval(f"{PTR}('gas', 'pointerdown', null, 300, 1)")
         b.eval("pmg.simulate(5)")
         s = state(b)
         print("mobil gaz 5 sn:", json.dumps(s))
@@ -66,10 +95,16 @@ if which in ("all", "mobile"):
         b.eval("pmg.simulate(1.2)")
         s2 = state(b)
         print("mobil sola:", json.dumps(s2))
+        b.eval(f"{PTR}('steer-zone', 'pointerup', 130, 250, 2)")
+        b.eval("pmg.simulate(1.5)")
+        b.eval(f"{PTR}('gas', 'pointermove', null, 220, 1)")
+        w = b.eval("pmg.simulate(1.4)")
+        print("mobil ön kaldırma:", json.dumps(w))
         b.sleep(3)
         b.screenshot(f"{OUT}/test_mobil_surus.png")
-        b.eval(f"{PTR}('steer-zone', 'pointerup', 130, 250, 2)")
-        b.eval(f"{PTR}('gas', 'pointerup', null, null, 1)")
+        b.eval(f"{PTR}('gas', 'pointerup', null, 220, 1)")
+        if w["maxPitch"] < 10:
+            print("HATA: dokunmatikle ön kalkmadı"); ok = False
         if s["kmh"] < 20:
             print("HATA: gaz düğmesi motoru hızlandırmadı"); ok = False
         if s2["steer"] <= 0:

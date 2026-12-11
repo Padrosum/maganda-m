@@ -23,6 +23,8 @@ Animasyonlar (sürücü, Rider_Armature):
   Lean_L/R      virajda gövde içe sarkar (eklemeli)
   Tuck          gaz: öne eğilir (eklemeli)
   FootDown_L    dururken sol ayak yere (eklemeli)
+  Wheelie       ön kalkınca öne yüklenme (eklemeli)
+Sürücü blender/rider.py'de; diğer motorlar blender/sport.py.
 """
 
 import math
@@ -35,6 +37,7 @@ import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import lib  # noqa: E402
+from rider import build_rider  # noqa: E402
 from lib import V, Builder, empty, look, mat, parent_keep, scale  # noqa: E402
 
 lib.reset()
@@ -227,267 +230,17 @@ for sx, side in ((1, "R"), (-1, "L")):
     empty(f"Peg_{side}", (sx * 0.30, 0.48, 0.38), parent=root, size=0.04)
 
 # ============ Sürücü ============
-# Eklem noktaları (sağ taraf +X; .L karakterin solu, -X).
-
-
-def two_bone(a, la, lb, target, pole):
-    """İki kemikli IK: a'dan target'a, orta eklem pole yönünde."""
-    d = target - a
-    dist = min(d.length, la + lb - 1e-4)
-    dirn = d.normalized()
-    x = (la * la - lb * lb + dist * dist) / (2 * dist)
-    h = math.sqrt(max(la * la - x * x, 0))
-    p = pole - a
-    p = (p - dirn * p.dot(dirn)).normalized()
-    return a + dirn * x + p * h
-
-
-J = {}
-J["hips"] = (V((0, -0.36, 0.80)), V((0, -0.37, 0.96)))
-J["spine"] = (V((0, -0.37, 0.96)), V((0, -0.39, 1.12)))
-J["chest"] = (V((0, -0.39, 1.12)), V((0, -0.40, 1.30)))
-J["neck"] = (V((0, -0.40, 1.30)), V((0, -0.39, 1.40)))
-J["head"] = (V((0, -0.39, 1.40)), V((0, -0.37, 1.62)))
-UA, FO = 0.30, 0.285  # üst kol, ön kol
-TH, SH = 0.42, 0.45  # uyluk, baldır
-
-
-def wrist_for(shoulder, grip):
-    return grip - (grip - shoulder).normalized() * 0.065
-
-
-for sx, s in ((-1, "L"), (1, "R")):
-    sh = V((sx * 0.19, -0.40, 1.27))
-    J[f"shoulder.{s}"] = (V((sx * 0.03, -0.39, 1.26)), sh)
-    w = wrist_for(sh, GRIP[s])
-    el = two_bone(sh, UA, FO, w, sh + V((sx * 0.5, 0.1, -0.5)))
-    J[f"upper_arm.{s}"] = (sh, el)
-    J[f"forearm.{s}"] = (el, w)
-    J[f"hand.{s}"] = (w, w + (GRIP[s] - w).normalized() * 0.12)
-    hip = V((sx * 0.10, -0.34, 0.80))
-    ank = V((sx * 0.30, 0.40, 0.45))
-    kn = two_bone(hip, TH, SH, ank, hip + V((sx * 0.4, 0.5, 0.5)))
-    J[f"thigh.{s}"] = (hip, kn)
-    J[f"shin.{s}"] = (kn, ank)
-    J[f"foot.{s}"] = (ank, V((sx * 0.31, 0.59, 0.40)))
-
-PARENT = {"spine": "hips", "chest": "spine", "neck": "chest", "head": "neck"}
-for s in "LR":
-    PARENT.update({f"shoulder.{s}": "chest", f"upper_arm.{s}": f"shoulder.{s}",
-                   f"forearm.{s}": f"upper_arm.{s}", f"hand.{s}": f"forearm.{s}",
-                   f"thigh.{s}": "hips", f"shin.{s}": f"thigh.{s}", f"foot.{s}": f"shin.{s}"})
-
-arm_data = bpy.data.armatures.new("Rider_Armature")
-arm = bpy.data.objects.new("Rider_Armature", arm_data)
-bpy.context.scene.collection.objects.link(arm)
-bpy.context.view_layer.objects.active = arm
-bpy.ops.object.mode_set(mode="EDIT")
-for name, (h, t) in J.items():
-    eb = arm_data.edit_bones.new(name)
-    eb.head, eb.tail = h, t
-    eb.roll = 0
-for name, p in PARENT.items():
-    arm_data.edit_bones[name].parent = arm_data.edit_bones[p]
-    arm_data.edit_bones[name].use_connect = False
-bpy.ops.object.mode_set(mode="OBJECT")
-parent_keep(arm, root)
-
-# Gövde parçaları, her biri bir kemiğe bağlı (eklem küreleri iki kemiğe yarı yarıya).
-rb = Builder()
-hb, ht = J["hips"]
-rb.cyl(hb + V((0, 0.01, -0.06)), ht, 0.165, 0.15, m=JEANS, seg=14, squash=(1, 0.72), group="hips")
-rb.cyl(J["spine"][0] - V((0, 0, 0.03)), J["spine"][1], 0.15, 0.16, m=JACKET, seg=14, squash=(1, 0.7), group="spine")
-rb.cyl(J["chest"][0] - V((0, 0, 0.02)), J["chest"][1] + V((0, 0, 0.01)), 0.165, 0.185, m=JACKET, seg=14, squash=(1, 0.66), group="chest")
-rb.cyl(J["neck"][0], J["neck"][1] + V((0, 0, 0.03)), 0.05, m=SKIN, seg=10, group="neck")
-hc = V((0, -0.385, 1.50))
-rb.sphere(hc, 1.0, HELMET, seg=18, rings=12, sc=(0.135, 0.15, 0.145), group="head")
-rb.sphere(hc + V((0, 0.085, -0.005)), 1.0, VISOR, seg=16, rings=8, sc=(0.11, 0.075, 0.06), group="head")
-rb.cyl(hc + V((0, 0.06, -0.11)), hc + V((0, 0.12, -0.08)), 0.05, 0.035, m=HELMET, seg=10, group="head")  # çene
-for s in "LR":
-    sh0, sh1 = J[f"shoulder.{s}"]
-    rb.sphere(sh1, 0.07, JACKET, seg=10, rings=6, group={f"shoulder.{s}": 0.5, f"upper_arm.{s}": 0.5})
-    a, e = J[f"upper_arm.{s}"]
-    rb.cyl(a, e, 0.058, 0.05, m=JACKET, seg=10, group=f"upper_arm.{s}")
-    rb.sphere(e, 0.05, JACKET, seg=10, rings=6, group={f"upper_arm.{s}": 0.5, f"forearm.{s}": 0.5})
-    e, w = J[f"forearm.{s}"]
-    rb.cyl(e, w, 0.048, 0.04, m=JACKET, seg=10, group=f"forearm.{s}")
-    w, ht2 = J[f"hand.{s}"]
-    rb.cyl(w - (ht2 - w) * 0.1, ht2, 0.042, 0.036, m=GLOVE, seg=8, squash=(1, 0.75), group=f"hand.{s}")
-    h, k = J[f"thigh.{s}"]
-    rb.sphere(h, 0.09, JEANS, seg=10, rings=6, group={"hips": 0.5, f"thigh.{s}": 0.5})
-    rb.cyl(h, k, 0.088, 0.066, m=JEANS, seg=10, group=f"thigh.{s}")
-    rb.sphere(k, 0.066, JEANS, seg=10, rings=6, group={f"thigh.{s}": 0.5, f"shin.{s}": 0.5})
-    k, an = J[f"shin.{s}"]
-    rb.cyl(k, an, 0.06, 0.052, m=JEANS, seg=10, group=f"shin.{s}")
-    rb.cyl(an - (an - k).normalized() * 0.16, an + V((0, 0, -0.03)), 0.056, m=BOOT, seg=10, group=f"shin.{s}")
-    an, toe = J[f"foot.{s}"]
-    fd = (toe - an)
-    rb.box((an + toe) / 2 + V((0, -0.01, -0.035)), (0.095, fd.length + 0.07, 0.085), BOOT,
-           rot=fd.to_track_quat("Y", "Z").to_matrix().to_4x4(), group=f"foot.{s}")
-rider = rb.build("Rider", pivot=Matrix.Identity(4))
-mod = rider.modifiers.new("Armature", "ARMATURE")
-mod.object = arm
-parent_keep(rider, arm)
-
-# ============ Pozlar ve animasyonlar ============
-bpy.context.view_layer.update()
-pose = arm.pose
-for pb in pose.bones:
-    pb.rotation_mode = "QUATERNION"
-
-
-def upd():
-    bpy.context.view_layer.update()
-
-
-def rest():
-    for pb in pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    upd()
-
-
-def set_bone(name, head, tail):
-    pb = pose.bones[name]
-    b = pb.bone
-    R = (b.tail_local - b.head_local).normalized().rotation_difference((tail - head).normalized())
-    M = (R.to_matrix() @ b.matrix_local.to_3x3()).to_4x4()
-    M.translation = head
-    pb.matrix = M
-    upd()
-
-
-def rot_world(name, axis, deg, pivot=None):
-    pb = pose.bones[name]
-    p = pb.head.copy() if pivot is None else V(pivot)
-    R = Matrix.Rotation(math.radians(deg), 4, axis)
-    pb.matrix = Matrix.Translation(p) @ R @ Matrix.Translation(-p) @ pb.matrix
-    upd()
-
-
-def move_world(name, delta):
-    pb = pose.bones[name]
-    M = pb.matrix.copy()
-    M.translation += V(delta)
-    pb.matrix = M
-    upd()
-
-
-def steer_point(p, deg):
-    """Direksiyon deg derece dönünce p noktasının yeni yeri."""
-    R = Matrix.Rotation(math.radians(deg), 4, UP)
-    return HB + (R @ (V(p) - HB))
-
-
-def solve_arms(steer_deg=0.0):
-    for sx, s in ((-1, "L"), (1, "R")):
-        g = steer_point(GRIP[s], steer_deg)
-        sh = pose.bones[f"upper_arm.{s}"].head.copy()
-        w = wrist_for(sh, g)
-        el = two_bone(sh, UA, FO, w, sh + V((sx * 0.5, 0.1, -0.5)))
-        set_bone(f"upper_arm.{s}", sh, el)
-        set_bone(f"forearm.{s}", el, w)
-        set_bone(f"hand.{s}", w, w + (g - w).normalized() * 0.12)
-
-
-def solve_leg(s, ankle, toe, pole_off):
-    sx = -1 if s == "L" else 1
-    hip = pose.bones[f"thigh.{s}"].head.copy()
-    kn = two_bone(hip, TH, SH, V(ankle), hip + V(pole_off) * V((sx, 1, 1)))
-    set_bone(f"thigh.{s}", hip, kn)
-    set_bone(f"shin.{s}", kn, V(ankle))
-    set_bone(f"foot.{s}", V(ankle), V(toe))
-
-
-def solve_legs():
-    for sx, s in ((-1, "L"), (1, "R")):
-        solve_leg(s, (sx * 0.30, 0.40, 0.45), (sx * 0.31, 0.59, 0.40), (0.4, 0.5, 0.5))
-
-
-def key(frame):
-    for pb in pose.bones:
-        pb.keyframe_insert("rotation_quaternion", frame=frame)
-        pb.keyframe_insert("location", frame=frame)
-
-
-def action(name, frames):
-    """frames: [(kare, poz_işlevi)]; her kare dinlenme pozundan kurulur."""
-    act = bpy.data.actions.new(name)
-    act.use_fake_user = True
-    arm.animation_data_create()
-    arm.animation_data.action = act
-    for f, fn in frames:
-        rest()
-        fn()
-        key(f)
-    track = arm.animation_data.nla_tracks.new()
-    track.name = name
-    track.strips.new(name, 1, act)
-    track.mute = True
-    arm.animation_data.action = None
-    rest()
-
-
-def ride(t):
-    def fn():
-        ph = 2 * math.pi * t
-        rot_world("chest", "X", -1.2 * math.sin(ph))
-        rot_world("head", "Z", 4 * math.sin(ph * 0.5 + 0.6))
-        rot_world("head", "X", 1.5 * math.sin(ph + 1.0))
-        solve_arms()
-        solve_legs()
-    return fn
-
-
-def steer_pose(deg):
-    def fn():
-        sgn = 1 if deg > 0 else -1
-        rot_world("chest", "Z", 6 * sgn)
-        rot_world("head", "Z", 12 * sgn)
-        solve_arms(deg)
-        solve_legs()
-    return fn
-
-
-def lean_pose(sgn):  # sgn: -1 sol, +1 sağ
-    def fn():
-        move_world("hips", (0.035 * sgn, 0, -0.005))
-        rot_world("hips", "Y", 9 * sgn)
-        rot_world("chest", "Y", -3 * sgn)
-        rot_world("head", "Y", -7 * sgn)
-        rot_world("head", "Z", 8 * -sgn)
-        solve_arms()
-        solve_legs()
-    return fn
-
-
-def tuck():
-    rot_world("spine", "X", -9)
-    rot_world("chest", "X", -10)
-    rot_world("head", "X", 14)
-    solve_arms()
-    solve_legs()
-
-
-def foot_down():
-    move_world("hips", (-0.02, 0, 0))
-    rot_world("head", "Z", 8)
-    solve_arms()
-    solve_leg("R", (0.30, 0.40, 0.45), (0.31, 0.59, 0.40), (0.4, 0.5, 0.5))
-    solve_leg("L", (-0.40, -0.12, 0.12), (-0.41, 0.07, 0.07), (0.5, 0.6, 0.2))
-
-
-N = 60  # Ride: 2 sn, 30 kare/sn
-action("Ride", [(1 + i * 6, ride(i * 6 / N)) for i in range(N // 6 + 1)])
-action("Steer_L", [(1, steer_pose(30)), (2, steer_pose(30))])
-action("Steer_R", [(1, steer_pose(-30)), (2, steer_pose(-30))])
-action("Lean_L", [(1, lean_pose(-1)), (2, lean_pose(-1))])
-action("Lean_R", [(1, lean_pose(1)), (2, lean_pose(1))])
-action("Tuck", [(1, tuck), (2, tuck)])
-action("FootDown_L", [(1, foot_down), (2, foot_down)])
-bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, N + 1
+RIDER = {"top": JACKET, "bottom": JEANS, "glove": GLOVE, "boot": BOOT, "helmet": HELMET, "visor": VISOR, "skin": SKIN}
+build_rider(root, {
+    "grip": GRIP, "steer_pivot": HB, "steer_axis": UP, "hip": V((0, -0.36, 0.80)), "lean": -4.0,
+    "peg": {s: ((sx * 0.30, 0.40, 0.45), (sx * 0.31, 0.59, 0.40)) for sx, s in ((-1, "L"), (1, "R"))},
+    "foot_down": ((-0.40, -0.12, 0.12), (-0.41, 0.07, 0.07)),
+    "knee_pole": (0.4, 0.5, 0.5), "style": "cruiser", "mats": RIDER, "steer_max": 30.0,
+})
 
 # Oyun koduna yardımcı bilgiler (glTF extras -> three.js userData)
 root["pmg"] = 1
+root["bike_id"] = "chopper"
 root["wheelbase"] = float((FA - RA).length)
 root["wheel_radius_front"] = 0.36
 root["wheel_radius_rear"] = 0.33

@@ -1,6 +1,6 @@
 """Dışa aktarılan GLB'leri içe alıp önizleme çeker (renders/).
 
-blender -b -P blender/preview.py -- chopper   |  -- city
+blender -b -P blender/preview.py -- chopper | zx6r | ... | city
 """
 
 import math
@@ -97,8 +97,9 @@ def play(arm, action_name, frame=1):
     sc.frame_set(frame)
 
 
-if what == "chopper":
-    objs = imp("chopper.glb")
+if what != "city":
+    objs = imp(f"{what}.glb")
+    sc.render.resolution_x, sc.render.resolution_y = 960, 600
     sky((0.35, 0.5, 0.8), 1.0, (0.95, 0.85, 0.75))
     sun((50, 0, 140), 4.0)
     me = bpy.data.meshes.new("Ground")
@@ -113,23 +114,38 @@ if what == "chopper":
     steer = objs["Steer"]
     play(arm, "Ride")
     camera((3.2, 2.6, 1.35), (0, 0, 0.75), 50)
-    shot("chopper_34")
+    shot(f"{what}_34")
     camera((4.2, 0.0, 0.85), (0, 0, 0.72), 55)
-    shot("chopper_yan")
+    shot(f"{what}_yan")
     # Sola dönüş: gidon 30° + Steer_L pozu; eller elcikte mi?
     q0 = steer.rotation_quaternion.copy()
     from mathutils import Quaternion
-    steer.rotation_quaternion = q0 @ Quaternion((0, 0, 1), math.radians(30))
+    root = [o for o in objs.values() if o.name.startswith("PMG_")][0]
+    smax = root.get("steer_max_deg", 30.0)
+    steer.rotation_quaternion = q0 @ Quaternion((0, 0, 1), math.radians(smax))
     play(arm, "Steer_L")
     camera((1.6, 2.4, 2.4), (0, 0.1, 1.1), 45)
-    shot("chopper_direksiyon")
+    shot(f"{what}_direksiyon")
     steer.rotation_quaternion = q0
     play(arm, "FootDown_L")
     camera((-3.0, 1.8, 1.1), (0, 0, 0.6), 50)
-    shot("chopper_ayak")
-    play(arm, "Tuck")
-    camera((-2.6, -2.8, 1.6), (0, 0, 0.8), 50)
-    shot("chopper_gaz")
+    shot(f"{what}_ayak")
+    # Sağa yatış: motor 40° yatık, sürücü içe sarkar
+    root.rotation_mode = "XYZ"
+    root.rotation_euler = (0, math.radians(40), 0)
+    play(arm, "Lean_R")
+    camera((0.3, 4.2, 1.0), (0, 0, 0.6), 45)
+    shot(f"{what}_viraj")
+    # Ön kaldırma: arka aks etrafında 35°
+    root.rotation_euler = (math.radians(35), 0, 0)
+    wb = root.get("wheelbase", 1.4)
+    rr = root.get("wheel_radius_rear", 0.32)
+    import mathutils
+    pivot = Vector((0, -wb / 2, 0))
+    root.location = pivot - mathutils.Matrix.Rotation(math.radians(35), 3, "X") @ pivot
+    play(arm, "Wheelie")
+    camera((4.2, 0.4, 1.1), (0, -0.2, 0.9), 50)
+    shot(f"{what}_wheelie")
 else:
     objs = imp("city.glb")
     sky((0.25, 0.32, 0.6), 1.6, (1.0, 0.55, 0.3))
