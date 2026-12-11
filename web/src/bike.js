@@ -10,6 +10,7 @@ const DRAG = 0.0042; // hava (v²)
 const ROLL = 0.35; // yuvarlanma
 const STEER_MAX = THREE.MathUtils.degToRad(30);
 const LEAN_MAX = THREE.MathUtils.degToRad(42);
+const GRIP = 8.6; // en büyük yanal ivme (m/s², ~0,9 g; yatış ~41°)
 
 const _q = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
@@ -67,6 +68,8 @@ export class Bike {
     this.footDown = 1;
     this.rpm = 900;
     this.throttle = 0;
+    this.gear = 1;
+    this.yawRate = 0;
   }
 
   place(x, z, yaw) {
@@ -85,12 +88,19 @@ export class Bike {
     this.speed = Math.max(0, v + (accel - brake - resist * Math.sign(v)) * dt);
     if (this.speed < 0.05 && !input.gas) this.speed = 0;
 
-    // --- Direksiyon: hız arttıkça gidon açısı azalır (kararlılık) ---
-    const sens = 1 / (1 + this.speed * 0.11);
-    const targetSteer = input.steer * STEER_MAX * sens;
-    this.steer += (targetSteer - this.steer) * Math.min(1, 10 * dt);
-    const yawRate = (this.speed * Math.tan(this.steer)) / this.wheelbase;
+    // --- Direksiyon ---
+    // Girdi, o hızda alınabilecek en dar virajın oranıdır: dönüş hızı hem
+    // gidon geometrisiyle hem yanal tutuşla (GRIP) sınırlı. Gidon görseli
+    // ortaya çıkan dönüşten geri hesaplanır.
+    const v1 = Math.max(this.speed, 0.1);
+    const geo = (this.speed * Math.tan(input.steer * STEER_MAX)) / this.wheelbase;
+    const cap = GRIP / v1;
+    const targetYawRate = Math.max(-cap, Math.min(cap, geo));
+    this.yawRate += (targetYawRate - this.yawRate) * Math.min(1, 7 * dt);
+    const yawRate = this.yawRate;
     this.yaw += yawRate * dt;
+    const steerVis = this.speed < 0.3 ? input.steer * STEER_MAX : Math.atan((yawRate * this.wheelbase) / v1);
+    this.steer += (steerVis - this.steer) * Math.min(1, 10 * dt);
 
     // --- Yatış: merkezcil ivmeye göre (atan(v·ω/g)) ---
     const targetLean = Math.max(-LEAN_MAX, Math.min(LEAN_MAX, Math.atan((this.speed * yawRate) / G)));
@@ -116,6 +126,7 @@ export class Bike {
     const gears = [0, 9, 16, 24, 32, 40, 99];
     let g = 1;
     while (g < gears.length - 1 && this.speed > gears[g]) g++;
+    this.gear = g;
     const lo = gears[g - 1], hi = gears[g];
     const ratio = (this.speed - lo) / (hi - lo);
     const targetRpm = this.speed < 0.5 ? 900 + input.gas * 1800 : 1600 + ratio * 3400;
@@ -136,12 +147,16 @@ export class Bike {
     this.mixer.update(dt * (0.6 + Math.min(1, this.speed / 30)));
   }
 
-  /** Bariyere çarpma: hızı keser, yönü piste doğru çevirir. */
+  /** Bariyer teması: duvara dik hız bileşeni kaybolur, motor duvar boyunca
+   *  kayar. Sıyırma hafif, kafa kafaya çarpma sert yavaşlatır. */
   hitWall(tx, tz) {
-    this.speed *= 0.55;
     const trackYaw = Math.atan2(-tx, -tz);
     let d = trackYaw - this.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    this.yaw += d * 0.5;
+    if (Math.abs(d) > Math.PI / 2) d -= Math.sign(d) * Math.PI; // ters yönde gidiyorsa
+    const impact = Math.abs(Math.sin(d));
+    this.speed *= Math.max(0.3, 1 - impact * 1.4);
+    this.yaw += d * 0.85;
+    this.yawRate *= 0.3;
   }
 }

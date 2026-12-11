@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""PMG duman testi: masaüstü (otopilot turu) ve mobil (dokunmatik) senaryoları.
+Sunucu açık olmalı: python3 tools/serve.py.  Çıktılar: renders/test_*.png"""
+import json
+import functools
+print = functools.partial(print, flush=True)
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cdp import Browser  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "renders")
+os.makedirs(OUT, exist_ok=True)
+URL = "http://localhost:8080/"
+which = sys.argv[1] if len(sys.argv) > 1 else "all"
+ok = True
+
+
+def state(b):
+    return b.eval("""({kmh: Math.round(pmg.bike.speed*3.6), idx: pmg.track.idx, n: pmg.track.n,
+        lean: +(pmg.bike.lean*57.3).toFixed(1), steer: +(pmg.bike.steer*57.3).toFixed(1),
+        calls: pmg.renderer.info.render.calls, tris: pmg.renderer.info.render.triangles})""")
+
+
+if which in ("all", "desktop"):
+    with Browser(1280, 720) as b:
+        b.open(URL + "?auto=1&nomenu=1")
+        b.wait_for("window.pmg && pmg.simulate", 120)
+        r = b.eval("pmg.simulate(240)")  # 4 dk otopilot, çizimsiz
+        print("otopilot 4 dk:", json.dumps(r))
+        if r["lap"] < 3:
+            print("HATA: otopilot tur tamamlayamadı"); ok = False
+        b.sleep(2)
+        b.screenshot(f"{OUT}/test_masaustu.png")
+        b.eval("pmg.simulate(9)")
+        b.sleep(2)
+        b.screenshot(f"{OUT}/test_masaustu_viraj.png")
+        print("durum:", json.dumps(state(b)))
+        errs = [c for c in b.console if "EXCEPTION" in c or c.startswith("error")]
+        print("konsol hataları:", errs or "yok")
+        ok &= not errs
+
+if which in ("all", "mobile"):
+    with Browser(844, 390, mobile=True, scale=2) as b:
+        b.open(URL)
+        b.wait_for("window.pmg && document.getElementById('loading').classList.contains('done')", 180)
+        b.sleep(4)
+        b.screenshot(f"{OUT}/test_mobil_baslik.png")
+        # Dokunmatik işaretçi olayları (pointerType touch) doğrudan öğelere
+        PTR = """((id, type, x, y, pid) => { const el = document.getElementById(id);
+            const r = el.getBoundingClientRect();
+            el.dispatchEvent(new PointerEvent(type, {bubbles: true, pointerId: pid, pointerType: 'touch',
+              isPrimary: pid === 1, clientX: x ?? r.x + r.width / 2, clientY: y ?? r.y + r.height / 2})); })"""
+        b.eval("document.getElementById('start').click()")
+        b.sleep(1)
+        print("başlık gizli:", b.eval("document.getElementById('title').hidden"),
+              "dokunmatik görünür:", b.eval("!document.getElementById('touch').hidden"))
+        b.eval(f"{PTR}('gas', 'pointerdown', null, null, 1)")
+        b.eval("pmg.simulate(5)")
+        s = state(b)
+        print("mobil gaz 5 sn:", json.dumps(s))
+        b.eval(f"{PTR}('steer-zone', 'pointerdown', 200, 250, 2)")
+        b.eval(f"{PTR}('steer-zone', 'pointermove', 130, 250, 2)")
+        b.eval("pmg.simulate(1.2)")
+        s2 = state(b)
+        print("mobil sola:", json.dumps(s2))
+        b.sleep(3)
+        b.screenshot(f"{OUT}/test_mobil_surus.png")
+        b.eval(f"{PTR}('steer-zone', 'pointerup', 130, 250, 2)")
+        b.eval(f"{PTR}('gas', 'pointerup', null, null, 1)")
+        if s["kmh"] < 20:
+            print("HATA: gaz düğmesi motoru hızlandırmadı"); ok = False
+        if s2["steer"] <= 0:
+            print("HATA: sola sürükleme sola döndürmedi"); ok = False
+        errs = [c for c in b.console if "EXCEPTION" in c or c.startswith("error")]
+        print("konsol hataları:", errs or "yok")
+        ok &= not errs
+
+print("SONUÇ:", "geçti" if ok else "KALDI")
+sys.exit(0 if ok else 1)

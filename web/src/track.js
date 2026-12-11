@@ -7,6 +7,7 @@ export class Track {
     this.n = this.pts.length;
     this.barrier = data.barrier;
     this.halfWidth = data.half_width;
+    this.asphalt = data.asphalt ?? data.half_width + 1.2; // bordüre kadar sürülebilir
     this.length = data.length;
     this.spawn = data.spawn;
     this.idx = 0;
@@ -45,6 +46,14 @@ export class Track {
       ...f,
       px: p[0], pz: p[1],
     };
+  }
+
+  /** locate gibi, ama motorun izlediği dizini değiştirmez (kamera için). */
+  probe(x, z) {
+    const keep = this.idx;
+    const r = this.locate(x, z);
+    this.idx = keep;
+    return r;
   }
 
   /** Dizini ilk konuma göre baştan ayarlar (geniş arama). */

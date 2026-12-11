@@ -21,7 +21,7 @@ export class Input {
     const RANGE = 70; // px: tam direksiyon
     zone.addEventListener("pointerdown", (e) => {
       this.#gesture();
-      zone.setPointerCapture(e.pointerId);
+      try { zone.setPointerCapture(e.pointerId); } catch {}
       const r = zone.getBoundingClientRect();
       this.touchSteer = { id: e.pointerId, x0: e.clientX };
       zone.classList.add("active");
@@ -46,7 +46,12 @@ export class Input {
 
     const hold = (id, prop) => {
       const el = document.getElementById(id);
-      const on = (e) => { this.#gesture(); el.setPointerCapture(e.pointerId); this[prop] = true; el.classList.add("on"); };
+      const on = (e) => {
+        this.#gesture();
+        try { el.setPointerCapture(e.pointerId); } catch {}
+        this[prop] = true;
+        el.classList.add("on");
+      };
       const off = () => { this[prop] = false; el.classList.remove("on"); };
       el.addEventListener("pointerdown", on);
       el.addEventListener("pointerup", off);
@@ -61,13 +66,41 @@ export class Input {
     if (this.firstGesture) { this.firstGesture(); this.firstGesture = null; }
   }
 
+  /** Telefon eğimiyle direksiyon (iOS'ta izin ister; dokunuş içinde çağrılmalı). */
+  async enableTilt() {
+    const DOE = window.DeviceOrientationEvent;
+    if (!DOE) return false;
+    if (typeof DOE.requestPermission === "function") {
+      try {
+        if ((await DOE.requestPermission()) !== "granted") return false;
+      } catch {
+        return false;
+      }
+    }
+    this.tilt = { beta0: null, value: 0 };
+    addEventListener("deviceorientation", (e) => {
+      if (!this.tilt || e.beta == null) return;
+      // Yatay tutuşta direksiyon dönüşü beta'yı değiştirir; yön ekran açısına bağlı.
+      const ang = screen.orientation?.angle ?? window.orientation ?? 90;
+      const sign = ang === 270 || ang === -90 ? 1 : -1;
+      if (this.tilt.beta0 === null) this.tilt.beta0 = e.beta;
+      const d = e.beta - this.tilt.beta0;
+      this.tilt.value = Math.max(-1, Math.min(1, (sign * d) / 22));
+    });
+    return true;
+  }
+
+  recenterTilt() {
+    if (this.tilt) this.tilt.beta0 = null;
+  }
+
   update(dt) {
     const k = this.keys;
     const left = k.has("ArrowLeft") || k.has("KeyA");
     const right = k.has("ArrowRight") || k.has("KeyD");
     const kbSteer = (left ? 1 : 0) - (right ? 1 : 0);
     // Klavye direksiyonu yumuşak gelir/gider; dokunmatik doğrudan.
-    const target = this.touchSteer ? this.touchSteerValue : kbSteer;
+    const target = this.touchSteer ? this.touchSteerValue : kbSteer || (this.tilt ? this.tilt.value : 0);
     const rate = this.touchSteer ? 14 : 5;
     this.steer += (target - this.steer) * Math.min(1, rate * dt);
     this.gas = (this.gasHeld || k.has("ArrowUp") || k.has("KeyW")) ? 1 : 0;

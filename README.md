@@ -11,7 +11,9 @@ chopper, gün batımında şehir içi pist.
 | `blender/city.py` | Pist (asfalt, çizgi, kerb, kaldırım, bariyer, start kapısı) ve şehir → `assets/city.glb`, `assets/track.json` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |
-| `web/` | three.js + Vite oyun istemcisi |
+| `blender/scene.py` | Vitrin sahnesi (`blender/pmg_sahne.blend`), kapak ve simge görselleri |
+| `web/` | Oyun istemcisi (three.js, derleme adımı yok) |
+| `tools/` | Geliştirme sunucusu, başsız Chrome testleri |
 
 Bütün modeller Blender betikleriyle kodla üretilir: elle düzenlenmiş `.blend`
 yok, her şey `./build-assets.sh` ile yeniden üretilir.
@@ -61,19 +63,44 @@ neon tabela, park, PMG start kapısı, `Spawn` noktası.
 
 ## Çalıştırma
 
+Derleme adımı ve npm gerekmez: three.js r187 `web/vendor/three` altında
+gömülü, modüller importmap ile yüklenir. `web/` klasörü olduğu gibi herhangi
+bir statik sunucuya (GitHub Pages, itch.io HTML5) konabilir.
+
 ```sh
-cd web
-npm install three
-npm install -D vite
-npm run dev        # telefondan aynı ağdan http://<bilgisayar-ip>:5173
+python3 tools/serve.py          # http://localhost:8080
+python3 tools/serve.py --lan    # telefondan: aynı Wi-Fi'de yazdığı adresi aç
 ```
 
-Kontroller: dokunmatikte sol yarıda yatay sürükle = direksiyon, sağda GAZ ve
-FREN. Klavyede oklar / WASD, boşluk fren.
+Telefonda tarayıcıdan açıp "Ana ekrana ekle" denirse tam ekran, yatay
+uygulama gibi açılır (PWA manifest + simgeler).
+
+**Kontroller.** Dokunmatik: sol yarıda yatay sürükle = direksiyon, sağda GAZ
+ve FREN; başlık ekranında "Telefonu eğerek dön" seçilirse eğimle sürülür
+(deneysel). Klavye: ← → dön, ↑ gaz, ↓ / boşluk fren, R yeniden başla, Esc menü.
+
+**Sürüş.** Arcade fizik: dönüş hızı hem gidon geometrisi hem yanal tutuşla
+(~0,9 g) sınırlı; direksiyonu tam çekmek o hızdaki en dar virajı verir.
+Yatış `atan(v·ω/g)`. Bordüre sürtünen motor duvar boyunca kayar, hız çarpma
+açısına göre düşer. 6 vites, devir sesi WebAudio ile sentezlenir.
+
+## Test
+
+```sh
+python3 tools/serve.py &
+python3 tools/smoke.py          # masaüstü: 4 dk otopilot (≥2 tur, hata yok)
+                                # mobil: 844×390, başlat, GAZ, sola sürükle
+```
+
+`tools/cdp.py` başsız Chrome'u DevTools protokolüyle sürer (yalnız standart
+kütüphane). `?log=1` ile açılan sayfa hata ve durum raporlarını sunucuya
+yollar (`tools/log.txt`). `pmg.simulate(sn)` oyunu çizmeden hızlı simüle eder.
 
 ## Varlıkları yeniden üretmek
 
 ```sh
 ./build-assets.sh            # Blender 4.4+ (5.3 ile sınandı)
 ./build-assets.sh --preview  # renders/ altına önizlemeler
+blender -b -P blender/scene.py   # vitrin sahnesi + kapak/simge renderları
+blender blender/pmg_sahne.blend  # sahneyi Blender'da açmak için
 ```
