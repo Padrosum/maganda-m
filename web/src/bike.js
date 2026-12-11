@@ -52,7 +52,8 @@ export class Bike {
 
     this.model.traverse((o) => {
       if (o.isMesh) {
-        o.castShadow = true;
+        o.castShadow = !o.material.transparent;
+        o.receiveShadow = true;
         o.frustumCulled = !o.isSkinnedMesh;
       }
     });

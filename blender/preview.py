@@ -78,6 +78,9 @@ def camera(loc, target, lens=50):
 
 
 def shot(name):
+    want = os.environ.get("PMG_SHOTS")
+    if want and not any(name.endswith("_" + w) or name == w for w in want.split(",")):
+        return
     sc.render.filepath = os.path.join(OUT, name + ".png")
     bpy.ops.render.render(write_still=True)
     print("RESIM", sc.render.filepath)

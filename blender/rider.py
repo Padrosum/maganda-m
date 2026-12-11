@@ -18,6 +18,7 @@ FootDown_L, Wheelie. Ride dışındakiler oyunda eklemeli katman.
 
 import math
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
@@ -128,53 +129,185 @@ def build_rider(root, cfg):
     bpy.ops.object.mode_set(mode="OBJECT")
     parent_keep(arm, root)
 
-    # --- Gövde ---
+    # --- Gövde: eklemlerde ağırlığı karışan tek parça tulum ---
     TOP, BOT = M["top"], M["bottom"]
+    ACC = M.get("accent", TOP)
     rb = Builder()
-    hb, ht = J["hips"]
-    rb.cyl(hb - d * 0.06 + V((0, 0.01, 0)), ht, 0.165, 0.15, m=BOT, seg=14, squash=(1, 0.72), group="hips")
-    rb.cyl(J["spine"][0] - d * 0.03, J["spine"][1], 0.15, 0.16, m=TOP, seg=14, squash=(1, 0.7), group="spine")
-    rb.cyl(J["chest"][0] - d * 0.02, J["chest"][1] + d * 0.01, 0.165, 0.185, m=TOP, seg=14, squash=(1, 0.66), group="chest")
-    if style == "sport":  # sırt kamburu (aerodinamik)
-        rb.sphere(J["chest"][1] - d * 0.06 + V((1, 0, 0)).cross(d) * 0.1, 1.0, TOP, seg=12,
-                  rings=8, sc=(0.07, 0.09, 0.09), group="chest")
-    rb.cyl(J["neck"][0], J["neck"][1] + hd * 0.03, 0.05, m=M["skin"], seg=10, group="neck")
-    hc = J["neck"][1] + hd * 0.10
-    hrot = Matrix.Rotation(math.radians(lean * 0.3), 4, "X").inverted()  # +Y ileri, öne eğik
-    fwd = hrot @ V((0, 1, 0))
-    up = hrot @ V((0, 0, 1))
-    rb.sphere(hc, 1.0, M["helmet"], seg=18, rings=12, rot=hrot, sc=(0.135, 0.15, 0.145), group="head")
-    rb.sphere(hc + fwd * 0.085 - up * 0.005, 1.0, M["visor"], seg=16, rings=8, rot=hrot, sc=(0.11, 0.075, 0.06), group="head")
-    rb.cyl(hc + fwd * 0.06 - up * 0.11, hc + fwd * 0.12 - up * 0.08, 0.05, 0.035, m=M["helmet"], seg=10, group="head")
-    if style == "sport":  # kask spoyleri
-        rb.box(hc - fwd * 0.13 + up * 0.06, (0.12, 0.05, 0.03), M["helmet"], rot=hrot, group="head")
-    for s in "LR":
+    sport = style == "sport"
+
+    def tube(pts, secs, groups, m, up=(0, 0, 1), n=16, expo=2.0, caps=(True, True), offs=None):
+        """pts boyunca elips kesitli boru; her halkanın kendi kemik
+        ağırlıkları var (dirsek, diz kıvrımında yumuşak geçiş)."""
+        bm = rb.bm
+        pts = [V(p) for p in pts]
+        upv = V(up).normalized()
+        rings = []
+        for i, p in enumerate(pts):
+            a = pts[max(i - 1, 0)]
+            b = pts[min(i + 1, len(pts) - 1)]
+            t = (b - a).normalized()
+            u = upv - t * upv.dot(t)
+            if u.length < 1e-6:
+                u = t.orthogonal()
+            u.normalize()
+            s = t.cross(u)
+            w, h = secs[i]
+            o = offs[i] if offs else 0.0
+            ring = []
+            for j in range(n):
+                ang = 2 * math.pi * j / n
+                c, sn = math.cos(ang), math.sin(ang)
+                x = w / 2 * math.copysign(abs(c) ** (2 / expo), c)
+                y = h / 2 * math.copysign(abs(sn) ** (2 / expo), sn)
+                ring.append(bm.verts.new(p + s * x + u * (y + o)))
+            rings.append(ring)
+            rb.weight(ring, groups[i])
+        faces = []
+        for r0, r1 in zip(rings, rings[1:]):
+            for j in range(n):
+                q = (j + 1) % n
+                faces.append(bm.faces.new((r0[j], r0[q], r1[q], r1[j])))
+        cf = []
+        if caps[0]:
+            cf.append(bm.faces.new(list(reversed(rings[0]))))
+        if caps[1]:
+            cf.append(bm.faces.new(rings[-1]))
+        bmesh.ops.recalc_face_normals(bm, faces=faces + cf)
+        mi = rb._mi(m)
+        for f in faces + cf:
+            f.material_index = mi
+            f.smooth = True
+        return [v for r in rings for v in r]
+
+    def lerp(a, b, t):
+        return a + (b - a) * t
+
+    def mix(g1, g2, t):
+        return {g1: 1 - t, g2: t} if g1 != g2 else {g1: 1.0}
+
+    # Gövde: pelvis altından boyuna
+    hb_, ht_ = J["hips"]
+    s0, s1 = J["spine"]
+    c0, c1 = J["chest"]
+    n0, n1 = J["neck"]
+    fwd_perp = V((0, math.cos(math.radians(lean)), -math.sin(math.radians(lean))))
+    tor_pts = [hb_ - d * 0.07, hb_ + d * 0.03, ht_, lerp(s0, s1, 0.5), s1, lerp(c0, c1, 0.45), c1 - d * 0.035,
+               c1 + d * 0.02, n0 + d * 0.05]
+    tor_sec = [(0.25, 0.14), (0.34, 0.215), (0.33, 0.20), (0.30, 0.185), (0.32, 0.20), (0.37, 0.225),
+               (0.40, 0.21), (0.26, 0.15), (0.12, 0.11)]
+    tor_off = [0.0, 0.0, 0.005, 0.01, 0.012, 0.012, 0.0, -0.01, 0.0]
+    tor_g = [{"hips": 1}, {"hips": 1}, mix("hips", "spine", 0.5), {"spine": 1}, mix("spine", "chest", 0.5),
+             {"chest": 1}, {"chest": 1}, mix("chest", "neck", 0.3), mix("chest", "neck", 0.7)]
+    tube(tor_pts, tor_sec, tor_g, TOP, up=fwd_perp, n=20, expo=2.5, offs=tor_off)
+    # Bel bandı ve kalça alt rengi (pantolon kısmı)
+    tube([hb_ - d * 0.075, hb_ + d * 0.02, hb_ + d * 0.09], [(0.255, 0.145), (0.345, 0.218), (0.34, 0.212)],
+         [{"hips": 1}] * 3, BOT, up=fwd_perp, n=20, expo=2.5, caps=(True, False))
+    if sport:  # sırt kamburu (aerodinamik)
+        back = -fwd_perp
+        hp = [c0 + back * 0.09 - d * 0.04, c0 + back * 0.125 + d * 0.06, c1 + back * 0.11, c1 + back * 0.06 + d * 0.06]
+        tube(hp, [(0.05, 0.02), (0.16, 0.07), (0.15, 0.07), (0.05, 0.02)], [{"chest": 1}] * 4, ACC,
+             up=back, n=14, expo=2.2)
+    # Yaka
+    tube([n0 + d * 0.01, n1 + hd * 0.02], [(0.15, 0.14), (0.12, 0.12)], [mix("chest", "neck", 0.5), {"neck": 1}],
+         TOP, up=fwd_perp, n=14)
+
+    # Kask: başın yerel ekseninde kurulur (+Y ileri, +Z yukarı), sonra yerleşir
+    hc = J["neck"][1] + hd * 0.11
+    hrot = Matrix.Rotation(math.radians(lean * 0.3), 4, "X").inverted()
+    hm = Builder()
+    HST = [(-0.150, .060, -.040, .015, .055, .045, 2.2, 2.2),
+           (-0.125, .120, -.105, .010, .110, .095, 2.4, 2.3),
+           (-0.070, .148, -.128, .010, .127, .112, 2.5, 2.3),
+           (0.000, .152, -.138, .008, .130, .118, 2.5, 2.4),
+           (0.060, .140, -.142, .002, .124, .116, 2.6, 2.6),
+           (0.105, .112, -.140, -.010, .108, .104, 2.7, 2.8),
+           (0.138, .070, -.120, -.025, .080, .078, 2.6, 2.8),
+           (0.156, .020, -.095, -.040, .030, .040, 2.2, 2.4)]
+    rings = [lib.ring2(*s_, seg=36) for s_ in lib.catmull(HST, 3)]
+    hpid = hm.tag(hm.loft(rings, M["helmet"]))
+    # Vizör: ön yüzde geniş, kavisli pencere
+    hm.region(hpid, [((0, 0.075, 0), (0, 1, 0)), ((0, 0, -0.038), (0, 0, 1)), ((0, 0, 0.062), (0, -0.25, -1))],
+              M["visor"], inset=0.004, depth=-0.004)
+    # Desen: tepe boyunca şerit, yanlarda eğik bant
+    hm.paint(hpid, [((0, 0, 0.10), (0, 0, 1)), ((0.035, 0, 0), (-1, 0, 0)), ((-0.035, 0, 0), (1, 0, 0)),
+                    ((0, 0.075, 0), (0, -1, 0))], ACC)
+    hm.paint(hpid, [((0, -0.02, -0.06), (0, 0.6, 1)), ((0, -0.02, -0.03), (0, -0.6, -1)),
+                    ((0, 0.07, 0), (0, -1, 0))], ACC)
+    # Çene havalandırması, kask spoyleri
+    hm.region(hpid, [((0, 0.13, 0), (0, 1, 0)), ((0.018, 0, 0), (-1, 0, 0)), ((-0.018, 0, 0), (1, 0, 0)),
+                     ((0, 0, -0.10), (0, 0, 1)), ((0, 0, -0.065), (0, 0, -1))], M["visor"], inset=0.003,
+              depth=-0.006)
+    if sport:
+        hm.sweep_sec([(0, -0.10, 0.125), (0, -0.155, 0.085)], lib.rrect(0.11, 0.02, 0.008, 2), M["helmet"],
+                     scl=lambda t: (1.0 - 0.3 * t, 1.0), up=(0, 0.6, 1))
+    rb.merge(hm, Matrix.Translation(hc) @ hrot @ lib.scale(0.93, 0.93, 0.93), group="head")
+
+    # Kollar
+    for sx, s in ((-1, "L"), (1, "R")):
         sh0, sh1 = J[f"shoulder.{s}"]
-        rb.sphere(sh1, 0.07, TOP, seg=10, rings=6, group={f"shoulder.{s}": 0.5, f"upper_arm.{s}": 0.5})
         a, e = J[f"upper_arm.{s}"]
-        rb.cyl(a, e, 0.058, 0.05, m=TOP, seg=10, group=f"upper_arm.{s}")
-        rb.sphere(e, 0.05, TOP, seg=10, rings=6, group={f"upper_arm.{s}": 0.5, f"forearm.{s}": 0.5})
-        e, w = J[f"forearm.{s}"]
-        rb.cyl(e, w, 0.048, 0.04, m=TOP, seg=10, group=f"forearm.{s}")
-        w, ht2 = J[f"hand.{s}"]
-        rb.cyl(w - (ht2 - w) * 0.1, ht2, 0.042, 0.036, m=M["glove"], seg=8, squash=(1, 0.75), group=f"hand.{s}")
-        h, k = J[f"thigh.{s}"]
-        rb.sphere(h, 0.09, BOT, seg=10, rings=6, group={"hips": 0.5, f"thigh.{s}": 0.5})
-        rb.cyl(h, k, 0.088, 0.066, m=BOT, seg=10, group=f"thigh.{s}")
-        rb.sphere(k, 0.066, BOT, seg=10, rings=6, group={f"thigh.{s}": 0.5, f"shin.{s}": 0.5})
-        if style == "sport":  # diz slaydırı
-            kd = (k - h).normalized()
-            rb.box(k + kd * 0.02 + V((0.06 if s == "R" else -0.06, 0, -0.02)), (0.03, 0.08, 0.06),
-                   M["glove"], group=f"shin.{s}")
-        k, an = J[f"shin.{s}"]
-        rb.cyl(k, an, 0.06, 0.052, m=BOT, seg=10, group=f"shin.{s}")
-        rb.cyl(an - (an - k).normalized() * (0.24 if style == "sport" else 0.16), an + V((0, 0, -0.03)),
-               0.056, m=M["boot"], seg=10, group=f"shin.{s}")
-        an, toe = J[f"foot.{s}"]
-        fd = toe - an
-        rb.box((an + toe) / 2 + V((0, -0.01, -0.035)), (0.095, fd.length + 0.07, 0.085), M["boot"],
-               rot=fd.to_track_quat("Y", "Z").to_matrix().to_4x4(), group=f"foot.{s}")
-    rider = rb.build("Rider", pivot=Matrix.Identity(4))
+        _, w = J[f"forearm.{s}"]
+        sh_in = sh1 + V((-sx * 0.05, 0, 0.01))
+        pts = [sh_in, a, lerp(a, e, 0.35), lerp(a, e, 0.75), e, lerp(e, w, 0.3), lerp(e, w, 0.75), w]
+        secs = [(0.13, 0.12), (0.125, 0.12), (0.11, 0.105), (0.092, 0.088), (0.088, 0.085), (0.094, 0.088),
+                (0.075, 0.068), (0.062, 0.056)]
+        ua, fa = f"upper_arm.{s}", f"forearm.{s}"
+        gs = [mix(f"shoulder.{s}", ua, 0.3), mix(f"shoulder.{s}", ua, 0.6), {ua: 1}, {ua: 1}, mix(ua, fa, 0.5),
+              {fa: 1}, {fa: 1}, {fa: 1}]
+        tube(pts, secs, gs, TOP, up=(0, 0, 1), n=16)
+        # Omuz ve dirsek koruması (aksan rengi; cruiser ceketinde yok)
+        if style != "cruiser":
+          tube([lerp(a, e, -0.05) + V((sx * 0.035, 0, 0.02)), lerp(a, e, 0.12) + V((sx * 0.045, 0, 0.015)),
+              lerp(a, e, 0.28) + V((sx * 0.04, 0, 0.01))], [(0.05, 0.08), (0.06, 0.10), (0.04, 0.07)],
+             [mix(f"shoulder.{s}", ua, 0.5), {ua: 1}, {ua: 1}], ACC, up=(sx, 0, 0), n=12)
+        # Eldiven: bilek manşeti + elciği saran avuç
+        h0, h1 = J[f"hand.{s}"]
+        hd_ = (h1 - h0).normalized()
+        tube([w - hd_ * 0.05, w + hd_ * 0.01], [(0.07, 0.065), (0.072, 0.066)], [{fa: 0.5, f"hand.{s}": 0.5}] * 2,
+             M["glove"], up=(0, 0, 1), n=14)
+        hq = hd_.to_track_quat("Y", "Z").to_matrix().to_4x4()
+        rb.rbox(h0 + hd_ * 0.06, (0.085, 0.11, 0.05), M["glove"], rot=hq, bevel=0.022, segs=3,
+                group=f"hand.{s}")
+        rb.rbox(h0 + hd_ * 0.07 + (hq.to_3x3() @ V((0, 0, 0.028))), (0.07, 0.03, 0.012), ACC, rot=hq,
+                bevel=0.005, segs=2, group=f"hand.{s}")  # boğum koruması
+
+    # Bacaklar + botlar
+    for sx, s in ((-1, "L"), (1, "R")):
+        h, kn = J[f"thigh.{s}"]
+        _, an = J[f"shin.{s}"]
+        th, sn = f"thigh.{s}", f"shin.{s}"
+        pts = [h + V((-sx * 0.02, 0, 0.02)), lerp(h, kn, 0.25), lerp(h, kn, 0.6), lerp(h, kn, 0.9), kn,
+               lerp(kn, an, 0.2), lerp(kn, an, 0.5)]
+        secs = [(0.18, 0.17), (0.175, 0.165), (0.15, 0.14), (0.12, 0.115), (0.115, 0.115), (0.112, 0.112),
+                (0.105, 0.105)]
+        gs = [mix("hips", th, 0.5), {th: 1}, {th: 1}, mix(th, sn, 0.25), mix(th, sn, 0.5), {sn: 1}, {sn: 1}]
+        tube(pts, secs, gs, BOT, up=(0, 1, 0), n=16)
+        # Diz koruması ve slaydırı
+        kd = (kn - h).normalized()
+        if style != "cruiser":
+          tube([lerp(h, kn, 0.85) + V((sx * 0.03, 0.03, 0.03)), kn + V((sx * 0.035, 0.035, 0.03)),
+              lerp(kn, an, 0.15) + V((sx * 0.03, 0.03, 0.02))], [(0.06, 0.08), (0.075, 0.10), (0.05, 0.06)],
+             [mix(th, sn, 0.3), mix(th, sn, 0.5), {sn: 1}], ACC, up=(0, 1, 0), n=12)
+        if sport:
+            sl = kn + V((sx * 0.065, 0.0, -0.03))
+            rb.rbox(sl, (0.02, 0.09, 0.07), M.get("slider", M["boot"]), rot=kd.to_track_quat("Z", "Y").to_matrix().to_4x4(),
+                    bevel=0.008, segs=2, group=mix(th, sn, 0.5))
+        # Bot konçu
+        tube([lerp(kn, an, 0.42), lerp(kn, an, 0.7), an, an + V((0, 0, -0.04))],
+             [(0.115, 0.115), (0.10, 0.10), (0.088, 0.095), (0.09, 0.10)], [{sn: 1}] * 4, M["boot"], up=(0, 1, 0),
+             n=16)
+        # Ayak (topuktan buruna)
+        an2, toe = J[f"foot.{s}"]
+        fd = (toe - an2)
+        fdn = fd.normalized()
+        fp = [an2 - fdn * 0.07 + V((0, 0, -0.04)), an2 + V((0, 0, -0.05)), an2 + fd * 0.6 + V((0, 0, -0.06)),
+              toe + fdn * 0.05 + V((0, 0, -0.06))]
+        tube(fp, [(0.085, 0.10), (0.095, 0.11), (0.09, 0.075), (0.05, 0.035)],
+             [{sn: 0.5, f"foot.{s}": 0.5}, {f"foot.{s}": 1}, {f"foot.{s}": 1}, {f"foot.{s}": 1}], M["boot"],
+             up=(0, 0, 1), n=16, offs=[0.0, 0.0, -0.005, -0.012])
+        rb.rbox(toe + fdn * 0.03 + V((sx * 0.04, 0, -0.07)), (0.012, 0.05, 0.03), M.get("slider", M["boot"]),
+                rot=fdn.to_track_quat("Y", "Z").to_matrix().to_4x4(), bevel=0.005, group=f"foot.{s}")
+    rider = rb.build("Rider", pivot=Matrix.Identity(4), weighted=False)
     mod = rider.modifiers.new("Armature", "ARMATURE")
     mod.object = arm
     parent_keep(rider, arm)
@@ -345,14 +478,17 @@ def build_rider(root, cfg):
     return arm, rider
 
 
-def rider_mats(name, top, bottom, helmet, boot=(0.02, 0.02, 0.022), glove=(0.02, 0.02, 0.02)):
+def rider_mats(name, top, bottom, helmet, boot=(0.02, 0.02, 0.022), glove=(0.02, 0.02, 0.02), accent=None):
+    """Deri tulum (hafif parlak), vernikli kask, aynalı koyu vizör."""
     mat = lib.mat
     return {
-        "top": mat(f"Rider_{name}_Top", top, rough=0.45),
-        "bottom": mat(f"Rider_{name}_Bottom", bottom, rough=0.6),
-        "glove": mat("Rider_Glove", glove, rough=0.6),
-        "boot": mat(f"Rider_{name}_Boot", boot, rough=0.5),
-        "helmet": mat(f"Rider_{name}_Helmet", helmet, metal=0.3, rough=0.12),
-        "visor": mat("Rider_Visor", (0.03, 0.03, 0.04), metal=0.8, rough=0.04),
+        "top": mat(f"Rider_{name}_Top", top, rough=0.42, coat=0.25, coat_rough=0.35),
+        "bottom": mat(f"Rider_{name}_Bottom", bottom, rough=0.48, coat=0.2, coat_rough=0.4),
+        "accent": mat(f"Rider_{name}_Accent", accent if accent else helmet, rough=0.4, coat=0.3, coat_rough=0.3),
+        "glove": mat("Rider_Glove", glove, rough=0.55),
+        "boot": mat(f"Rider_{name}_Boot", boot, rough=0.4, coat=0.3),
+        "helmet": mat(f"Rider_{name}_Helmet", helmet, metal=0.2, rough=0.3, coat=1.0, coat_rough=0.02),
+        "visor": mat("Rider_Visor", (0.01, 0.012, 0.016), metal=0.9, rough=0.03),
+        "slider": mat("Rider_Slider", (0.5, 0.5, 0.52), metal=0.0, rough=0.5),
         "skin": mat("Rider_Skin", (0.62, 0.42, 0.31), rough=0.6),
     }

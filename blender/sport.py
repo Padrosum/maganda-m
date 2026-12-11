@@ -7,15 +7,20 @@ Her motor aynı hiyerarşiyle (chopper.py'deki gibi) assets/<id>.glb olarak
   ├─ Body            şasi, motor, kaporta, depo, sele, salıncak, egzoz
   │  ├─ Taillight, Headlight, Exhaust_1/2 (boş)
   ├─ Wheel_Rear      orijin aksta, yerel X etrafında döner
-  ├─ Steer           ön maşa + elcikler + ön çamurluk; yerel Z = eğik eksen
+  ├─ Steer           ters çatal + elcikler + ön çamurluk + kaliperler;
+  │  │               yerel Z = eğik direksiyon ekseni
   │  ├─ Wheel_Front
   │  └─ Grip_L/R
   ├─ Rider_Armature → Rider (blender/rider.py)
   └─ Seat, Peg_L/R
 
 Kullanım: blender -b -P blender/sport.py [-- zx6r mt25 ...]
-Kaporta "istasyon" kesitleriyle kurulur: (y, z_merkez, yarı_genişlik,
-üst_yükseklik, alt_yükseklik, köşelilik). Logo ya da marka yazısı yok.
+
+Kaporta yandan bakışla tanımlanır: her istasyon (y, üst, alt, zs, gü, ga,
+nü, na): y boyunca konum, üst/alt kenar yüksekliği, en geniş yerin
+yüksekliği, üst ve alt yarı genişlik, üst ve alt süperelips üssü. İstasyonlar
+Catmull-Rom ile sıklaştırılır. Farlar, hava kanalları, panel çizgileri ve
+boya ayrımları yüzeye düzlemlerle oyulur. Logo ya da marka yazısı yok.
 """
 
 import math
@@ -24,12 +29,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import bmesh  # noqa: E402
 import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import lib  # noqa: E402
-from lib import V, Builder, empty, look, mat  # noqa: E402
+import parts  # noqa: E402
+from lib import V, Builder, empty, look, mat, rrect  # noqa: E402
 from rider import build_rider, rider_mats  # noqa: E402
 
 
@@ -40,92 +45,182 @@ def lin(hex_):
     return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
 
 
-# ---------------- Motor tanımları ----------------
-# Ölçüler metre. y değerleri 1,40 m dingil mesafesine göre yazıldı, k ile ölçeklenir.
-
-# Ön kaporta tek parça: burun ucu alçak, ön cam altında en yüksek, ardından
-# elciklere yer açmak için düşer; yan paneller motoru örter.
-ZX_FAIR = [(0.86, .70, .02, .02, .02, 2), (0.80, .70, .09, .07, .07, 2.4), (0.70, .66, .17, .17, .16, 2.6),
-           (0.58, .60, .23, .27, .28, 2.8), (0.46, .57, .27, .33, .33, 2.9), (0.32, .50, .28, .20, .28, 3),
-           (0.15, .46, .27, .18, .26, 3), (0.00, .47, .21, .13, .24, 3), (-0.08, .50, .14, .07, .17, 2.6)]
-ZX_TANK = [(0.38, 0.78, .11, .06, .07, 2.4), (0.30, 0.81, .17, .12, .10, 2.8), (0.12, 0.82, .19, .13, .12, 3),
-           (-0.04, 0.79, .17, .08, .10, 2.8), (-0.14, 0.77, .13, .04, .08, 2.5)]
-ZX_TAIL = [(-0.06, 0.76, .15, .05, .10, 2.6), (-0.30, 0.80, .15, .06, .10, 2.8), (-0.50, 0.86, .12, .06, .09, 2.8),
-           (-0.68, 0.92, .08, .05, .07, 2.6), (-0.83, 0.96, .035, .03, .035, 2.2), (-0.87, 0.965, .012, .012, .012, 2)]
-ZX_SCREEN = [(0.69, 0.835, .08, .01, .01, 2.2), (0.57, 0.895, .14, .01, .01, 2.2), (0.47, 0.93, .13, .01, .01, 2.2)]
+def rx(deg):
+    return Matrix.Rotation(math.radians(deg), 4, "X")
 
 
-def scaled(st, wx=1.0, hz=1.0, dz=0.0, zc_shift=0.0):
-    return [(y, zc + dz + zc_shift, w * wx, ht * hz, hb * hz, n) for (y, zc, w, ht, hb, n) in st]
+def ry(deg):
+    return Matrix.Rotation(math.radians(deg), 4, "Y")
+
+
+def rz(deg):
+    return Matrix.Rotation(math.radians(deg), 4, "Z")
+
+
+# ---------------- Gövde istasyonları ----------------
+# (y, üst, alt, zs, gü, ga, nü, na); y 1,40 m dingil mesafesine göre.
+ZX_FAIR = [
+    (0.902, 0.772, 0.748, 0.760, 0.010, 0.010, 2.000, 2.000),
+    (0.872, 0.800, 0.708, 0.752, 0.070, 0.060, 2.300, 2.200),
+    (0.821, 0.842, 0.676, 0.748, 0.150, 0.115, 2.600, 2.400),
+    (0.744, 0.878, 0.660, 0.742, 0.220, 0.160, 2.900, 2.600),
+    (0.655, 0.902, 0.655, 0.736, 0.262, 0.188, 3.100, 2.800),
+    (0.560, 0.908, 0.612, 0.722, 0.284, 0.200, 3.300, 3.000),
+    (0.470, 0.880, 0.470, 0.680, 0.292, 0.226, 3.400, 3.200),
+    (0.385, 0.800, 0.300, 0.615, 0.290, 0.226, 3.400, 3.400),
+    (0.290, 0.735, 0.218, 0.560, 0.282, 0.216, 3.400, 3.400),
+    (0.160, 0.690, 0.200, 0.500, 0.262, 0.205, 3.400, 3.400),
+    (0.040, 0.640, 0.214, 0.470, 0.222, 0.176, 3.200, 3.200),
+    (-0.050, 0.600, 0.262, 0.462, 0.150, 0.130, 3.000, 2.800),
+    (-0.090, 0.560, 0.310, 0.460, 0.040, 0.044, 2.400, 2.400),
+]
+ZX_TANK = [
+    (0.420, .800, .690, .760, .090, .080, 2.4, 2.4),
+    (0.360, .905, .680, .790, .175, .150, 2.8, 3.0),
+    (0.250, .965, .680, .810, .205, .175, 3.0, 3.2),
+    (0.110, .975, .690, .810, .205, .170, 3.0, 3.2),
+    (-0.020, .935, .700, .790, .175, .145, 2.8, 3.0),
+    (-0.120, .870, .715, .775, .125, .110, 2.6, 2.6),
+    (-0.150, .830, .725, .770, .060, .060, 2.4, 2.4),
+]
+ZX_TAIL = [
+    (-0.080, .845, .640, .760, .150, .120, 3.0, 3.0),
+    (-0.260, .850, .680, .780, .155, .120, 3.2, 3.2),
+    (-0.460, .895, .745, .835, .140, .105, 3.2, 3.2),
+    (-0.640, .945, .820, .895, .105, .075, 3.0, 3.0),
+    (-0.800, .985, .885, .945, .062, .045, 2.8, 2.8),
+    (-0.880, 1.000, .925, .965, .030, .022, 2.4, 2.4),
+    (-0.905, .985, .950, .968, .008, .008, 2.0, 2.0),
+]
+# Ön cam: (y, alt kenar z, üst z, yarı genişlik, kavis)
+ZX_SCREEN = [(0.735, .870, .880, .150, .55), (0.640, .893, .985, .150, .65), (0.555, .900, 1.040, .125, .8),
+             (0.515, .898, 1.050, .095, .9)]
+
+
+def scaled(st, wx=1.0, hz=1.0, dz=0.0, yk=1.0):
+    out = []
+    for (y, top, bot, zs, wt, wb, nt, nb) in st:
+        out.append((y * yk, zs + (top - zs) * hz + dz, zs - (zs - bot) * hz + dz, zs + dz, wt * wx, wb * wx,
+                    nt, nb))
+    return out
 
 
 BIKES = {
     "zx6r": dict(
         title="ZX-6R", wb=1.40, rF=0.30, rR=0.315, rake=24, style="sport", body="zx",
-        exhaust="side", swingarm="double", spokes=(5, True),
-        p1="#62b51f", p2="#121416", p3="#2b2f33", wheel="#16181a", fork="#c8a25a", frame="#1b1d20",
-        seat="#141414", rider=("#16181b", "#16181b", "#62b51f"),
-        fair=ZX_FAIR, tank=ZX_TANK, tail=ZX_TAIL, screen=ZX_SCREEN, split=0.40,
+        exhaust="side", swingarm="double", spokes=(5, "y", 0.25), engine="i4", eng_w=0.36,
+        p1="#62b51f", p2="#141619", p3="#3a3f45", wheel="#15171a", fork="#c9a24f", frame="#1a1c1f",
+        seat="#161616", rider=("#16181b", "#16181b", "#62b51f"), rider_accent="#62b51f",
+        fair=ZX_FAIR, tank=ZX_TANK, tail=ZX_TAIL, screen=ZX_SCREEN, tank_color="p1",
+        livery=[("p3", [((0, 0.10, 0.40), (0, 0.9, -1)), ((0, 0.40, 0.0), (0, -1, 0)),
+                        ((0, 0.10, 0.34), (0, -0.9, 1))]),
+                ("p2", [((0, 0.0, 0.29), (0, 0.15, -1))])],
+        tail_livery=[("p2", [((0, 0, 0.80), (0, 0.10, -1))])],
     ),
     "zx4rr": dict(
         title="ZX-4RR", wb=1.38, rF=0.29, rR=0.305, rake=23.5, style="sport", body="zx",
-        exhaust="side", swingarm="double", spokes=(5, True),
-        p1="#62b51f", p2="#e8e9ec", p3="#121416", wheel="#62b51f", fork="#b9bcc2", frame="#121416",
-        seat="#141414", rider=("#e8e9ec", "#121416", "#62b51f"),
-        fair=scaled(ZX_FAIR, 0.95, 0.96), tank=scaled(ZX_TANK, 0.96),
-        tail=scaled(ZX_TAIL, 0.95, dz=-0.01), screen=ZX_SCREEN, split=0.50, tank_color="p3",
+        exhaust="side", swingarm="double", spokes=(5, "y", 0.25), engine="i4", eng_w=0.31,
+        p1="#62b51f", p2="#eef0f2", p3="#121416", wheel="#62b51f", fork="#c9a24f", frame="#121416",
+        seat="#161616", rider=("#eef0f2", "#121416", "#62b51f"), rider_accent="#62b51f",
+        fair=scaled(ZX_FAIR, 0.95, 0.97), tank=scaled(ZX_TANK, 0.96), tail=scaled(ZX_TAIL, 0.95, dz=-0.01),
+        screen=ZX_SCREEN, tank_color="p3",
+        livery=[("p3", [((0, 0.20, 0.50), (0, 0.5, -1))]), ("p2", [((0, 0.0, 0.60), (0, 0.6, -1)),
+                                                                  ((0, 0.62, 0.0), (0, -1, 0)),
+                                                                  ((0, 0.10, 0.0), (0, 1, 0))])],
+        tail_livery=[("p2", [((0, 0, 0.79), (0, 0.15, -1))])],
     ),
     "mt25": dict(
         title="MT-25", wb=1.38, rF=0.29, rR=0.30, rake=25, style="naked", body="mt",
-        exhaust="stubby", swingarm="double", spokes=(5, False),
-        p1="#1f3fbf", p2="#2a2d33", p3="#0f1012", wheel="#1f3fbf", fork="#c8a25a", frame="#2a2d33",
-        seat="#161616", rider=("#16181b", "#1c2638", "#1f3fbf"),
-        tank=[(0.42, 0.80, .10, .06, .08, 2.4), (0.33, 0.84, .19, .12, .14, 3), (0.14, 0.86, .21, .12, .15, 3.2),
-              (-0.02, 0.82, .18, .07, .11, 2.8), (-0.12, 0.78, .13, .04, .08, 2.5)],
-        tail=[(-0.06, 0.75, .14, .05, .09, 2.6), (-0.30, 0.79, .14, .06, .09, 2.8), (-0.52, 0.85, .11, .06, .08, 2.6),
-              (-0.70, 0.90, .06, .04, .05, 2.4), (-0.76, 0.91, .02, .02, .02, 2)],
+        exhaust="stubby", swingarm="double", spokes=(5, "twin", 0.0), engine="twin", eng_w=0.36,
+        p1="#2347c9", p2="#2d3036", p3="#0f1012", wheel="#2347c9", fork="#c9a24f", frame="#2d3036",
+        seat="#181818", rider=("#16181b", "#1c2638", "#2347c9"), rider_accent="#2347c9",
+        tank=[(0.440, .820, .740, .790, .080, .070, 2.4, 2.4),
+              (0.360, .935, .700, .815, .190, .150, 3.0, 3.0),
+              (0.230, .980, .700, .830, .215, .165, 3.2, 3.2),
+              (0.090, .965, .710, .820, .200, .160, 3.0, 3.0),
+              (-0.030, .915, .720, .800, .170, .140, 2.8, 2.8),
+              (-0.120, .860, .730, .785, .120, .100, 2.6, 2.6),
+              (-0.145, .825, .740, .780, .050, .050, 2.4, 2.4)],
+        tail=[(-0.080, .835, .660, .760, .145, .115, 3.0, 3.0),
+              (-0.280, .845, .700, .785, .150, .115, 3.2, 3.2),
+              (-0.480, .880, .760, .830, .130, .095, 3.0, 3.0),
+              (-0.650, .915, .815, .870, .085, .065, 2.8, 2.8),
+              (-0.740, .925, .850, .888, .040, .035, 2.4, 2.4),
+              (-0.765, .918, .870, .892, .010, .010, 2.0, 2.0)],
+        tank_color="p1", livery=[], tail_livery=[("p2", [((0, 0, 0.78), (0, 0.1, -1))])],
     ),
     "panigale": dict(
         title="Panigale V4", wb=1.47, rF=0.30, rR=0.32, rake=24.5, style="sport", body="pani",
-        exhaust="under", swingarm="single", spokes=(3, True),
+        exhaust="under", swingarm="single", spokes=(3, "blade", 0.35), engine="v4", eng_w=0.34,
         p1="#c8102e", p2="#c8102e", p3="#1a1a1c", wheel="#1c1d20", fork="#d4a83a", frame="#c8102e",
-        seat="#151515", rider=("#c8102e", "#f2f2f2", "#c8102e"),
-        fair=[(0.88, .68, .02, .02, .02, 2), (0.82, .69, .08, .055, .06, 2.6), (0.72, .66, .16, .15, .15, 2.8),
-              (0.60, .60, .21, .25, .27, 3), (0.48, .57, .24, .31, .32, 3), (0.34, .50, .24, .19, .27, 3),
-              (0.16, .46, .23, .17, .25, 3), (0.00, .47, .18, .12, .23, 3), (-0.08, .50, .12, .06, .16, 2.6)],
-        tank=scaled(ZX_TANK, 0.92, 0.95),
-        tail=[(-0.06, 0.77, .14, .05, .09, 2.6), (-0.32, 0.82, .13, .05, .08, 2.8), (-0.55, 0.90, .10, .05, .06, 2.8),
-              (-0.76, 0.98, .05, .035, .04, 2.4), (-0.92, 1.03, .012, .012, .012, 2)],
-        screen=[(0.70, 0.815, .07, .01, .01, 2.2), (0.59, 0.865, .12, .01, .01, 2.2), (0.49, 0.89, .11, .01, .01, 2.2)],
-        split=0.0,
+        seat="#161616", rider=("#c8102e", "#f2f2f2", "#c8102e"), rider_accent="#f2f2f2",
+        fair=[(0.960, .745, .725, .735, .010, .010, 2.0, 2.0),
+              (0.920, .772, .690, .730, .060, .050, 2.3, 2.2),
+              (0.860, .812, .660, .728, .140, .105, 2.6, 2.4),
+              (0.770, .852, .648, .724, .205, .150, 3.0, 2.6),
+              (0.660, .878, .645, .718, .245, .175, 3.2, 2.8),
+              (0.560, .886, .605, .708, .262, .185, 3.3, 3.0),
+              (0.470, .860, .470, .668, .268, .188, 3.4, 3.2),
+              (0.380, .785, .300, .605, .266, .188, 3.4, 3.4),
+              (0.280, .725, .215, .550, .258, .180, 3.4, 3.4),
+              (0.150, .680, .200, .495, .240, .170, 3.4, 3.4),
+              (0.030, .630, .215, .465, .200, .145, 3.2, 3.2),
+              (-0.050, .590, .260, .458, .135, .105, 3.0, 2.8),
+              (-0.085, .550, .310, .455, .035, .035, 2.4, 2.4)],
+        tank=scaled(ZX_TANK, 0.94, 0.96),
+        tail=[(-0.080, .850, .660, .770, .140, .110, 3.0, 3.0),
+              (-0.280, .860, .700, .790, .135, .100, 3.2, 3.2),
+              (-0.500, .920, .790, .860, .112, .080, 3.2, 3.2),
+              (-0.700, .985, .875, .935, .075, .052, 3.0, 3.0),
+              (-0.860, 1.030, .945, .990, .038, .028, 2.6, 2.6),
+              (-0.920, 1.040, .985, 1.012, .010, .010, 2.0, 2.0)],
+        screen=[(0.745, .850, .858, .135, .55), (0.650, .872, .955, .135, .65), (0.565, .880, 1.005, .110, .8),
+                (0.525, .878, 1.012, .085, .9)],
+        tank_color="p1", livery=[("p3", [((0, 0, 0.30), (0, 0.2, -1))])], tail_livery=[],
     ),
     "hayabusa": dict(
         title="Hayabusa", wb=1.48, rF=0.31, rR=0.32, rake=24.5, style="sport", body="busa",
-        exhaust="twin", swingarm="double", spokes=(6, False),
-        p1="#e9e7e2", p2="#7d0a12", p3="#1a1b1e", wheel="#2a2b2e", fork="#c8a25a", frame="#2a2b2e",
-        seat="#141414", rider=("#16171a", "#16171a", "#e9e7e2"),
-        fair=[(0.92, .70, .05, .05, .05, 2.2), (0.87, .70, .13, .10, .11, 2.3), (0.76, .66, .22, .19, .19, 2.5),
-              (0.62, .61, .28, .28, .30, 2.7), (0.48, .58, .31, .34, .35, 2.8), (0.34, .51, .31, .22, .30, 2.9),
-              (0.16, .47, .30, .19, .28, 3), (0.00, .48, .24, .14, .25, 3), (-0.08, .51, .16, .07, .18, 2.6)],
-        tank=[(0.38, 0.80, .13, .07, .08, 2.3), (0.30, 0.84, .20, .14, .12, 2.6), (0.12, 0.85, .22, .14, .13, 2.8),
-              (-0.04, 0.81, .19, .08, .10, 2.6), (-0.14, 0.78, .14, .04, .08, 2.4)],
-        tail=[(-0.06, 0.77, .16, .05, .10, 2.4), (-0.30, 0.80, .17, .06, .11, 2.6), (-0.52, 0.86, .17, .11, .12, 2.4),
-              (-0.72, 0.90, .14, .11, .10, 2.3), (-0.88, 0.92, .08, .07, .07, 2.2), (-0.93, 0.92, .03, .03, .03, 2)],
-        screen=[(0.77, 0.86, .12, .012, .012, 2.2), (0.62, 0.90, .16, .012, .012, 2.2), (0.49, 0.935, .14, .01, .01, 2.2)],
-        split=0.50,
+        exhaust="twin", swingarm="double", spokes=(6, "blade", 0.0), engine="i4", eng_w=0.40,
+        p1="#e9e7e2", p2="#7d0a12", p3="#1a1b1e", wheel="#2a2b2e", fork="#c9a24f", frame="#2a2b2e",
+        seat="#161616", rider=("#16171a", "#16171a", "#e9e7e2"), rider_accent="#7d0a12",
+        fair=[(0.975, .770, .730, .750, .035, .030, 2.2, 2.2),
+              (0.940, .810, .690, .748, .120, .095, 2.4, 2.3),
+              (0.870, .860, .662, .745, .205, .155, 2.6, 2.4),
+              (0.770, .905, .652, .740, .265, .195, 2.8, 2.6),
+              (0.660, .930, .650, .735, .300, .215, 3.0, 2.8),
+              (0.555, .935, .610, .720, .318, .225, 3.1, 3.0),
+              (0.460, .905, .470, .680, .322, .228, 3.2, 3.2),
+              (0.375, .820, .300, .615, .318, .226, 3.2, 3.2),
+              (0.280, .750, .215, .560, .310, .218, 3.2, 3.2),
+              (0.150, .700, .200, .500, .290, .205, 3.2, 3.2),
+              (0.030, .655, .214, .470, .245, .175, 3.0, 3.0),
+              (-0.055, .610, .262, .462, .165, .128, 2.8, 2.8),
+              (-0.095, .570, .310, .460, .045, .045, 2.4, 2.4)],
+        tank=[(0.420, .820, .700, .770, .100, .090, 2.4, 2.4),
+              (0.360, .930, .690, .800, .195, .165, 2.8, 3.0),
+              (0.250, .990, .690, .820, .225, .190, 3.0, 3.2),
+              (0.110, .995, .700, .820, .225, .185, 3.0, 3.2),
+              (-0.020, .950, .705, .800, .190, .155, 2.8, 3.0),
+              (-0.120, .880, .720, .785, .135, .115, 2.6, 2.6),
+              (-0.150, .840, .728, .780, .060, .060, 2.4, 2.4)],
+        tail=[(-0.080, .850, .650, .765, .165, .130, 3.0, 3.0),
+              (-0.280, .860, .680, .785, .170, .132, 3.0, 3.0),
+              (-0.480, .905, .720, .830, .172, .135, 2.8, 2.8),
+              (-0.680, .935, .760, .860, .150, .120, 2.6, 2.6),
+              (-0.850, .945, .790, .875, .105, .090, 2.4, 2.4),
+              (-0.940, .935, .815, .880, .050, .045, 2.2, 2.2),
+              (-0.965, .915, .840, .880, .012, .012, 2.0, 2.0)],
+        screen=[(0.835, .900, .905, .135, .5), (0.730, .930, 1.010, .155, .6), (0.625, .938, 1.065, .140, .75),
+                (0.565, .935, 1.080, .105, .9)],
+        tank_color="p1",
+        livery=[("p2", [((0, 0.0, 0.55), (0, 0.30, -1))])],
+        tail_livery=[("p2", [((0, 0, 0.84), (0, 0.0, -1))])],
     ),
 }
 
 
-def ring(y, zc, w, ht, hb, n=2.5, seg=20):
-    pts = []
-    for i in range(seg):
-        a = 2 * math.pi * i / seg
-        c, s = math.cos(a), math.sin(a)
-        x = w * math.copysign(abs(c) ** (2 / n), c)
-        z = zc + (ht if s > 0 else hb) * math.copysign(abs(s) ** (2 / n), s)
-        pts.append((x, y, z))
-    return pts
+ring2 = lib.ring2
+
 
 
 def build(bid):
@@ -134,23 +229,37 @@ def build(bid):
     k = S["wb"] / 1.40
     ky = lambda y: y * k  # noqa: E731
 
-    P1 = mat(f"{bid}_Paint", lin(S["p1"]), metal=0.35, rough=0.25)
-    P2 = mat(f"{bid}_Paint2", lin(S["p2"]), metal=0.3, rough=0.3)
-    P3 = mat(f"{bid}_Paint3", lin(S["p3"]), metal=0.2, rough=0.35)
-    DARK = mat("Plastic_Dark", (0.012, 0.012, 0.014), rough=0.55)
-    FRAME = mat(f"{bid}_Frame", lin(S["frame"]), metal=0.7, rough=0.35)
-    WHEEL = mat(f"{bid}_Wheel", lin(S["wheel"]), metal=0.5, rough=0.3)
-    FORK = mat(f"{bid}_Fork", lin(S["fork"]), metal=0.9, rough=0.2)
-    CHROME = mat("Chrome", (0.92, 0.92, 0.94), metal=1.0, rough=0.08)
-    STEEL = mat("Steel_Disc", (0.42, 0.42, 0.44), metal=0.95, rough=0.28)
-    ALU = mat("Engine_Alu", (0.4, 0.4, 0.42), metal=0.9, rough=0.35)
-    RUBBER = mat("Rubber", (0.025, 0.025, 0.025), rough=0.9)
-    SEATM = mat(f"{bid}_Seat", lin(S["seat"]), rough=0.7)
-    SMOKE = mat("Screen_Smoke", (0.02, 0.025, 0.03), metal=0.6, rough=0.05)
-    HEAD = mat("Lamp_LED", (1, 1, 1), emit=(0.85, 0.92, 1.0), strength=8)
-    TAIL = mat("Lamp_Tail", (0.5, 0.0, 0.0), emit=(1, 0.04, 0.02), strength=5)
-    EXH = mat("Exhaust_Ti", (0.25, 0.24, 0.26), metal=0.95, rough=0.3)
-    tank_m = {"p1": P1, "p2": P2, "p3": P3}[S.get("tank_color", "p1")]
+    acc = lin(S.get("rider_accent", S["p1"]))
+    P1 = mat(f"{bid}_Paint", lin(S["p1"]), metal=0.25, rough=0.32, coat=1.0, coat_rough=0.02)
+    P2 = mat(f"{bid}_Paint2", lin(S["p2"]), metal=0.2, rough=0.35, coat=1.0, coat_rough=0.03)
+    P3 = mat(f"{bid}_Paint3", lin(S["p3"]), metal=0.15, rough=0.45, coat=0.6, coat_rough=0.08)
+    DARK = mat("Plastic_Dark", (0.010, 0.010, 0.011), rough=0.55)
+    MATTE = mat("Plastic_Matte", (0.018, 0.018, 0.02), rough=0.8)
+    VOID = mat("Vent_Void", (0.003, 0.003, 0.003), rough=0.9)
+    FRAME = mat(f"{bid}_Frame", lin(S["frame"]), metal=0.75, rough=0.32, coat=0.4)
+    WHEEL = mat(f"{bid}_Wheel", lin(S["wheel"]), metal=0.4, rough=0.3, coat=0.8, coat_rough=0.05)
+    FORK = mat(f"{bid}_Fork", lin(S["fork"]), metal=1.0, rough=0.22)
+    FORK_IN = mat("Fork_Inner", (0.75, 0.75, 0.77), metal=1.0, rough=0.06)
+    CHROME = mat("Chrome", (0.92, 0.92, 0.94), metal=1.0, rough=0.06)
+    STEEL = mat("Steel_Disc", (0.55, 0.55, 0.57), metal=1.0, rough=0.32)
+    ALU = mat("Engine_Alu", (0.48, 0.48, 0.5), metal=1.0, rough=0.38)
+    ALU_B = mat("Alu_Brushed", (0.7, 0.7, 0.72), metal=1.0, rough=0.22)
+    CAST = mat("Engine_Black", (0.035, 0.035, 0.038), metal=0.5, rough=0.45)
+    CALIPER = mat("Caliper", lin("#b8202a") if bid != "panigale" else lin("#c9a24f"), metal=0.3, rough=0.35,
+                  coat=0.6)
+    RUBBER = mat("Rubber", (0.018, 0.018, 0.019), rough=0.88)
+    SEATM = mat(f"{bid}_Seat", lin(S["seat"]), rough=0.75)
+    SMOKE = mat("Screen_Smoke", (0.03, 0.035, 0.04), metal=0.0, rough=0.02, alpha=0.55, double=True)
+    HEAD = mat("Lamp_LED", (1, 1, 1), emit=(0.85, 0.92, 1.0), strength=10)
+    DRL = mat("Lamp_DRL", (1, 1, 1), emit=(0.9, 0.95, 1.0), strength=4)
+    LENS = mat("Lamp_Lens", (0.05, 0.05, 0.055), metal=0.9, rough=0.05)
+    TAIL = mat("Lamp_Tail", (0.4, 0.0, 0.0), emit=(1, 0.04, 0.02), strength=6)
+    AMBER = mat("Lamp_Amber", (0.5, 0.25, 0.0), emit=(1, 0.45, 0.05), strength=1.5)
+    EXH = mat("Exhaust_Ti", (0.36, 0.33, 0.36), metal=1.0, rough=0.28)
+    CARBON = mat("Carbon", (0.02, 0.02, 0.022), metal=0.3, rough=0.25, coat=1.0, coat_rough=0.02)
+    TFT = mat("Dash_TFT", (0.02, 0.02, 0.03), emit=(0.25, 0.45, 0.8), strength=1.2)
+    paint = {"p1": P1, "p2": P2, "p3": P3}
+    tank_m = paint[S.get("tank_color", "p1")]
 
     RAKE = math.radians(S["rake"])
     UP = V((0, -math.sin(RAKE), math.cos(RAKE)))
@@ -162,197 +271,359 @@ def build(bid):
     STEER_M = Matrix.Translation(HB) @ Matrix.Rotation(RAKE, 4, "X")
     SP = V((0, RA.y + 0.58 * k, 0.44))  # salıncak pivotu
     naked = S["body"] == "mt"
+    sport = S["style"] == "sport"
 
     root = empty(f"PMG_{bid}", size=0.5)
 
     # ============ Tekerlekler ============
-    def wheel(name, c, R, tw, th, front, parent):
+    def wheel(name, c, R, tw, rimw, front, parent):
         b = Builder()
-        n, split = S["spokes"]
-        rim_r = R - 2 * th + 0.004
-        b.torus((0, 0, 0), R - th, tw, th, RUBBER, seg=36, mseg=12)
-        b.torus((0, 0, 0), rim_r, tw * 0.8, 0.012, WHEEL, seg=36, mseg=6)
-        b.cyl((-0.06, 0, 0), (0.06, 0, 0), 0.05, m=WHEEL, seg=14)
-        for i in range(n):
-            a0 = 2 * math.pi * i / n
-            for da in ((-0.09, 0.09) if split else (0.0,)):
-                a = a0 + da
-                p_in = V((0, 0.05 * math.cos(a0), 0.05 * math.sin(a0)))
-                p_out = V((0, rim_r * 0.98 * math.cos(a), rim_r * 0.98 * math.sin(a)))
-                b.cyl(p_in, p_out, 0.014 if split else 0.02, m=WHEEL, seg=6, squash=(2.0, 1))
+        n, style, twist = S["spokes"]
+        parts.tire(b, R, tw, RUBBER)
+        parts.rim(b, rimw, WHEEL)
+        parts.spokes(b, n, style, WHEEL, twist=twist, width=0.026 if style != "y" else 0.02)
+        parts.hub(b, 0.13 if front else 0.17, WHEEL)
         if front:
             for sx in (-1, 1):
-                b.cyl((sx * 0.072, 0, 0), (sx * 0.078, 0, 0), 0.155, m=STEEL, seg=28)
-                b.cyl((sx * 0.07, 0, 0), (sx * 0.075, 0, 0), 0.10, m=ALU, seg=16)
+                parts.disc(b, sx * 0.074, 0.160, 0.112, STEEL, ALU_B, CAST, wave=14 if bid != "hayabusa" else 0)
         else:
-            b.cyl((0.08, 0, 0), (0.085, 0, 0), 0.11, m=STEEL, seg=22)
-            b.cyl((-0.09, 0, 0), (-0.082, 0, 0), 0.10, m=DARK, seg=24)  # dişli
-        bmesh.ops.transform(b.bm, matrix=Matrix.Translation(c), verts=list(b.bm.verts))
+            parts.disc(b, 0.078, 0.110, 0.078, STEEL, CAST, CAST, wave=10, holes=False, carrier_r=0.06)
+            parts.sprocket(b, -0.088, 0.105, CAST, teeth=42)
+            if S["swingarm"] == "single":  # tek kollu salıncakta sağda göbek somunu
+                b.lathe([(0.08, 0.05), (0.11, 0.045), (0.125, 0.03), (0.13, 0.0)], (0, 0, 0), ALU_B, seg=6)
+        b.cyl((-0.1, 0, 0), (0.1, 0, 0), 0.012, m=CHROME, seg=10)
+        bmesh_tr = Matrix.Translation(c)
+        import bmesh
+        bmesh.ops.transform(b.bm, matrix=bmesh_tr, verts=list(b.bm.verts))
         return b.build(name, pivot=Matrix.Translation(c), parent=parent)
 
     # ============ Gövde ============
     body = Builder()
-    # Çift kiriş şasi: direksiyon kafasından salıncak pivotuna
-    for sx in (-1, 1):
-        spar = lib.smooth_path([HB + UP * 0.07 + V((sx * 0.05, 0, 0)), (sx * 0.15, ky(0.28), 0.66),
-                                (sx * 0.15, SP.y + 0.10, 0.56), (sx * 0.12, SP.y, SP.z)], 3)
-        body.sweep(spar, 0.035, FRAME, seg=8)
-        # Arka alt şasi (sele taşıyıcı)
-        body.sweep([(sx * 0.12, SP.y + 0.08, 0.62), (sx * 0.10, ky(-0.45), 0.80), (sx * 0.07, ky(-0.70), 0.86)],
-                   0.012, FRAME)
-    body.cyl(HB - UP * 0.02, HT + UP * 0.02, 0.04, m=FRAME, seg=12)
-    # Motor: sıralı dört, silindirler öne yatık
+    M_ENG = {"alu": ALU, "dark": CAST, "cover": CAST if bid in ("zx6r", "zx4rr") else ALU_B, "black": CAST,
+             "filter": CAST}
     eb = SP + V((0, 0.26, -0.10))
-    body.box(eb, (0.34, 0.40, 0.24), ALU)
-    body.box(eb + V((0, 0.02, -0.15)), (0.28, 0.30, 0.08), DARK)  # karter
-    cyl_rot = Matrix.Rotation(math.radians(-32), 4, "X")
-    cb = eb + V((0, 0.16, 0.18))
-    body.box(cb, (0.36 if not naked else 0.28, 0.16, 0.24), ALU, rot=cyl_rot)
-    body.box(cb + V((0, 0.07, 0.12)), (0.34 if not naked else 0.26, 0.15, 0.06), DARK, rot=cyl_rot)
+    if S["engine"] == "v4":
+        ex_start = parts.inline4(body, eb, M_ENG, width=S["eng_w"], vee=True)
+    else:
+        ex_start = parts.inline4(body, eb, M_ENG, width=S["eng_w"], twin=S["engine"] == "twin", naked=naked)
+
+    # Şasi
+    if naked:  # çelik boru elmas şasi
+        for sx in (-1, 1):
+            for path in ([HB + UP * 0.08 + V((sx * 0.04, 0, 0)), (sx * 0.12, ky(0.30), 0.80),
+                          (sx * 0.14, ky(0.0), 0.72), (sx * 0.13, SP.y + 0.04, SP.z + 0.06)],
+                         [HB + V((sx * 0.04, -0.02, -0.02)), (sx * 0.13, ky(0.34), 0.56), (sx * 0.15, ky(0.24), 0.40)]):
+                body.sweep(lib.smooth_path(path, 4), 0.019, FRAME, seg=12)
+            body.rbox((sx * 0.125, SP.y + 0.02, SP.z + 0.02), (0.03, 0.14, 0.2), FRAME, bevel=0.01)
+    else:  # alüminyum çift kiriş
+        beam = rrect(0.045, 0.11, 0.014, 2)
+        for sx in (-1, 1):
+            path = [HB + UP * 0.03 + V((sx * 0.055, -0.02, 0)), (sx * 0.13, ky(0.33), 0.70),
+                    (sx * 0.155, ky(0.16), 0.64), (sx * 0.15, ky(0.0), 0.58), (sx * 0.135, SP.y + 0.06, SP.z + 0.06)]
+            body.sweep_sec(lib.smooth_path(path, 4), beam, FRAME, scl=lambda t: (1.0, 1.15 - 0.35 * t),
+                           up=(0, 0, 1))
+            body.rbox((sx * 0.13, SP.y + 0.02, SP.z + 0.0), (0.04, 0.16, 0.24), FRAME, bevel=0.015, segs=2)
+    body.cyl(HB - UP * 0.03, HT + UP * 0.01, 0.042, m=FRAME, seg=16)  # direksiyon kafası
+    # Sele altı şasi (arka)
     for sx in (-1, 1):
-        body.cyl((sx * 0.17, eb.y - 0.05, eb.z + 0.02), (sx * 0.20, eb.y - 0.05, eb.z + 0.02), 0.09, m=ALU, seg=16)
+        body.sweep([(sx * 0.12, SP.y + 0.06, 0.66), (sx * 0.10, ky(-0.45), 0.80), (sx * 0.07, ky(-0.68), 0.87)],
+                   0.012, FRAME, seg=8)
+
     # Radyatör
-    body.box((0, cb.y + 0.17, 0.52), (0.38 if not naked else 0.30, 0.05, 0.30), DARK,
-             rot=Matrix.Rotation(math.radians(-12), 4, "X"))
+    if not naked:
+        parts.radiator(body, V((0, ky(0.36), 0.50)), S["eng_w"] + 0.04, 0.32, rx(-14), CAST, VOID, CAST)
+    else:
+        parts.radiator(body, V((0, ky(0.38), 0.52)), 0.30, 0.26, rx(-12), CAST, VOID, CAST)
+
     # Salıncak
     if S["swingarm"] == "single":
-        body.cyl((-0.13, SP.y, SP.z), (-0.13, RA.y, RA.z), 0.05, 0.035, m=FRAME, seg=10, squash=(0.7, 1.5))
-        body.cyl((-0.13, RA.y, RA.z), (0.02, RA.y, RA.z), 0.065, m=FRAME, seg=14)
-        body.cyl((-0.06, SP.y, SP.z), (0.12, SP.y, SP.z), 0.03, m=FRAME, seg=10)
+        arm = rrect(0.06, 0.13, 0.02, 3)
+        body.sweep_sec(lib.smooth_path([(-0.12, SP.y, SP.z), (-0.135, SP.y - 0.25, SP.z - 0.04),
+                                        (-0.125, RA.y + 0.08, RA.z + 0.01), (-0.11, RA.y, RA.z)], 4),
+                       arm, FRAME if bid != "panigale" else ALU_B, scl=lambda t: (1.0, 1.25 - 0.45 * t), up=(0, 0, 1))
+        body.lathe([(-0.16, 0.075), (-0.04, 0.075), (-0.035, 0.06), (-0.035, 0.0)], RA, ALU_B, seg=32)
+        body.cyl((-0.10, SP.y, SP.z), (0.12, SP.y, SP.z), 0.03, m=FRAME, seg=14)
+        sa_m = ALU_B
     else:
+        arm = rrect(0.045, 0.095, 0.014, 2)
         for sx in (-1, 1):
-            body.cyl((sx * 0.12, SP.y, SP.z), (sx * 0.12, RA.y, RA.z), 0.04, 0.03, m=FRAME, seg=8, squash=(0.6, 1.6))
-        body.cyl((-0.12, SP.y + 0.02, SP.z), (0.12, SP.y + 0.02, SP.z), 0.03, m=FRAME, seg=10)
-        body.cyl((-0.13, RA.y, RA.z), (0.13, RA.y, RA.z), 0.014, m=CHROME, seg=8)
-    # Zincir (sol)
-    for dz in (0.05, -0.05):
-        body.cyl((-0.09, eb.y - 0.10, eb.z + dz * 0.7), (-0.09, RA.y, RA.z + dz * 2), 0.008, m=DARK, seg=4)
+            body.sweep_sec(lib.smooth_path([(sx * 0.12, SP.y, SP.z), (sx * 0.13, SP.y - 0.2, SP.z + 0.01),
+                                            (sx * 0.135, RA.y + 0.05, RA.z + 0.005), (sx * 0.135, RA.y - 0.02, RA.z)],
+                                           4),
+                           arm, ALU_B if not naked else FRAME, scl=lambda t: (1.0, 1.3 - 0.5 * t), up=(0, 0, 1))
+            body.rbox((sx * 0.135, RA.y - 0.035, RA.z), (0.05, 0.05, 0.05), CAST, bevel=0.01)  # gergi
+        body.sweep_sec([(-0.12, SP.y - 0.12, SP.z + 0.02), (0.12, SP.y - 0.12, SP.z + 0.02)],
+                       rrect(0.05, 0.04, 0.012, 2), ALU_B if not naked else FRAME, up=(0, 1, 0))
+        body.cyl((-0.13, SP.y, SP.z), (0.13, SP.y, SP.z), 0.028, m=FRAME, seg=14)
+        body.cyl((-0.16, RA.y, RA.z), (0.16, RA.y, RA.z), 0.016, m=CHROME, seg=10)
+        sa_m = ALU_B
+    # Arka kaliper (sağ, aksın önü-altı)
+    parts.caliper(body, RA + V((0.078, 0.06, -0.085)), rx(145), CAST, DARK)
+    # Zincir
+    parts.chain(body, eb + V((0, -0.16, -0.01)), 0.035, RA, 0.105, -0.088, CAST)
     # Amortisör
-    body.cyl((0, SP.y - 0.03, SP.z + 0.05), (0, SP.y - 0.10, SP.z + 0.30), 0.03, m=FORK, seg=10)
+    parts.shock(body, (0, SP.y - 0.02, SP.z + 0.02), (0, SP.y + 0.02, SP.z + 0.34), FORK, CAST,
+                m_res=FORK if sport else None)
     # Arka çamurluk (hugger)
-    body.band(RA, rR + 0.03, 60, 140, 0.16, 0.005, DARK, n=10)
+    body.sweep_sec([V((0, RA.y + (rR + 0.04) * math.cos(math.radians(a)), RA.z + (rR + 0.04) * math.sin(math.radians(a))))
+                    for a in range(55, 150, 8)], [(0.0, -0.07), (0.0, 0.07), (-0.02, 0.075), (-0.02, -0.075)],
+                   CARBON if sport else MATTE, up=(1, 0, 0))
 
     # --- Egzoz ---
     ex_tips = []
-    hdr0 = cb + V((0, 0.10, 0.02))
-    collector = V((0.05, eb.y + 0.05, 0.13))
-    for i, x in enumerate((-0.11, -0.04, 0.04, 0.11) if not naked else (-0.05, 0.05)):
-        p = lib.smooth_path([hdr0 + V((x, 0, 0)), hdr0 + V((x * 0.9, 0.08, -0.18)), (x * 0.6, cb.y + 0.12, 0.22),
-                             (x * 0.3, eb.y + 0.15, 0.14), collector], 3)
-        body.sweep(p, 0.02, EXH, seg=8)
+    collector = V((0.06, eb.y - 0.06, 0.10))
+    ncyl = 2 if S["engine"] == "twin" else 4
+    if S["engine"] != "v4":
+        parts.headers(body, ex_start, ncyl, (S["eng_w"] * 0.72 if ncyl == 2 else S["eng_w"]) * 0.92 / ncyl * 1.0,
+                      collector, EXH, r=0.018, drop=0.25)
+
+    def muffler(p0, p1, w, h, m_body, m_cap, sec="hex"):
+        d = (p1 - p0)
+        sh = rrect(w, h, min(w, h) * (0.45 if sec == "round" else 0.25), 3)
+        body.sweep_sec([p0, p0 + d * 0.5, p1], sh, m_body, scl=lambda t: (1.0 - 0.15 * t, 1.0 - 0.12 * t),
+                       up=(0, 0, 1))
+        body.sweep_sec([p1 - d.normalized() * 0.005, p1 + d.normalized() * 0.04], sh, m_cap,
+                       scl=lambda t: (0.85 - 0.25 * t, 0.86 - 0.25 * t), up=(0, 0, 1))
+        tip = p1 + d.normalized() * 0.045
+        body.cyl(tip - d.normalized() * 0.02, tip + d.normalized() * 0.005, 0.022, m=VOID, seg=12)
+        return tip, d
+
     if S["exhaust"] == "side":
-        m0, m1 = V((0.17, SP.y + 0.02, 0.30)), V((0.21, SP.y - 0.34 * k, 0.44))
-        body.sweep([collector, (0.12, eb.y - 0.12, 0.18), m0], 0.035, EXH)
-        body.cyl(m0, m1, 0.075, 0.065, m=DARK, seg=6)
-        body.cyl(m1, m1 + (m1 - m0).normalized() * 0.03, 0.05, m=EXH, seg=10)
-        ex_tips.append((m1, m1 - m0))
+        m0, m1 = V((0.14, SP.y + 0.06, 0.22)), V((0.19, SP.y - 0.17 * k, 0.37))
+        body.sweep(lib.smooth_path([collector, (0.10, eb.y - 0.16, 0.12), m0], 4), 0.032, EXH, seg=12)
+        ex_tips.append(muffler(m0, m1, 0.13, 0.15, CAST, EXH))
     elif S["exhaust"] == "stubby":
-        m0, m1 = V((0.12, eb.y - 0.10, 0.20)), V((0.18, SP.y - 0.06, 0.28))
-        body.sweep([collector, m0], 0.03, EXH)
-        body.cyl(m0, m1, 0.09, 0.08, m=DARK, seg=8, squash=(0.8, 1))
-        ex_tips.append((m1, m1 - m0))
+        m0, m1 = V((0.10, eb.y - 0.12, 0.16)), V((0.18, SP.y - 0.06, 0.24))
+        body.sweep(lib.smooth_path([collector, m0], 3), 0.03, EXH, seg=12)
+        ex_tips.append(muffler(m0, m1, 0.14, 0.15, CAST, EXH))
     elif S["exhaust"] == "under":
-        body.box((0, eb.y - 0.06, 0.13), (0.24, 0.30, 0.10), EXH)
-        for sx in (0.08, 0.13):
-            t = V((sx, SP.y - 0.06, 0.15))
-            body.cyl(t - V((0, -0.05, 0)), t, 0.025, m=DARK, seg=8)
-            ex_tips.append((t, V((0.3, -1, 0.1))))
+        body.rbox((0.02, eb.y - 0.02, 0.17), (0.26, 0.36, 0.12), EXH, bevel=0.03, segs=3)
+        body.rbox((0.02, eb.y - 0.02, 0.165), (0.272, 0.30, 0.1), CARBON, bevel=0.03, segs=3)
+        for i, sz in enumerate((0.15, 0.20)):
+            t0 = V((0.10, eb.y - 0.17, sz))
+            t1 = t0 + V((0.07, -0.13, 0.04))
+            body.sweep_sec([t0, t1], lib.ellipse(0.045, 0.035, 14), EXH, up=(0, 0, 1))
+            body.cyl(t1 - V((0, 0.01, 0)), t1 + V((0.003, -0.002, 0.001)), 0.015, m=VOID, seg=10)
+            ex_tips.append((t1, t1 - t0))
+        for sx in (-1, 1):  # V4 manifoldları
+            body.sweep(lib.smooth_path([eb + V((sx * 0.08, 0.20, 0.26)), eb + V((sx * 0.07, 0.30, 0.08)),
+                                        eb + V((sx * 0.05, 0.22, -0.12)), V((0.02, eb.y + 0.08, 0.13))], 4),
+                       0.02, EXH, seg=10)
     else:  # twin: iki yanda uzun susturucu
         for sx in (-1, 1):
-            m0, m1 = V((sx * 0.17, SP.y + 0.0, 0.30)), V((sx * 0.21, SP.y - 0.46 * k, 0.50))
-            body.sweep([collector * V((sx, 1, 1)), (sx * 0.13, eb.y - 0.10, 0.18), m0], 0.035, EXH)
-            body.cyl(m0, m1, 0.07, 0.07, m=EXH, seg=14, squash=(0.85, 1.1))
-            body.cyl(m1, m1 + (m1 - m0).normalized() * 0.02, 0.05, m=DARK, seg=12)
-            ex_tips.append((m1, m1 - m0))
+            m0, m1 = V((sx * 0.17, SP.y + 0.0, 0.30)), V((sx * 0.20, SP.y - 0.44 * k, 0.48))
+            body.sweep(lib.smooth_path([collector * V((sx, 1, 1)), (sx * 0.12, eb.y - 0.12, 0.16), m0], 4), 0.034,
+                       EXH, seg=12)
+            ex_tips.append(muffler(m0, m1, 0.12, 0.15, ALU_B, CHROME, "round"))
 
     # --- Kaporta ---
-    def loft(st, m, caps=(True, True)):
-        rings = [ring(ky(y), zc, w, ht, hb, n) for (y, zc, w, ht, hb, n) in st]
-        return body.loft(rings, m, caps)
+    def stations(st, sub=3):
+        return lib.catmull([(ky(s[0]),) + tuple(s[1:]) for s in st], sub)
 
-    def repaint(verts, m, pred, cut=None):
-        """pred'e uyan yüzleri m ile boyar. cut=z verilirse önce o yükseklikte
-        temiz bir ayrım çizgisi keser (yüz basamakları görünmesin)."""
-        faces = list({f for v in verts for f in v.link_faces})
-        if cut is not None:
-            geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
-            res = bmesh.ops.bisect_plane(body.bm, geom=geom, plane_co=(0, 0, cut), plane_no=(0, 0, 1))
-            faces = [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]
-        i = body._mi(m)
-        for f in faces:
-            if pred(f.calc_center_median()):
-                f.material_index = i
+    def loft(st, m, sub=3, seg=44):
+        rings = [ring2(*s, seg=seg) for s in stations(st, sub)]
+        vs = body.loft(rings, m)
+        return body.tag(vs)
 
-    split = S.get("split", 0.6)
+    def side(planes, sx):
+        """Düzlemlere x işareti düzlemi ekler (sağ/sol)."""
+        return list(planes) + [((0, 0, 0), (sx, 0, 0))]
+
+    def livery(pid, spec):
+        for key, planes in spec:
+            body.paint(pid, [(V(c), V(n)) for c, n in planes], paint[key])
+
+    head_c = V((0, ky(0.92), 0.76))
+    def Pl(y, z, ny, nz):
+        """y-z düzleminde eğik düzlem: (0, y, z) noktasından, normal (0, ny, nz)."""
+        return ((0, ky(y), z), (0, ny, nz))
+
+    def Ymin(y):
+        return ((0, ky(y), 0), (0, 1, 0))
+
+    def Ymax(y):
+        return ((0, ky(y), 0), (0, -1, 0))
+
+    def Zmin(z):
+        return ((0, 0, z), (0, 0, 1))
+
+    def Zmax(z):
+        return ((0, 0, z), (0, 0, -1))
+
+    def Xin(sx, a, b):
+        """|x| a ile b arasında, sx tarafında."""
+        return [((sx * a, 0, 0), (sx, 0, 0)), ((sx * b, 0, 0), (-sx, 0, 0))]
+
+    def Xmid(a):
+        return [((a, 0, 0), (-1, 0, 0)), ((-a, 0, 0), (1, 0, 0))]
+
     if not naked:
-        lv = loft(S["fair"], P1)
-        if S["p2"] != S["p1"]:
-            repaint(lv, P2, lambda c: c.z < split, cut=split)  # alt kaporta ikinci renk
-            lv = [v for v in body.bm.verts if v.is_valid and v.link_faces and v.co.y > ky(-0.1) and v.co.z < 1.0
-                  and any(f.material_index in (body._mi(P1), body._mi(P2)) for f in v.link_faces)]
-        repaint(lv, DARK, lambda c: c.z < 0.27 and c.y < ky(0.6), cut=0.27)  # karın altı
-        loft(S["screen"], SMOKE)
-        # Aynalar
+        fpid = loft(S["fair"], P1)
+        livery(fpid, S["livery"])
+        if S["body"] == "zx":
+            # Ram-air girişi ortada, iki ince LED far iki yanda
+            body.region(fpid, [Ymin(0.83), Zmin(0.71), Zmax(0.765)] + Xmid(0.035), VOID, inset=0.004, depth=-0.03)
+            for sx in (-1, 1):
+                body.region(fpid, [Ymin(0.80), Pl(0.86, 0.755, 0.3, 1), Pl(0.86, 0.80, 0.3, -1)]
+                            + Xin(sx, 0.045, 0.155), LENS, inset=0.003, depth=-0.006)
+                body.region(fpid, [Ymin(0.80), Pl(0.86, 0.766, 0.3, 1), Pl(0.86, 0.79, 0.3, -1)]
+                            + Xin(sx, 0.06, 0.14), HEAD, inset=0.003)
+                # Yan hava çıkışı (ön tekerlek arkası)
+                body.region(fpid, [Pl(0.30, 0.48, 1, 0.25), Pl(0.44, 0.48, -1, -0.15), Zmin(0.40),
+                                   Pl(0.37, 0.56, -0.25, -1)] + Xin(sx, 0.18, 1.0), VOID, inset=0.006, depth=-0.025)
+                # Sinyal
+                body.region(fpid, [Ymin(0.56), Ymax(0.62), Zmin(0.73), Zmax(0.745)] + Xin(sx, 0.2, 1.0),
+                            AMBER, inset=0.002)
+        elif S["body"] == "pani":
+            for sx in (-1, 1):
+                # İnce eğik DRL çizgileri, altta gizli far boşluğu
+                body.region(fpid, [Ymin(0.78), Pl(0.84, 0.755, 0.35, 1), Pl(0.84, 0.776, 0.45, -1)]
+                            + Xin(sx, 0.04, 0.17), DRL, inset=0.002, depth=-0.004)
+                body.region(fpid, [Ymin(0.84), Zmin(0.69), Pl(0.88, 0.735, 0.3, -1)] + Xin(sx, 0.03, 0.12),
+                            VOID, inset=0.004, depth=-0.03)
+                body.region(fpid, [Pl(0.26, 0.45, 1, 0.3), Pl(0.42, 0.45, -1, -0.2), Zmin(0.36),
+                                   Pl(0.34, 0.55, -0.3, -1)] + Xin(sx, 0.17, 1.0), VOID, inset=0.006, depth=-0.025)
+                # Kanatçıklar (çift katlı)
+                for dz in (0.0, 0.045):
+                    body.rbox((sx * 0.27, ky(0.60), 0.67 + dz), (0.11, 0.12, 0.008), CARBON,
+                              rot=ry(sx * -10) @ rx(-6), bevel=0.003, segs=1)
+                body.rbox((sx * 0.325, ky(0.60), 0.692), (0.008, 0.12, 0.06), CARBON, bevel=0.003, segs=1)
+        elif S["body"] == "busa":
+            # Dikey çift far (ortada), iki yanda hava girişi
+            body.region(fpid, [Ymin(0.90), Zmin(0.70), Zmax(0.80)] + Xmid(0.06), LENS, inset=0.004, depth=-0.008)
+            body.region(fpid, [Ymin(0.90), Zmin(0.765), Zmax(0.795)] + Xmid(0.045), HEAD, inset=0.002)
+            body.region(fpid, [Ymin(0.90), Zmin(0.71), Zmax(0.74)] + Xmid(0.04), HEAD, inset=0.002)
+            for sx in (-1, 1):
+                body.region(fpid, [Ymin(0.84), Zmin(0.69), Pl(0.90, 0.74, 0.2, -1)] + Xin(sx, 0.09, 0.20),
+                            VOID, inset=0.005, depth=-0.03)
+                body.region(fpid, [Ymin(0.86), Pl(0.90, 0.775, 0.4, 1), Pl(0.90, 0.80, 0.6, -1)]
+                            + Xin(sx, 0.07, 0.19), AMBER, inset=0.002)
+                # Kendine özgü yan çıkışlar (üç eğik yarık)
+                for j in range(3):
+                    y0 = 0.30 - j * 0.05
+                    body.region(fpid, [Pl(y0, 0.46, -1, -0.5), Pl(y0 - 0.022, 0.46, 1, 0.5), Zmin(0.34),
+                                       Zmax(0.58)] + Xin(sx, 0.2, 1.0), VOID, inset=0.003, depth=-0.02)
+        # Panel çizgileri: üst/yan kaporta ayrımı ve karın
+        body.groove(fpid, (0, ky(0.42), 0.62), (0, 1, 0.55), DARK)
+        body.groove(fpid, (0, 0, 0.255), (0, 0.15, 1), DARK)
+        # Ön cam
+        scr = []
+        for (y, zb, zt, w, cv) in S["screen"]:
+            scr.append((ky(y), zb, zt, w, cv))
+        scr = lib.catmull(scr, 3)
+        rings = []
+        for (y, zb, zt, w, cv) in scr:
+            r = []
+            nn = 16
+            for i in range(nn + 1):
+                x = -w + 2 * w * i / nn
+                r.append((x, y + 0.004, zt - cv * x * x * 2 - (zt - zb) * 0.0))
+            for i in range(nn, -1, -1):
+                x = -w + 2 * w * i / nn
+                r.append((x, y - 0.004, zt - cv * x * x * 2 - 0.004))
+            rings.append(r)
+        # alt kenarı kaportaya göm: ilk istasyon zaten alçakta
+        body.loft(rings, SMOKE)
+        # Ön cam çerçevesi ve gösterge
+        body.rbox((0, ky(S["screen"][-1][0]) - 0.07, S["screen"][-1][1] - 0.01), (0.16, 0.03, 0.10), DARK,
+                  rot=rx(-55), bevel=0.01)
+        body.rbox((0, ky(S["screen"][-1][0]) - 0.085, S["screen"][-1][1] - 0.005), (0.13, 0.004, 0.075), TFT,
+                  rot=rx(-55), bevel=0.0, segs=1)
+        # Aynalar (kaporta üstünde)
         for sx in (-1, 1):
-            ms = V((sx * 0.22, ky(0.50), 0.86))
-            body.sweep([ms, ms + V((sx * 0.07, -0.02, 0.05))], 0.007, DARK)
-            body.sphere(ms + V((sx * 0.11, -0.025, 0.06)), 1.0, P3, seg=10, rings=6, sc=(0.06, 0.018, 0.033))
-    tv = loft(S["tank"], tank_m)
-    tl = loft(S["tail"], P1)
-    if bid == "hayabusa":
-        repaint(tl, P2, lambda c: c.z < 0.83, cut=0.83)
-    if bid == "zx4rr":
-        repaint(tl, P2, lambda c: c.z < 0.80, cut=0.80)
-    # Sele: arkanın üstünde ince pad
-    seat_st = []
-    for (y, zc, w, ht, hb, n) in S["tail"][:3]:
-        seat_st.append((y, zc + ht - 0.005, w * 0.88, 0.028, 0.012, 2.6))
-    loft(seat_st, SEATM)
+            fy = ky(S["fair"][5][0]) + 0.01
+            fz = S["fair"][5][1] - 0.08
+            ms = V((sx * (S["fair"][5][4] - 0.06), fy, fz))
+            body.sweep_sec([ms, ms + V((sx * 0.06, -0.02, 0.05))], rrect(0.016, 0.03, 0.006, 1), DARK, up=(0, 1, 0))
+            mc = ms + V((sx * 0.12, -0.035, 0.07))
+            body.rbox(mc, (0.13, 0.05, 0.065), P1 if bid != "zx4rr" else P3, bevel=0.022, segs=3)
+            body.rbox(mc + V((0, -0.024, 0)), (0.115, 0.006, 0.052), CHROME, bevel=0.012, segs=2)
+            body.rbox(mc + V((sx * 0.02, 0.022, -0.015)), (0.07, 0.01, 0.008), AMBER, bevel=0.003, segs=1)
+    else:
+        # MT: çıplak; far ünitesi, depo kulakları, motor altı spoyler
+        head_c = V((0, ky(0.66), 0.88))
+        hv = body.loft([ring2(head_c.y + 0.05, head_c.z + 0.03, head_c.z - 0.06, head_c.z - 0.01, .05, .04, 2.4, 2.4),
+                        ring2(head_c.y + 0.0, head_c.z + 0.08, head_c.z - 0.10, head_c.z - 0.01, .13, .09, 3, 2.6),
+                        ring2(head_c.y - 0.10, head_c.z + 0.07, head_c.z - 0.08, head_c.z - 0.01, .12, .08, 3, 2.6),
+                        ring2(head_c.y - 0.13, head_c.z + 0.04, head_c.z - 0.05, head_c.z - 0.01, .05, .04, 2.4, 2.4)],
+                       MATTE)
+        hpid = body.tag(hv)
+        body.region(hpid, [((0, head_c.y + 0.02, 0), (0, 1, 0)), ((0.05, 0, 0), (-1, 0, 0)),
+                           ((-0.05, 0, 0), (1, 0, 0)), ((0, 0, head_c.z - 0.07), (0, 0, 1)),
+                           ((0, 0, head_c.z - 0.01), (0, 0, -1))], LENS, inset=0.004, depth=-0.01)
+        body.region(hpid, [((0, head_c.y + 0.02, 0), (0, 1, 0)), ((0.03, 0, 0), (-1, 0, 0)),
+                           ((-0.03, 0, 0), (1, 0, 0)), ((0, 0, head_c.z - 0.058), (0, 0, 1)),
+                           ((0, 0, head_c.z - 0.022), (0, 0, -1))], HEAD, inset=0.003)
+        for sx in (-1, 1):
+            body.region(hpid, side([((0, head_c.y - 0.01, 0), (0, 1, 0)), ((0, 0, head_c.z + 0.02), (0, 0, 1)),
+                                    ((0, 0, head_c.z + 0.045), (0, -0.2, -1)), ((sx * 0.05, 0, 0), (sx, 0, 0)),
+                                    ((sx * 0.11, 0, 0), (-sx, 0, 0))], sx), DRL, inset=0.002, depth=-0.003)
+            # Depo kulakları (hava kanalı panelleri)
+            ear = [((sx * 0.20, ky(0.44), 0.78), 0.006), ((sx * 0.235, ky(0.36), 0.73), 0.02),
+                   ((sx * 0.235, ky(0.22), 0.66), 0.022), ((sx * 0.215, ky(0.10), 0.62), 0.01)]
+            pts = [p for p, _ in ear]
+            body.sweep_sec(lib.smooth_path(pts, 4), rrect(0.03, 0.20, 0.012, 2), P1,
+                           scl=lambda t: (1.0, 0.5 + 0.6 * math.sin(math.pi * min(t * 1.2, 1))), up=(sx * 0.3, 0, 1))
+            body.sweep_sec(lib.smooth_path([(sx * 0.19, ky(0.30), 0.56), (sx * 0.20, ky(0.18), 0.52)], 3),
+                           rrect(0.025, 0.12, 0.01, 2), P2, up=(0, 0, 1))
+        body.rbox(head_c + V((0, -0.17, 0.10)), (0.13, 0.03, 0.08), DARK, rot=rx(-30), bevel=0.01)
+        body.rbox(head_c + V((0, -0.185, 0.105)), (0.11, 0.004, 0.06), TFT, rot=rx(-30), bevel=0.0, segs=1)
+        # Motor altı küçük spoyler
+        body.rbox((0, eb.y + 0.02, 0.17), (0.26, 0.32, 0.05), MATTE, rot=rx(-6), bevel=0.02, segs=2)
+
+    # Depo
+    tpid = loft(S["tank"], tank_m)
+    body.groove(tpid, (0, 0, S["tank"][2][2] + 0.035), (0, 0.0, 1), DARK, width=0.003, depth=0.002)
+    t2 = S["tank"][2]
+    body.lathe([(0.0, 0.045), (0.006, 0.045), (0.008, 0.0)], (0, ky(t2[0]) + 0.02, t2[1] - 0.004), ALU_B,
+               seg=24, axis="Z")  # yakıt kapağı
+    for sx in (-1, 1):  # diz girintisi (mat koruma pedi)
+        body.region(tpid, [Ymax(0.02), Ymin(-0.13), Zmin(0.74), Zmax(0.86)] + Xin(sx, 0.11, 1.0), MATTE,
+                    inset=0.006, depth=-0.004)
+
+    # Arka (kuyruk)
+    lpid = loft(S["tail"], P1 if bid != "zx4rr" else P3)
+    livery(lpid, S["tail_livery"])
+    for sx in (-1, 1):
+        zt = S["tail"][2][3]
+        body.region(lpid, [Ymax(-0.42), Ymin(-0.62), Pl(-0.5, zt - 0.025, 0.33, 1), Pl(-0.5, zt + 0.005, -0.33, -1)]
+                    + Xin(sx, 0.06, 1.0), VOID, inset=0.003, depth=-0.012)
     tail_tip = S["tail"][-1]
-    tip = V((0, ky(tail_tip[0]), tail_tip[1]))
-    # Stop lambası ve plaka askısı
-    tail_p = tip + V((0, 0.06, -0.035))
-    body.box(tail_p, (0.07, 0.03, 0.02), TAIL)
-    hang = [tip + V((0, 0.15, -0.06)), tip + V((0, 0.10, -0.22)), tip + V((0, 0.08, -0.30))]
-    body.sweep(hang, 0.012, DARK)
-    body.box(hang[-1] + V((0, -0.01, -0.04)), (0.16, 0.012, 0.10), DARK,
-             rot=Matrix.Rotation(math.radians(-20), 4, "X"))
-    # Farlar
-    head_c = V((0, ky(0.84), 0.72))
-    if S["body"] == "zx":
-        for sx in (-1, 1):
-            body.box((sx * 0.075, ky(0.75), 0.765), (0.09, 0.05, 0.026), HEAD,
-                     rot=Matrix.Rotation(math.radians(sx * -18), 4, "Z") @ Matrix.Rotation(math.radians(-20), 4, "X"))
-        body.box((0, ky(0.835), 0.685), (0.06, 0.03, 0.035), DARK)  # hava girişi
-    elif S["body"] == "pani":
-        for sx in (-1, 1):
-            body.box((sx * 0.085, ky(0.735), 0.75), (0.10, 0.04, 0.012), HEAD,
-                     rot=Matrix.Rotation(math.radians(sx * -24), 4, "Z") @ Matrix.Rotation(math.radians(-22), 4, "X"))
-            body.box((sx * 0.06, ky(0.81), 0.655), (0.05, 0.04, 0.04), DARK)
-            # Kanatçıklar
-            body.box((sx * 0.245, ky(0.56), 0.66), (0.10, 0.13, 0.01), P1,
-                     rot=Matrix.Rotation(math.radians(sx * 8), 4, "Y"))
-    elif S["body"] == "busa":
-        body.box((0, ky(0.915), 0.73), (0.07, 0.03, 0.05), HEAD)
-        body.box((0, ky(0.90), 0.665), (0.06, 0.03, 0.03), HEAD)
-        for sx in (-1, 1):
-            body.box((sx * 0.13, ky(0.84), 0.76), (0.05, 0.03, 0.015), HEAD,
-                     rot=Matrix.Rotation(math.radians(sx * -30), 4, "Z"))
-    else:  # MT: çıplak; far ünitesi, depo kulakları, kısa çamurluk
-        head_c = V((0, ky(0.64), 0.86))
-        hv = body.loft([ring(head_c.y + 0.04, head_c.z, 0.06, 0.04, 0.05, 2.4),
-                        ring(head_c.y - 0.02, head_c.z + 0.01, 0.12, 0.07, 0.09, 2.8),
-                        ring(head_c.y - 0.10, head_c.z + 0.01, 0.10, 0.05, 0.07, 2.6)], DARK)
-        for sx in (-1, 1):
-            body.box((sx * 0.05, head_c.y + 0.035, head_c.z - 0.01), (0.04, 0.02, 0.03), HEAD)
-            body.box((sx * 0.075, head_c.y + 0.02, head_c.z + 0.045), (0.07, 0.02, 0.01), HEAD,
-                     rot=Matrix.Rotation(math.radians(sx * 15), 4, "Y"))
-            body.box((sx * 0.205, ky(0.34), 0.70), (0.025, 0.30, 0.20), P1,
-                     rot=Matrix.Rotation(math.radians(sx * 12), 4, "Z") @ Matrix.Rotation(math.radians(-18), 4, "X"))
-            body.box((sx * 0.20, ky(0.24), 0.60), (0.02, 0.18, 0.12), P2,
-                     rot=Matrix.Rotation(math.radians(sx * 10), 4, "Z"))
-        # Gösterge
-        body.box(head_c + V((0, -0.14, 0.09)), (0.12, 0.03, 0.07), DARK, rot=Matrix.Rotation(math.radians(-30), 4, "X"))
+    tip = V((0, ky(tail_tip[0]), tail_tip[3]))
+    # Stop lambası: kuyruk ucunun altında, arkaya bakan yüzde
+    body.region(lpid, [((0, tip.y + 0.06, 0), (0, -1, 0)), ((0, 0, tip.z - 0.015), (0, 0, -1)),
+                       ((0, 0, tip.z - 0.05), (0, 0, 1))], TAIL, inset=0.003, depth=-0.004)
+    tail_p = tip + V((0, 0.05, -0.03))
+    # Sele: arkanın üstünde ince, dikişli pad
+    seat_st = []
+    for s in S["tail"][:3]:
+        y, top, bot, zs, wt, wb, nt, nb = s
+        seat_st.append((y, top + 0.035, top - 0.02, top + 0.008, wt * 0.86, wt * 0.82, 3.2, 3.0))
+    spid = loft(seat_st, SEATM, sub=4)
+    body.groove(spid, (0, ky(-0.16), 0), (0, 1, 0), DARK, width=0.003, depth=0.003)
+    # Plaka askısı
+    hang = [tip + V((0, 0.20, -0.07)), tip + V((0, 0.12, -0.20)), tip + V((0, 0.10, -0.30))]
+    body.sweep_sec(lib.smooth_path(hang, 3), rrect(0.012, 0.07, 0.004, 1), MATTE, up=(1, 0, 0))
+    body.rbox(hang[-1] + V((0, -0.01, -0.05)), (0.17, 0.008, 0.11), MATTE, rot=rx(-15), bevel=0.004)
+    for sx in (-1, 1):  # arka sinyaller
+        sp_ = hang[1] + V((sx * 0.05, 0, 0))
+        body.cyl(sp_, sp_ + V((sx * 0.08, -0.01, 0)), 0.007, m=MATTE, seg=8)
+        body.rbox(sp_ + V((sx * 0.09, -0.012, 0)), (0.025, 0.02, 0.015), AMBER, bevel=0.005)
+
+    # Ayak basamakları ve kollar
+    PEG = {}
+    hip = V((0, SP.y - (0.12 if sport else 0.16), 0.875 if sport else 0.84))
+    for sx, s in ((-1, "L"), (1, "R")):
+        P = V((sx * 0.17, SP.y + (0.0 if sport else 0.06) - 0.06, 0.40 if sport else 0.36))
+        body.rbox(P + V((-sx * 0.04, 0.05, 0.06)), (0.012, 0.16, 0.10), ALU_B, rot=rx(25), bevel=0.006)
+        body.cyl(P - V((sx * 0.04, 0, 0)), P + V((sx * 0.06, 0, 0)), 0.011, m=ALU_B, seg=10)
+        for kk in range(4):
+            px = P + V((sx * (0.0 + kk * 0.015), 0, 0))
+            body.cyl(px - V((sx * 0.003, 0, 0)), px + V((sx * 0.003, 0, 0)), 0.0135, m=CAST, seg=8)
+        lev = [P + V((sx * 0.005, 0.02, 0.0)), P + V((sx * 0.02, 0.17, -0.04)), P + V((sx * 0.025, 0.21, -0.03))]
+        body.sweep_sec(lev, rrect(0.008, 0.014, 0.003, 1), ALU_B, up=(0, 0, 1))
+        empty(f"Peg_{s}", P, parent=root, size=0.04)
+        PEG[s] = (P + V((sx * 0.03, -0.10, 0.07)), P + V((sx * 0.02, 0.08, 0.01)))
 
     body_ob = body.build("Body", pivot=Matrix.Identity(4), parent=root)
     empty("Taillight", tail_p, parent=body_ob, size=0.05)
@@ -365,58 +636,73 @@ def build(bid):
     R_ = Matrix.Rotation(RAKE, 4, "X")
     for sx in (-1, 1):
         x = V((sx * 0.105, 0, 0))
-        st.cyl(HT + UP * 0.04 + x, HB - UP * 0.26 + x, 0.03, m=FORK if not naked else ALU, seg=12)
-        st.cyl(HB - UP * 0.26 + x, FA + x - UP * 0.04, 0.022, m=CHROME if not naked else FORK, seg=12)
-        st.box(FA + x + V((0, 0, -0.02)), (0.045, 0.07, 0.06), DARK)  # aks ayağı
-        # Kaliper (diskin arka-üstünde)
-        st.box(FA + V((sx * 0.09, -0.10, 0.10)), (0.035, 0.07, 0.11), DARK if bid != "panigale" else FORK,
-               rot=Matrix.Rotation(math.radians(-45), 4, "X"))
-    for c in (HT + UP * 0.02, HB - UP * 0.01):
-        st.box(c, (0.27, 0.08, 0.035), DARK, rot=R_)
-    st.cyl(FA + V((-0.12, 0, 0)), FA + V((0.12, 0, 0)), 0.012, m=CHROME, seg=8)
+        parts.usd_fork(st, HT + UP * 0.03 + x, None, FA + x, FORK, FORK_IN, CAST, ALU_B,
+                       slide=0.52 if sport else 0.5)
+        # Radyal kaliper: diskin arka-üst kenarı
+        cpos = FA + V((sx * 0.074, -0.142 * 0.66, 0.142 * 0.75))
+        parts.caliper(st, cpos, rx(48), CALIPER, CAST)
+    # Üst ve alt maşa
+    st.rbox(HT - UP * 0.005, (0.27, 0.10, 0.022), ALU_B, rot=R_, bevel=0.008)
+    st.rbox(HB - UP * 0.035, (0.27, 0.085, 0.05), ALU_B, rot=R_, bevel=0.012)
+    st.lathe([(0.0, 0.02), (0.012, 0.02), (0.016, 0.0)], HT + UP * 0.006, ALU_B, seg=6, axis="Z", rot=R_)
+    st.cyl(FA + V((-0.13, 0, 0)), FA + V((0.13, 0, 0)), 0.012, m=CHROME, seg=10)
+    # Ön çamurluk: lastiği saran kavisli kabuk
+    fs = []
+    for a in range(48, 128, 5):
+        ar = math.radians(a)
+        r = rF + 0.024
+        c = V((0, FA.y + r * math.cos(ar), FA.z + r * math.sin(ar)))
+        fs.append(c)
+    fen_sec = [(-0.068, -0.03), (-0.072, 0.0), (-0.05, 0.016), (0.0, 0.022), (0.05, 0.016), (0.072, 0.0),
+               (0.068, -0.03), (0.06, -0.03), (0.062, -0.002), (0.0, 0.016), (-0.062, -0.002), (-0.06, -0.03)]
+    st.sweep_sec(fs, [(y, x) for x, y in fen_sec], P1 if not naked else MATTE,
+                 scl=lambda t: (1.0, 1.0), up=(1, 0, 0))
     GRIP = {}
     if naked:
         g_y, g_z = HT.y - 0.16, HT.z + 0.13
         right = [(0.0, HT.y - 0.02, HT.z + 0.06), (0.12, HT.y - 0.04, HT.z + 0.08), (0.26, g_y + 0.04, g_z),
                  (0.30, g_y + 0.01, g_z)]
         left = [(-x, y, z) for x, y, z in reversed(right[1:])]
-        st.sweep(lib.smooth_path(left + right, 3), 0.011, DARK, seg=8)
+        st.sweep(lib.smooth_path(left + right, 4), 0.012, CAST, seg=12)
         for sx in (-1, 1):
-            st.cyl((sx * 0.04, HT.y, HT.z + 0.02), (sx * 0.04, HT.y - 0.02, HT.z + 0.07), 0.016, m=ALU, seg=8)
+            st.cyl((sx * 0.04, HT.y, HT.z + 0.02), (sx * 0.04, HT.y - 0.02, HT.z + 0.07), 0.016, m=ALU_B, seg=10)
             g0, g1 = V((sx * 0.30, g_y + 0.01, g_z)), V((sx * 0.40, g_y - 0.02, g_z - 0.005))
-            st.cyl(g0, g1, 0.018, m=RUBBER, seg=10)
+            st.cyl(g0, g1, 0.018, m=RUBBER, seg=14)
+            st.cyl(g1, g1 + (g1 - g0).normalized() * 0.02, 0.016, m=ALU_B, seg=12)
             GRIP["R" if sx > 0 else "L"] = (g0 + g1) / 2
+            st.rbox(g0 + V((-sx * 0.02, 0, 0)), (0.04, 0.05, 0.04), CAST, bevel=0.01)  # anahtar grubu
+            st.sweep_sec([g0 + V((0, 0.02, 0)), g0 + V((sx * 0.08, 0.06, -0.005)), g0 + V((sx * 0.16, 0.035, -0.01))],
+                         rrect(0.006, 0.012, 0.003, 1), ALU_B, up=(0, 0, 1))
             ms = V((sx * 0.27, g_y + 0.02, g_z + 0.01))
-            st.sweep([ms, ms + V((sx * 0.04, -0.02, 0.14))], 0.006, DARK)
-            st.box(ms + V((sx * 0.06, -0.02, 0.16)), (0.10, 0.015, 0.06), DARK)
-        st.band(FA, rF + 0.03, 40, 125, 0.13, 0.005, P1, n=10)
+            st.sweep([ms, ms + V((sx * 0.04, -0.02, 0.14))], 0.006, CAST)
+            st.rbox(ms + V((sx * 0.06, -0.02, 0.16)), (0.11, 0.03, 0.06), CAST, bevel=0.015, segs=2)
+            st.rbox(ms + V((sx * 0.06, -0.036, 0.16)), (0.095, 0.004, 0.048), CHROME, bevel=0.01, segs=2)
     else:
         for sx in (-1, 1):
             c0 = HT - UP * 0.035 + V((sx * 0.105, 0, 0))
             g0 = V((sx * 0.20, HT.y - 0.07, HT.z - 0.045))
             g1 = V((sx * 0.31, HT.y - 0.12, HT.z - 0.06))
-            st.cyl(c0, g0, 0.016, m=ALU, seg=8)
-            st.cyl(g0, g1, 0.018, m=RUBBER, seg=10)
+            st.cyl(c0 - V((sx * 0.03, 0, 0)), c0 + V((sx * 0.03, 0, 0)), 0.034, m=ALU_B, seg=14)  # klips kelepçe
+            st.cyl(c0, g0, 0.0115, m=ALU_B, seg=12)
+            st.cyl(g0, g1, 0.018, m=RUBBER, seg=14)
+            st.cyl(g1, g1 + (g1 - g0).normalized() * 0.022, 0.017, m=ALU_B, seg=12)  # gidon ağırlığı
+            st.rbox(g0 + (g1 - g0).normalized() * -0.01, (0.04, 0.05, 0.04), CAST, bevel=0.01)  # anahtar grubu
             GRIP["R" if sx > 0 else "L"] = (g0 + g1) / 2
-            st.sweep([g0 + V((0, 0.02, 0.0)), g0 + V((sx * 0.08, 0.06, -0.01)), g0 + V((sx * 0.15, 0.03, -0.02))],
-                     0.005, ALU)  # fren/debriyaj kolu
-        st.band(FA, rF + 0.025, 45, 130, 0.13, 0.005, P1 if bid != "zx4rr" else P3, n=10)
+            st.sweep_sec([g0 + V((0, 0.03, 0.0)), g0 + V((sx * 0.08, 0.07, -0.01)), g0 + V((sx * 0.16, 0.04, -0.02))],
+                         rrect(0.006, 0.012, 0.003, 1), ALU_B, up=(0, 0, 1))  # fren/debriyaj kolu
+        # Fren hidrolik deposu (sağ)
+        rp = V((0.17, HT.y - 0.03, HT.z + 0.02))
+        st.cyl(rp, rp + V((0, 0, 0.05)), 0.018, m=SMOKE, seg=12)
+        st.cyl(rp + V((0, 0, 0.05)), rp + V((0, 0, 0.058)), 0.02, m=CAST, seg=12)
     steer = st.build("Steer", pivot=STEER_M, parent=root)
-    for side, g in GRIP.items():
-        empty(f"Grip_{side}", g, parent=steer, size=0.04)
+    for s_, g in GRIP.items():
+        empty(f"Grip_{s_}", g, parent=steer, size=0.04)
 
-    wheel("Wheel_Front", FA, rF, 0.06, 0.042, True, steer)
-    wheel("Wheel_Rear", RA, rR, 0.09 if bid != "mt25" else 0.075, 0.05, False, root)
+    wheel("Wheel_Front", FA, rF, 0.12, 0.09, True, steer)
+    wheel("Wheel_Rear", RA, rR, 0.18 if bid != "mt25" else 0.14, 0.14 if bid != "mt25" else 0.11, False, root)
 
     # ============ Sürücü ============
-    sport = S["style"] == "sport"
-    hip = V((0, SP.y - (0.12 if sport else 0.16), 0.86 if sport else 0.83))
     seat_y = hip.y
-    PEG = {}
-    for sx, s in ((-1, "L"), (1, "R")):
-        P = V((sx * 0.17, SP.y + (0.0 if sport else 0.06), 0.40 if sport else 0.36))
-        empty(f"Peg_{s}", P, parent=root, size=0.04)
-        PEG[s] = (P + V((sx * 0.03, -0.10, 0.07)), P + V((sx * 0.02, 0.08, 0.01)))
     empty("Seat", (0, seat_y, hip.z), parent=root, size=0.05)
     top, bottom, helmet = (lin(c) for c in S["rider"])
     build_rider(root, {
@@ -424,7 +710,7 @@ def build(bid):
         "lean": None, "reach": 0.78 if sport else 0.9, "peg": PEG,
         "foot_down": ((-0.38, hip.y + 0.15, 0.12), (-0.39, hip.y + 0.33, 0.07)),
         "knee_pole": (0.35, 0.6, 0.3), "style": "sport" if sport else "naked",
-        "mats": rider_mats(bid, top, bottom, helmet), "steer_max": 24.0 if sport else 30.0,
+        "mats": rider_mats(bid, top, bottom, helmet, accent=acc), "steer_max": 24.0 if sport else 30.0,
     })
 
     root["pmg"] = 1
