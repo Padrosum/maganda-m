@@ -1,17 +1,18 @@
-/* PMG arayüzü.
-   Dil: spor motor gösterge paneli (segmentli devir çubuğu, büyük vites hanesi)
-   ve gece şehri. Panel camı alacakaranlık morudur; canlı değerler sodyum
-   lamba sarısı, sınırlar kırmızı çizgi. Garajda vurgu rengi seçili motorun
-   boyasıdır (--livery). Tek yazı ailesi: Barlow Condensed. */
+/* Maganda Motoriçe arayüzü.
+   Dil: Türkiye sokağı. Plaka (beyaz zemin, mavi TR şeridi), taksi sarısı,
+   asfalt siyahı, trafik levhası köşeleri. Cam/bulanıklık ve mor degrade yok:
+   düz renkli, keskin kenarlı paneller. Canlı değerler taksi sarısı, sınırlar
+   kırmızı çizgi; garajda vurgu rengi seçili motorun boyası (--livery).
+   Tek yazı ailesi: Barlow Condensed. */
 @font-face { font-family: "Barlow Condensed"; src: url("../fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 400 500; font-display: swap; }
 @font-face { font-family: "Barlow Condensed"; src: url("../fonts/BarlowCondensed-SemiBold.ttf") format("truetype"); font-weight: 600 900; font-display: swap; }
 
 :root {
   --chalk: #eef0f6;
-  --dusk: #a59bc9;
-  --sodium: #ffb547;
+  --dusk: #b9b6ad;
+  --sodium: #ffd400;
   --redline: #ff4d5e;
-  --glass: rgba(27, 22, 40, 0.58);
+  --glass: rgba(14, 14, 16, 0.78);
   --line: rgba(238, 240, 246, 0.22);
   --livery: #62b51f;
   --ink: #15111f;
@@ -21,7 +22,7 @@
   --pad-b: max(14px, env(safe-area-inset-bottom));
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1628; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #111214; overscroll-behavior: none; }
 body { font-family: "Barlow Condensed", "Roboto Condensed", system-ui, sans-serif; color: var(--chalk);
   font-weight: 500; touch-action: none; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -49,7 +50,7 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 #gear.n { color: var(--dusk); border-color: var(--dusk); }
 
 .top-mid { position: absolute; left: 50%; top: var(--pad-t); transform: translateX(-50%); pointer-events: auto; display: flex; gap: 8px; }
-.chip { width: 44px; height: 44px; padding: 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); }
+.chip { width: 44px; height: 44px; padding: 11px; border-radius: 4px; border: 1px solid var(--line); background: var(--glass); }
 
 .timing { position: absolute; right: var(--pad-r); top: var(--pad-t); text-align: right;
   font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
@@ -83,34 +84,40 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 .hint { position: absolute; left: var(--pad-x); bottom: calc(var(--pad-b) + 6px); font-size: 16px; color: var(--dusk); opacity: 0.8; }
 #steer-zone.active .hint { opacity: 0; }
 #steer-buttons { position: absolute; left: var(--pad-x); bottom: var(--pad-b); display: flex; gap: 12px; }
-#steer-buttons button { width: 92px; height: 92px; padding: 26px; border-radius: 14px; border: 2px solid var(--line); background: var(--glass); }
+#steer-buttons button { width: 92px; height: 92px; padding: 26px; border-radius: 4px; border: 2px solid var(--line); background: var(--glass); }
 #steer-buttons button.on { background: rgba(238, 240, 246, 0.28); }
 body[data-steer="drag"] #steer-buttons, body[data-steer="tilt"] #steer-buttons,
 body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { display: none; }
 
 #pedals { position: absolute; right: var(--pad-r); bottom: var(--pad-b); display: flex; gap: 12px; align-items: flex-end; }
-#pedals button { border: 2px solid var(--line); background: var(--glass); border-radius: 14px;
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#pedals button { border: 2px solid var(--line); background: var(--glass); border-radius: 4px;
+  }
 #brake { width: 86px; height: 86px; font-size: 21px; }
 #brake.on { background: rgba(255, 77, 94, 0.45); border-color: var(--redline); }
 #gas { position: relative; width: 118px; height: 156px; font-size: 28px; font-weight: 600; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 #gas small { font-size: 13px; font-weight: 500; color: var(--dusk); line-height: 1.1; padding: 0 10px; }
-#gas.on { border-color: var(--sodium); background: rgba(255, 181, 71, 0.28); }
+#gas.on { border-color: var(--sodium); background: rgba(255, 212, 0, 0.28); }
 #gas.on small { color: var(--chalk); }
 .lift-meter { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--lift, 0) * 100%);
-  background: linear-gradient(to top, rgba(255, 181, 71, 0.55), rgba(255, 181, 71, 0.15)); }
+  background: linear-gradient(to top, rgba(255, 212, 0, 0.55), rgba(255, 212, 0, 0.15)); }
 #gas .lbl, #gas small { position: relative; }
 
 /* ---------------- Garaj ---------------- */
 #garage { position: fixed; inset: 0; z-index: 3; display: grid;
   grid-template-columns: minmax(280px, 36vw) 1fr; grid-template-rows: auto 1fr auto;
   padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-x);
-  background: linear-gradient(90deg, rgba(22, 17, 33, 0.86) 0%, rgba(22, 17, 33, 0.55) 30%, rgba(22, 17, 33, 0) 56%),
-              linear-gradient(0deg, rgba(22, 17, 33, 0.7) 0%, rgba(22, 17, 33, 0) 24%); }
-.brand { grid-column: 1; display: flex; align-items: baseline; gap: 10px; }
-.brand .wordmark { font-size: 28px; color: var(--sodium); }
-.brand .sub { font-size: 16px; color: var(--dusk); }
+  background: linear-gradient(90deg, rgba(12, 12, 14, 0.86) 0%, rgba(12, 12, 14, 0.55) 30%, rgba(12, 12, 14, 0) 56%),
+              linear-gradient(0deg, rgba(12, 12, 14, 0.7) 0%, rgba(12, 12, 14, 0) 24%); }
+.brand { grid-column: 1; display: flex; align-items: center; gap: 12px; }
+.brand .wordmark { font-size: 34px; font-weight: 800; color: #111; background: var(--sodium); padding: 0 12px; line-height: 1.15; }
+.brand .sub { font-size: 22px; color: var(--chalk); font-weight: 600; letter-spacing: 0.04em; }
+/* Türk plakası: mavi TR şeridi + siyah harfler */
+.plate { display: inline-flex; align-items: stretch; height: 30px; background: #f4f4f0; color: #111; border: 2px solid #111;
+  border-radius: 4px; font-weight: 700; font-size: 20px; letter-spacing: 0.06em; padding-right: 8px; overflow: hidden; line-height: 26px;
+  flex-shrink: 0; white-space: nowrap; }
+.plate b { background: #1f4fbf; color: #fff; font-size: 12px; padding: 0 5px; margin-right: 7px; display: flex; align-items: flex-end; padding-bottom: 2px; }
+@media (max-width: 700px) { .plate { display: none; } }
 .bike-info { grid-column: 1; align-self: center; }
 #bike-name { margin: 0; font-size: clamp(50px, 8.6vw, 110px); line-height: 0.9; font-weight: 700;
   transform: skewX(-6deg); transform-origin: left bottom; white-space: nowrap; }
@@ -171,19 +178,20 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 }
 
 /* ---------------- Duraklatma, yükleme ---------------- */
-#pause-menu { position: fixed; inset: 0; z-index: 4; background: rgba(22, 17, 33, 0.6); display: flex; align-items: center;
-  padding-left: var(--pad-x); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+#pause-menu { position: fixed; inset: 0; z-index: 4; background: rgba(12, 12, 14, 0.6); display: flex; align-items: center;
+  padding-left: var(--pad-x); }
 .sheet { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .sheet h2 { margin: 0 0 8px; font-size: 50px; font-weight: 700; transform: skewX(-6deg); }
 .sheet button:not(.primary) { background: none; border: 0; padding: 6px 0; font-size: 21px; color: var(--chalk);
   border-bottom: 1px solid var(--line); }
 #loading { position: fixed; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 8px;
-  background: linear-gradient(90deg, rgba(22, 17, 33, 0.9), rgba(22, 17, 33, 0.45)), url("../cover.jpg") center / cover, #1b1628;
+  background: linear-gradient(90deg, rgba(12, 12, 14, 0.9), rgba(12, 12, 14, 0.45)), url("../cover.jpg") center / cover, #111214;
   transition: opacity 0.5s; }
-#loading .wordmark { font-size: 89px; color: var(--sodium); }
+#loading .wordmark { font-size: 96px; font-weight: 800; color: #111; background: var(--sodium); padding: 0 22px; }
+#loading .load-sub { font-size: 34px; font-weight: 600; letter-spacing: 0.08em; }
 #load-text { color: var(--dusk); font-size: 18px; font-variant-numeric: tabular-nums; }
 #loading.done { opacity: 0; pointer-events: none; }
-#rotate { position: fixed; inset: 0; display: none; place-content: center; background: rgba(22, 17, 33, 0.94);
+#rotate { position: fixed; inset: 0; display: none; place-content: center; background: rgba(12, 12, 14, 0.94);
   font-size: 28px; z-index: 6; }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: grid; } }
 @media (prefers-reduced-motion: reduce) { #bike-name.swap { animation: none; } #toast { transition: none; } }
@@ -199,7 +207,7 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 .map-sub { margin: 0; color: var(--dusk); font-size: 16px; }
 .wash-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .wash-item { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; text-align: left;
-  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); font-size: 18px; }
+  padding: 8px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--glass); font-size: 18px; }
 .wash-item .dot { width: 26px; height: 26px; border-radius: 50%; background: #3fa9ff; color: #0c0a12; font-weight: 700;
   display: grid; place-items: center; font-size: 15px; }
 .wash-item.on { border-color: #ff8a2a; }
@@ -207,7 +215,7 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 .wash-item small { display: block; font-size: 13px; color: var(--dusk); }
 .wash-item .ds { font-variant-numeric: tabular-nums; color: var(--chalk); }
 .map-actions { display: flex; gap: 8px; }
-.map-actions button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); font-size: 17px; }
+.map-actions button { flex: 1; padding: 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--glass); font-size: 17px; }
 .map-actions .primary { background: var(--livery, #ff8a2a); color: #0c0a12; border-color: transparent; font-weight: 600; }
 .map-keys { margin: 0; position: static; transform: none; }
 @media (pointer: coarse) { .map-keys { display: none; } }
@@ -227,11 +235,11 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 #dirt-meter i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); overflow: hidden; margin-bottom: 3px; }
 #dirt-meter i::after { content: ""; display: block; height: 100%; width: var(--dirt, 0%); background: #8a6a45; }
 #wash-prompt { position: absolute; left: 50%; bottom: calc(var(--pad-b) + 150px); transform: translateX(-50%);
-  pointer-events: auto; padding: 12px 22px; border-radius: 12px; border: 1px solid #3fa9ff; background: rgba(20, 40, 70, 0.85);
+  pointer-events: auto; padding: 12px 22px; border-radius: 4px; border: 1px solid #3fa9ff; background: rgba(20, 40, 70, 0.85);
   font-size: 20px; font-weight: 600; }
 #wash-prompt[hidden] { display: none; }
 #crash-prompt { position: absolute; left: 50%; bottom: calc(var(--pad-b) + 150px); transform: translateX(-50%);
-  pointer-events: auto; padding: 14px 26px; border-radius: 12px; border: 1px solid #ff7a59; background: rgba(70, 25, 18, 0.88);
+  pointer-events: auto; padding: 14px 26px; border-radius: 4px; border: 1px solid #ff7a59; background: rgba(70, 25, 18, 0.88);
   font-size: 21px; font-weight: 600; animation: pop .25s ease-out; }
 #crash-prompt[hidden] { display: none; }
 @keyframes pop { from { transform: translateX(-50%) scale(.85); opacity: 0; } }
@@ -260,7 +268,7 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
   border-radius: 50%; border: 1px solid var(--line); background: rgba(255,255,255,.06); pointer-events: auto; touch-action: none; display: none; }
 #walk-knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.35); }
 .walk-btns { position: absolute; right: var(--pad-r); bottom: calc(var(--pad-b) + 18px); display: flex; gap: 10px; align-items: flex-end; }
-.walk-btns button { pointer-events: auto; padding: 12px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--glass);
+.walk-btns button { pointer-events: auto; padding: 12px 18px; border-radius: 4px; border: 1px solid var(--line); background: var(--glass);
   font-size: 18px; font-weight: 600; touch-action: none; }
 #walk-spray { width: 110px; height: 110px; border-radius: 50%; background: rgba(63,169,255,.35); border-color: #3fa9ff; font-size: 24px; }
 #walk .touch-only { display: none; }

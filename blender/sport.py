@@ -1,4 +1,4 @@
-"""PMG spor motorlar: ZX-6R, ZX-4RR, MT-25, Panigale V4, Hayabusa.
+"""PMG spor motorlar: Z*-6R, Z*-4RR, M*-25, Pan*gale V4, Hay*busa (oyun içi sansürlü adlar).
 
 Her motor aynı hiyerarşiyle (chopper.py'deki gibi) assets/<id>.glb olarak
 çıkar; oyun kodu parçaları adla bulur:
@@ -107,7 +107,7 @@ def scaled(st, wx=1.0, hz=1.0, dz=0.0, yk=1.0):
 
 BIKES = {
     "zx6r": dict(
-        title="ZX-6R", wb=1.40, rF=0.30, rR=0.315, rake=24, style="sport", body="zx",
+        title="Z*-6R", wb=1.40, rF=0.30, rR=0.315, rake=24, style="sport", body="zx",
         exhaust="side", swingarm="double", spokes=(5, "y", 0.25), engine="i4", eng_w=0.36,
         p1="#62b51f", p2="#141619", p3="#3a3f45", wheel="#15171a", fork="#c9a24f", frame="#1a1c1f",
         seat="#161616", rider=("#16181b", "#16181b", "#62b51f"), rider_accent="#62b51f",
@@ -118,7 +118,7 @@ BIKES = {
         tail_livery=[("p2", [((0, 0, 0.80), (0, 0.10, -1))])],
     ),
     "zx4rr": dict(
-        title="ZX-4RR", wb=1.38, rF=0.29, rR=0.305, rake=23.5, style="sport", body="zx",
+        title="Z*-4RR", wb=1.38, rF=0.29, rR=0.305, rake=23.5, style="sport", body="zx",
         exhaust="side", swingarm="double", spokes=(5, "y", 0.25), engine="i4", eng_w=0.31,
         p1="#62b51f", p2="#eef0f2", p3="#121416", wheel="#62b51f", fork="#c9a24f", frame="#121416",
         seat="#161616", rider=("#eef0f2", "#121416", "#62b51f"), rider_accent="#62b51f",
@@ -130,7 +130,7 @@ BIKES = {
         tail_livery=[("p2", [((0, 0, 0.79), (0, 0.15, -1))])],
     ),
     "mt25": dict(
-        title="MT-25", wb=1.38, rF=0.29, rR=0.30, rake=25, style="naked", body="mt",
+        title="M*-25", wb=1.38, rF=0.29, rR=0.30, rake=25, style="naked", body="mt",
         exhaust="stubby", swingarm="double", spokes=(5, "twin", 0.0), engine="twin", eng_w=0.36,
         p1="#2347c9", p2="#2d3036", p3="#0f1012", wheel="#2347c9", fork="#c9a24f", frame="#2d3036",
         seat="#181818", rider=("#16181b", "#1c2638", "#2347c9"), rider_accent="#2347c9",
@@ -150,7 +150,7 @@ BIKES = {
         tank_color="p1", livery=[], tail_livery=[("p2", [((0, 0, 0.78), (0, 0.1, -1))])],
     ),
     "panigale": dict(
-        title="Panigale V4", wb=1.47, rF=0.30, rR=0.32, rake=24.5, style="sport", body="pani",
+        title="Pan*gale V4", wb=1.47, rF=0.30, rR=0.32, rake=24.5, style="sport", body="pani",
         exhaust="under", swingarm="single", spokes=(3, "blade", 0.35), engine="v4", eng_w=0.34,
         p1="#c8102e", p2="#c8102e", p3="#1a1a1c", wheel="#1c1d20", fork="#d4a83a", frame="#c8102e",
         seat="#161616", rider=("#c8102e", "#f2f2f2", "#c8102e"), rider_accent="#f2f2f2",
@@ -179,7 +179,7 @@ BIKES = {
         tank_color="p1", livery=[("p3", [((0, 0, 0.30), (0, 0.2, -1))])], tail_livery=[],
     ),
     "hayabusa": dict(
-        title="Hayabusa", wb=1.48, rF=0.31, rR=0.32, rake=24.5, style="sport", body="busa",
+        title="Hay*busa", wb=1.48, rF=0.31, rR=0.32, rake=24.5, style="sport", body="busa",
         exhaust="twin", swingarm="double", spokes=(6, "blade", 0.0), engine="i4", eng_w=0.40,
         p1="#e9e7e2", p2="#7d0a12", p3="#1a1b1e", wheel="#2a2b2e", fork="#c9a24f", frame="#2a2b2e",
         seat="#161616", rider=("#16171a", "#16171a", "#e9e7e2"), rider_accent="#7d0a12",

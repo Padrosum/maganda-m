@@ -25,7 +25,8 @@ function dotTexture() {
 }
 
 export class Walk {
-  constructor({ scene, camera, canvas, mobile, onExit, onClean }) {
+  constructor({ scene, camera, canvas, mobile, onExit, onClean, sfx }) {
+    this.sfx = sfx;
     this.scene = scene;
     this.camera = camera;
     this.canvas = canvas;
@@ -226,6 +227,7 @@ export class Walk {
 
   leave() {
     this.active = false;
+    this.sfx?.wash(this.tool, false);
     this.spraying = false;
     this.keys.clear();
     this.wandGroup.visible = false;
@@ -270,6 +272,7 @@ export class Walk {
     this.camera.updateMatrixWorld();
     // Sıkma
     if (this.spraying) this.#spray(dt);
+    this.sfx?.wash(this.tool, this.spraying, this.spraying && (this.lastHit ?? RANGE) < RANGE ? 1 : 0);
     this.#stepParticles(dt);
     this.dirt.dry(dt);
     this.uiT = (this.uiT || 0) + dt;
