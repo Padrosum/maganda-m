@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Ses efektleri: hepsi WebAudio ile sentezlenir (dosya yok).
 // Yıkama köpüğü/suyu, araç kornası, maganda arabalarının bası, "Lülülü".
 // Motor sesinden ayrı bir veri yolunda çalar; yıkamada motor susunca bunlar sürer.
@@ -270,7 +271,8 @@ export class Sfx {
   animal(kind, d = 0) {
     if (!this.#init()) return;
     const ctx = this.ctx, t = ctx.currentTime;
-    const vol = Math.min(1, 9 / (4 + d)) * ({ dog: 0.32, wings: 0.25 }[kind] ?? 0.22);
+    const vol = Math.min(1, 9 / (4 + d)) * ({ dog: 0.32, wings: 0.25, rooster: 0.3, purr: 0.3 }[kind] ?? 0.22);
+    const v = Math.random(); // aynı tür, farklı ses: her seferinde başka bir çeşit
     if (vol < 0.01) return;
     const out = ctx.createGain();
     out.gain.value = vol;
@@ -319,23 +321,93 @@ export class Sfx {
       n.stop(s + dur + 0.02);
     };
     if (kind === "cat") {
-      // "mi-yav": ünlü i'den a'ya kayan formantlar, perde yükselip düşer
-      const fs = formants([[800, 1], [1900, 0.5], [2900, 0.2]], 6);
-      const p = 520 + Math.random() * 140;
-      tone("sawtooth", p * 0.8, p * 1.35, t, 0.55, 0.5, fs, p * 0.9);
-      fs[0].frequency.setValueAtTime(450, t);
-      fs[0].frequency.linearRampToValueAtTime(900, t + 0.3);
-    } else if (kind === "dog") {
-      for (let i = 0; i < 2; i++) {
-        const s = t + i * 0.22;
-        const fs = formants([[550, 1], [1300, 0.5]], 4);
-        tone("square", 260 + Math.random() * 40, 150, s, 0.13, 0.7, fs);
-        noise(s, 0.1, 900, 1.5, 0.5);
+      // "mi-yav": ünlü i'den a'ya kayan formantlar, perde yükselip düşer.
+      // Çeşitler: kısa yavru miyavı, uzun miyav, iki heceli "miyav miyav"
+      const n = v < 0.3 ? 2 : 1, kitten = v > 0.75;
+      for (let i = 0; i < n; i++) {
+        const s = t + i * 0.42;
+        const fs = formants([[800, 1], [1900, 0.5], [2900, 0.2]], 6);
+        const p = (kitten ? 780 : 520) + Math.random() * 140;
+        const dur = kitten ? 0.3 : n > 1 ? 0.34 : 0.55 + Math.random() * 0.35;
+        tone("sawtooth", p * 0.8, p * 1.35, s, dur, 0.5, fs, p * 0.9);
+        fs[0].frequency.setValueAtTime(450, s);
+        fs[0].frequency.linearRampToValueAtTime(900, s + dur * 0.55);
       }
+    } else if (kind === "hiss") {
+      // tıslama: geniş bant gürültü, ardından kısa "pıh"
+      noise(t, 0.5, 4200, 0.6, 0.9);
+      noise(t + 0.52, 0.08, 1400, 1.2, 0.8);
+    } else if (kind === "purr") {
+      // mırlama: 26 Hz'de titreyen alçak gürültü
+      const n = ctx.createBufferSource();
+      n.buffer = this.noise;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 220;
+      const am = ctx.createGain();
+      am.gain.value = 0;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 24 + Math.random() * 4;
+      const lg = ctx.createGain();
+      lg.gain.value = 1.2;
+      lfo.connect(lg).connect(am.gain);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(1.6, t + 0.2);
+      env.gain.setValueAtTime(1.6, t + 1.4);
+      env.gain.linearRampToValueAtTime(0, t + 1.8);
+      n.connect(lp).connect(am).connect(env).connect(out);
+      n.start(t, Math.random());
+      lfo.start(t);
+      n.stop(t + 1.85);
+      lfo.stop(t + 1.85);
+    } else if (kind === "dog") {
+      if (v < 0.25) {
+        // uluma: uzun, yükselip inen
+        const fs = formants([[700, 1], [1200, 0.4]], 5);
+        tone("sawtooth", 420, 560, t, 1.3, 0.5, fs, 380);
+      } else if (v < 0.45) {
+        // hırlama + tek havlama
+        noise(t, 0.6, 180, 2, 0.9);
+        const fs = formants([[550, 1], [1300, 0.5]], 4);
+        tone("square", 240, 140, t + 0.62, 0.15, 0.7, fs);
+      } else {
+        const n = 2 + (v > 0.8 ? 1 : 0);
+        for (let i = 0; i < n; i++) {
+          const s = t + i * 0.22;
+          const fs = formants([[550, 1], [1300, 0.5]], 4);
+          tone("square", 260 + Math.random() * 40, 150, s, 0.13, 0.7, fs);
+          noise(s, 0.1, 900, 1.5, 0.5);
+        }
+      }
+    } else if (kind === "hen") {
+      // gıt gıt gıdaak: kısa tıkırtılar, sonra uzun yüksek hece
+      const fs = formants([[1300, 1], [2600, 0.4]], 6);
+      const n = 2 + Math.floor(v * 3);
+      for (let i = 0; i < n; i++) tone("square", 620, 520, t + i * 0.14, 0.07, 0.5, fs);
+      tone("sawtooth", 700, 980, t + n * 0.14 + 0.05, 0.4, 0.5, fs, 760);
+    } else if (kind === "rooster") {
+      // ü-ürü-üüü: dört hece, sonuncusu uzun
+      const fs = formants([[900, 1], [2200, 0.5]], 6);
+      const notes = [[500, 0.18], [640, 0.16], [700, 0.18], [760, 0.85]];
+      let s = t;
+      for (const [f, dur] of notes) { tone("sawtooth", f, f * 0.92, s, dur, 0.55, fs, f * 1.05); s += dur + 0.03; }
+    } else if (kind === "goat") {
+      // keçi: koyundan tiz ve hızlı titreşen "meehehe"
+      const fs = formants([[600, 1], [2200, 0.5]], 7);
+      const o = tone("sawtooth", 520 + Math.random() * 80, 460, t, 0.7, 0.5, fs);
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 14;
+      const lg = ctx.createGain();
+      lg.gain.value = 60;
+      lfo.connect(lg).connect(o.frequency);
+      lfo.start(t);
+      lfo.stop(t + 0.75);
     } else if (kind === "sheep") {
       // "mee": titrek (vibrato) e ünlüsü
       const fs = formants([[480, 1], [2000, 0.45], [2700, 0.2]], 7);
-      const o = tone("sawtooth", 330 + Math.random() * 60, 300, t, 0.8, 0.5, fs);
+      const lamb = v > 0.7; // kuzu: daha tiz, kısa
+      const o = tone("sawtooth", (lamb ? 470 : 330) + Math.random() * 60, lamb ? 430 : 300, t, lamb ? 0.5 : 0.8, 0.5, fs);
       const lfo = ctx.createOscillator();
       lfo.frequency.value = 8;
       const lg = ctx.createGain();
@@ -344,9 +416,10 @@ export class Sfx {
       lfo.start(t);
       lfo.stop(t + 0.85);
     } else if (kind === "duck") {
-      for (let i = 0; i < 2; i++) {
+      const n = v < 0.3 ? 1 : v < 0.8 ? 2 : 4;
+      for (let i = 0; i < n; i++) {
         const fs = formants([[1100, 1], [2400, 0.4]], 5);
-        tone("square", 300, 240, t + i * 0.2, 0.14, 0.6, fs);
+        tone("square", 300 + (i % 2) * 20, 240, t + i * (n > 2 ? 0.13 : 0.2), 0.12, 0.6, fs);
       }
     } else if (kind === "pigeon") {
       const fs = formants([[350, 1]], 3);

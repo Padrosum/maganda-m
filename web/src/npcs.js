@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Yayalar ve Lülülü diyen hamam böceği.
 // Yayalar kaldırımlarda blok çevresinde yürür; her gövde parçası tek
 // InstancedMesh (bütün kalabalık ~7 çizim çağrısı). Bazı kadınlar "Ben divayım"

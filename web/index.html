@@ -44,6 +44,8 @@
       <canvas id="minimap" width="160" height="160"></canvas>
       <div id="dirt-meter" title="Motorun kiri"><i></i><span>Kir %0</span></div>
       <button id="wash-prompt" hidden>Motordan in, yıka <kbd>E</kbd></button>
+      <button id="feed-prompt" hidden>Kediyi besle <kbd>G</kbd></button>
+      <div id="cat-meter" hidden title="Beslenen kediler"><span>🐱</span> <b>0</b><small>/10</small></div>
       <button id="crash-prompt" hidden>Kalk, motora bin <kbd>E</kbd></button>
       <div id="wheelie" hidden>
         <svg viewBox="0 0 200 110" aria-hidden="true">
@@ -77,6 +79,13 @@
         <dl id="bike-spec"></dl>
         <div id="bike-bars"></div>
         <p id="bike-best"></p>
+        <form id="unlock" hidden autocomplete="off">
+          <p class="lock-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v10H5z" /></svg> <span>Bu araç kilitli. Kodu gir.</span></p>
+          <div class="lock-row">
+            <input id="unlock-code" type="text" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="Kod" aria-label="Kilit kodu" maxlength="16" />
+            <button type="submit" class="primary">Aç</button>
+          </div>
+        </form>
       </section>
       <button class="nav prev" id="prev" aria-label="Önceki motor"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg></button>
       <button class="nav next" id="next" aria-label="Sonraki motor"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg></button>
@@ -102,6 +111,12 @@
         </div>
       </footer>
       <p class="keys">Oklar ya da WASD ile sür, boşluk ön kaldırır. Enter başlatır.</p>
+    </div>
+
+    <div id="cutscene" hidden>
+      <div class="bar top"></div>
+      <div class="bar bottom"><p id="cut-sub" aria-live="polite"></p></div>
+      <button id="cut-skip">Geç <kbd>Enter</kbd></button>
     </div>
 
     <div id="pause-menu" hidden>

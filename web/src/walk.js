@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Yürüme: F (ya da "İn") ile motordan inip şehirde serbest gez; E motorun
 // yanında tekrar bindirir. Shift / çubuğu sonuna kadar itmek koşturur.
 // Yıkama: sürücü motordan iner, birinci şahıs (FPS) yürür, köpük ve su

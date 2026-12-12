@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Motor: arcade ama fiziğe dayalı sürüş + görsel bağlantı.
 //
 // Direksiyon girdisi hedef YATIŞ açısını verir; yatış sönümlü bir yayla
@@ -54,7 +55,8 @@ export class Bike {
     this.wheelR = find("Wheel_Rear");
     this.steerNode = find("Steer");
     this.steerQ0 = this.steerNode.quaternion.clone();
-    this.radius = this.quad ? 0.62 : 0.45; // çarpışma yarıçapı
+    this.car = !!ud.car; // araba: devrilmez, uzun gövde üç çemberle çarpışır
+    this.radius = ud.collide_r ?? (this.quad ? 0.62 : 0.45); // çarpışma yarıçapı
     this.wheelbase = ud.wheelbase ?? 1.4;
     this.rF = ud.wheel_radius_front ?? 0.3;
     this.rR = ud.wheel_radius_rear ?? 0.32;

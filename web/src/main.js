@@ -1,3 +1,15 @@
+// Adrian Padros, Ablası için canını bile verir.
+//
+// سُورَةُ النَّاسِ
+// بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+// قُلْ أَعُوذُ بِرَبِّ النَّاسِ ﴿١﴾
+// مَلِكِ النَّاسِ ﴿٢﴾
+// إِلَٰهِ النَّاسِ ﴿٣﴾
+// مِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ ﴿٤﴾
+// الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ ﴿٥﴾
+// مِنَ الْجِنَّةِ وَالنَّاسِ ﴿٦﴾
+//
+// Adrian Padros, Ablası için canını bile verir.
 // Maganda Motoriçe (eski adı PMG).
 // Gün batımında şehir pisti, motor seçme garajı, takip kamerası; mobil öncelikli.
 // URL: ?log=1 hata/durum raporunu sunucuya yollar (tools/serve.py),
@@ -11,7 +23,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Bike } from "./bike.js";
-import { BIKES, byId, ratings } from "./bikes.js";
+import { BIKES, byId, ratings, isLocked, CODE } from "./bikes.js";
 import { Track } from "./track.js";
 import { Input } from "./input.js";
 import { EngineSound } from "./audio.js";
@@ -460,6 +472,135 @@ function checkPois() {
   return canWash ? P : null;
 }
 
+// ---------- Kedi besleme ve Başkan'ın ödülü ----------
+// Adrian Padros, Ablası için canını bile verir.
+const CAT_GOAL = 10;
+let catsFed = Number(store.get("cats.fed", 0)) || 0;
+let feedTarget = null;
+function renderCatMeter(pop = false) {
+  const m = $("cat-meter");
+  m.hidden = catsFed === 0;
+  m.querySelector("b").textContent = catsFed;
+  m.querySelector("small").textContent = catsFed < CAT_GOAL ? `/${CAT_GOAL}` : "";
+  if (pop) { m.classList.remove("pop"); void m.offsetWidth; m.classList.add("pop"); }
+}
+renderCatMeter();
+/** Yakında aç kedi varsa besleme çağrısı (motor dururken ya da yürürken) */
+function checkCats() {
+  const live = mode === "walk" || (mode === "ride" && bike.speed < 1.2 && !bike.crashed);
+  const at = mode === "walk" ? walk.pos : bike.object.position;
+  feedTarget = live ? animals.hungryCat(at.x, at.z, mode === "walk" ? 2.8 : 4) : null;
+  $("feed-prompt").hidden = !feedTarget;
+}
+function feedCat() {
+  if (!feedTarget) return;
+  animals.feed(feedTarget);
+  feedTarget = null;
+  $("feed-prompt").hidden = true;
+  catsFed++;
+  store.set("cats.fed", catsFed);
+  renderCatMeter(true);
+  report("feed", { n: catsFed });
+  if (catsFed === CAT_GOAL && !store.get("unlock.impala")) {
+    toast("10 kedi doydu!", "Başkan Adrian seni heykelin başında bekliyor");
+    setTimeout(() => playCutscene(), 1800);
+  } else if (catsFed < CAT_GOAL) toast(`Kedi doydu (${catsFed}/${CAT_GOAL})`, catsFed === 1 ? "Altay'da 10 kedi doyur, Başkan'ın sürprizi var" : "Mırrr...");
+  else toast("Kedi doydu", `Bugüne kadar ${catsFed} kedi`);
+}
+$("feed-prompt").addEventListener("click", feedCat);
+
+/** Ara sahne (Blender: blender/cutscene.py): altın motor heykelinin meydanında
+ *  Başkan Adrian tebrik eder, kurdeleli İmpala'yı verir. */
+const CUT_LINES = [
+  [0.4, "Başkan Adrian", "Hoş geldin! Duydum ki Altay'ın on kedisini doyurmuşsun."],
+  [3.6, "Başkan Adrian", "Bu şehirde kediler bizim canımız. Sen artık onların dostusun."],
+  [6.6, "Başkan Adrian", "Tebrikler! Bütün Altay sana minnettar."],
+  [8.6, "Başkan Adrian", "Ve bu da benden sana küçük bir hediye..."],
+  [11.2, "Başkan Adrian", "Bu İmpala artık senin! Garajda seni bekliyor."],
+];
+let cut = null, cutPending = false, cutSkip = false;
+async function playCutscene() {
+  if (cut) return;
+  if (mode !== "ride" || bike.crashed) { cutPending = true; return; } // yürürken: motora binince başlar
+  cutPending = false;
+  const prev = mode;
+  mode = "cutscene";
+  input.release();
+  $("hud").hidden = true;
+  $("touch").hidden = true;
+  $("feed-prompt").hidden = true;
+  $("cutscene").hidden = false;
+  $("cut-sub").textContent = "";
+  $("toast").classList.remove("show");
+  toastTimer = 0;
+  const gltf = await load("./assets/cutscene.glb");
+  const root = gltf.scene;
+  const G = cityData.gold_statue;
+  root.position.set(G.p[0], G.y - 2.4, G.p[1]);
+  root.rotation.y = G.yaw;
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  scene.add(root);
+  const mixer = new THREE.AnimationMixer(root);
+  let dur = 0;
+  for (const clip of gltf.animations) {
+    const a = mixer.clipAction(clip);
+    a.setLoop(THREE.LoopOnce, 1);
+    a.clampWhenFinished = true;
+    a.play();
+    dur = Math.max(dur, clip.duration);
+  }
+  let camObj = null;
+  root.traverse((o) => { if (o.isCamera && !camObj) camObj = o; });
+  const fov0 = camera.fov;
+  if (camObj) camera.fov = camObj.fov;
+  camera.updateProjectionMatrix();
+  bike.object.visible = false;
+  cut = { mixer, t: 0, dur, line: -1, root, camObj, fov0, prev };
+  engine.suspend(true);
+  if (cutSkip) endCutscene();
+}
+function updateCutscene(dt) {
+  if (!cut) return;
+  cut.t += dt;
+  cut.mixer.update(dt);
+  cut.root.updateMatrixWorld(true);
+  if (cut.camObj) {
+    cut.camObj.matrixWorld.decompose(camera.position, camera.quaternion, tmp);
+    camPos.copy(camera.position);
+  }
+  const i = CUT_LINES.findLastIndex((l) => cut.t >= l[0]);
+  if (i !== cut.line) {
+    cut.line = i;
+    const [, who, text] = CUT_LINES[i] || [];
+    if (text) {
+      $("cut-sub").innerHTML = `<b>${who}:</b> ${text}`;
+      speak(text, { force: true, rate: 1.0, pitch: 0.9 });
+    }
+  }
+  if (cut.t > cut.dur + 0.8) endCutscene();
+}
+function endCutscene() {
+  if (!cut) { cutSkip = mode === "cutscene"; return; }
+  cutSkip = false;
+  hush();
+  scene.remove(cut.root);
+  camera.fov = cut.fov0;
+  camera.updateProjectionMatrix();
+  bike.object.visible = true;
+  $("cutscene").hidden = true;
+  $("hud").hidden = false;
+  $("touch").hidden = !mobile;
+  cut = null;
+  mode = "ride";
+  engine.suspend(false);
+  store.set("unlock.impala", 1);
+  renderGarage();
+  placeCamera(0, true);
+  toast("İmpala senin!", "Garaja dön, İmpala'yı seç ve sür");
+  report("cutscene", { done: true });
+}
+$("cut-skip").addEventListener("click", endCutscene);
+
 // ---------- Kir ve yıkama (FPS) ----------
 const dirts = new Map(); // motor kimliği -> Dirt
 const dirtOf = () => {
@@ -701,8 +842,33 @@ function renderGarage() {
   if (isFinite(bl)) rec.push(`En iyi tur ${fmt(bl)}`);
   if (bw > 0) rec.push(`en uzun ön kaldırma ${Math.round(bw)} m`);
   $("bike-best").textContent = rec.length ? rec.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Bu motorla henüz tur atmadın";
-  for (const el of $("bike-list").children) el.setAttribute("aria-current", String(el.dataset.id === b.id));
+  for (const el of $("bike-list").children) {
+    el.setAttribute("aria-current", String(el.dataset.id === b.id));
+    el.classList.toggle("locked", isLocked(byId[el.dataset.id], store));
+  }
+  const locked = isLocked(b, store);
+  $("unlock").hidden = !locked;
+  $("start").disabled = locked;
+  if (locked) $("bike-best").textContent = b.id === "impala" ? "Altay'da 10 kedi besle, Başkan sana hediye etsin. Ya da kodu gir." : "";
 }
+// Kilit kodu: "sena" (büyük/küçük harf fark etmez) kilitli araçların hepsini açar
+$("unlock").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = $("unlock"), v = $("unlock-code").value.trim().toLocaleLowerCase("tr");
+  if (v === CODE) {
+    store.set("unlock.sena", 1);
+    $("unlock-code").value = "";
+    $("unlock-code").blur();
+    renderGarage();
+    toast("Kilit açıldı", "GS 1200, İmpala ve Cabrio artık senin");
+    buzz([20, 40, 20]);
+  } else {
+    f.classList.remove("bad");
+    void f.offsetWidth;
+    f.classList.add("bad");
+    buzz(60);
+  }
+});
 const cycle = (d) => {
   const i = BIKES.findIndex((b) => b.id === currentId);
   selectBike(BIKES[(i + d + BIKES.length) % BIKES.length].id);
@@ -729,6 +895,7 @@ addEventListener("pointermove", (e) => { if (orbitDrag) orbit = orbitDrag.o - (p
 addEventListener("pointerup", () => (orbitDrag = null));
 
 function startRide() {
+  if (isLocked(byId[currentId], store)) { $("unlock-code").focus(); return; }
   // Android (S25): tam ekran + yatay kilit; iOS'ta yok sayılır
   goLandscape();
   if (view.rot) askMotion(); // iPhone yön kilidi açık: tutuşu sensörden bul
@@ -765,6 +932,7 @@ function pause(on) {
   if (on && mode !== "ride") return;
   if (!on && mode !== "paused") return;
   mode = on ? "paused" : "ride";
+  if (on) hush();
   $("pause-menu").hidden = !on;
   input.release();
   engine.suspend(on);
@@ -786,6 +954,9 @@ $("restart").addEventListener("click", () => { pause(false); placeAtSpawn(); pla
 $("to-garage").addEventListener("click", toGarage);
 document.addEventListener("visibilitychange", () => { if (document.hidden) pause(true); });
 addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLInputElement) return; // kod yazılırken oyun tuşları çalışmasın
+  if (mode === "cutscene") { if (e.code === "Enter" || e.code === "Escape" || e.code === "Space") endCutscene(); return; }
+  if (e.code === "KeyG" && (mode === "ride" || mode === "walk")) { feedCat(); return; }
   if (mode === "garage") {
     if (e.code === "Enter") startRide();
     if (e.code === "ArrowLeft") cycle(-1);
@@ -881,8 +1052,8 @@ function placeCamera(dt, snap = false) {
   const gy = cityMap.groundAt(p.x, p.z); // yokuşta kamera zeminle yükselir
   if (mode === "garage") {
     orbit += dt * (orbitDrag ? 0 : 0.18);
-    const r = mobile ? 3.9 : 4.4;
-    tmp.set(p.x + Math.sin(orbit + bike.yaw) * r, gy + 1.25, p.z + Math.cos(orbit + bike.yaw) * r);
+    const r = (mobile ? 3.9 : 4.4) * (bike.car ? 1.75 : 1);
+    tmp.set(p.x + Math.sin(orbit + bike.yaw) * r, gy + 1.25 + (bike.car ? 0.6 : 0), p.z + Math.cos(orbit + bike.yaw) * r);
     camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 4));
     camera.position.copy(camPos);
     // Motor ekranın sağ yarısında dursun: bakış noktası sola kaydırılır
@@ -925,7 +1096,7 @@ function placeCamera(dt, snap = false) {
   const fcw = Math.min(1, (Math.abs(freeCam.yaw) + Math.abs(freeCam.pitch)) * 2.5); // serbest bakış ağırlığı
   const oy = camYaw + freeCam.yaw, ofx = -Math.sin(oy), ofz = -Math.cos(oy);
   const cpi = Math.cos(freeCam.pitch), spi = Math.sin(freeCam.pitch);
-  const back = (4.6 + s01 * 1.6) * freeCam.zoom;
+  const back = (4.6 + s01 * 1.6) * freeCam.zoom * (bike.car ? 1.55 : 1);
   const lift = bike.pitch * 0.9;
   // Ön kalkınca kamera alçalır ve yana kayar: siluet görünsün
   wheelieCam += ((bike.pitch > 0.08 ? 1 : 0) - wheelieCam) * (snap ? 1 : 1 - Math.exp(-dt * 2.5));
@@ -934,7 +1105,7 @@ function placeCamera(dt, snap = false) {
   const cx_ = p.x - ofx * hb - ofz * side, cz_ = p.z - ofz * hb + ofx * side;
   const cgc = cityMap.groundAt(cx_, cz_);
   const cg = Math.max(gy, cgc);
-  tmp.set(cx_, Math.max(cg + 1.7 + s01 * 0.35 - wheelieCam * 0.55 + spi * back, cgc + 0.45), cz_);
+  tmp.set(cx_, Math.max(cg + 1.7 + (bike.car ? 0.7 : 0) + s01 * 0.35 - wheelieCam * 0.55 + spi * back, cgc + 0.45), cz_);
   camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * (freeCam.ptrs.size ? 14 : 8)));
   tmp.set(p.x + fx * 6, cityMap.groundAt(p.x + fx * 6, p.z + fz * 6) + 0.95 + lift, p.z + fz * 6);
   if (fcw > 0) tmp.lerp(tmp2.set(p.x, gy + 0.9, p.z), fcw); // döndürünce motora bak
@@ -998,11 +1169,13 @@ function handleEvents() {
 // ---------- Oyun adımı (çizimden bağımsız; testte hızlı simülasyon için) ----------
 function step(dt) {
   if (mode === "paused" || mode === "map") return null;
+  if (mode === "cutscene") { updateCutscene(dt); animals.update(dt, null); return null; }
   if (mode === "walk") {
     traffic.update(dt, bike, false);
     fx?.update(dt, bike, ZERO, surface, false);
     walk.update(dt);
     updateLife(dt);
+    checkCats();
     return null;
   }
   clock += dt;
@@ -1029,7 +1202,14 @@ function step(dt) {
   const p = bike.object.position;
   // Binalar, ağaçlar, katı eşyalar ve trafikteki araçlar: dışarı it, yana kaydır.
   // Kaldırıma ve parka çıkılabilir; yol kenarı (kind "edge") yalnız kaydırır.
-  const wall = cityMap.collideBike(p.x, p.z, bike.radius) || traffic.collide(p.x, p.z, bike.radius - 0.05);
+  // Araba uzun: gövde boyunca ön, orta, arka üç çember
+  let wall = null;
+  for (const o of bike.car ? [0, 1.6, -1.6] : [0]) {
+    const fx_ = -Math.sin(bike.yaw) * o, fz_ = -Math.cos(bike.yaw) * o;
+    const qx = p.x + fx_, qz = p.z + fz_;
+    const h = cityMap.collideBike(qx, qz, bike.radius) || traffic.collide(qx, qz, bike.radius - 0.05);
+    if (h) { wall = { ...h, x: h.x - fx_, z: h.z - fz_ }; break; }
+  }
   if (wall) {
     p.x = wall.x;
     p.z = wall.z;
@@ -1038,7 +1218,7 @@ function step(dt) {
       let rx = vx, rz = vz;
       if (wall.car) { rx -= wall.car[0]; rz -= wall.car[1]; }
       const close = -(rx * wall.nx + rz * wall.nz);
-      if (wall.kind !== "edge" && close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
+      if (wall.kind !== "edge" && !bike.car && close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
         crashRider(wall.car ? "car" : "wall", new THREE.Vector3(vx, 0, vz));
         engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
         toast(wall.car ? "Araca çarptın" : HIT_TEXT[wall.kind] || "Çarptın", "Yavaşla, kalkıp motora bin");
@@ -1050,6 +1230,8 @@ function step(dt) {
   followGround(dt);
   if (mode === "ride") {
     checkPois();
+    checkCats();
+    if (cutPending && !bike.crashed) playCutscene();
     // toprak yolda motor çok daha çabuk kirlenir
     dirtOf().ride(dt, bike.speed * (surface === "dirt" ? 4 : 1));
   }
@@ -1185,7 +1367,7 @@ renderer.setAnimationLoop((now) => {
   sun.position.copy(p).addScaledVector(SUN_DIR, 60);
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
-  if (mode !== "paused" && mode !== "map" && mode !== "walk") placeCamera(dt);
+  if (mode !== "paused" && mode !== "map" && mode !== "walk" && mode !== "cutscene") placeCamera(dt);
   renderer.info.reset();
   if (POST) composer.render(dt);
   else renderer.render(scene, camera);
@@ -1232,7 +1414,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, feedCat, playCutscene, endCutscene, get cut() { return cut; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
