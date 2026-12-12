@@ -249,6 +249,9 @@ body.short5 .wash-item { padding: 5px 8px; font-size: 16px; }
 
 .wash-item.view .dot { background: #5fcf72; font-size: 11px; }
 .wash-item.view.on .dot { background: #ff8a2a; }
+.wash-item.shop .dot { background: #f2ae2e; padding: 1px; overflow: hidden; }
+.wash-item.shop .dot img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 50%; }
+.wash-item.shop.on .dot { background: #ff8a2a; }
 
 /* Kir göstergesi ve yıkama çağrısı */
 #dirt-meter { position: absolute; right: var(--pad-r); top: calc(var(--pad-t) + 218px); width: 124px; font-size: 14px;

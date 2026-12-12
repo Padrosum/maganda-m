@@ -299,4 +299,54 @@ export class Sfx {
       for (let i = 0; i < 7; i++) noise(t + i * 0.06 + Math.random() * 0.02, 0.05, 2200, 0.8, 0.6);
     }
   }
+
+  /** Kara Panter hırlaması: alçak, titrek büyük kedi homurtusu */
+  panther(d = 0) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const vol = Math.min(1, 14 / (5 + d)) * 0.28;
+    if (vol < 0.01) return;
+    const out = ctx.createGain();
+    out.gain.value = vol;
+    out.connect(this.bus);
+    // Derin testere + gırtlak titremesi (FM + AM)
+    const dur = 0.65;
+    const o = ctx.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(86 + Math.random() * 12, t);
+    o.frequency.exponentialRampToValueAtTime(56, t + dur);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 26;
+    const fm = ctx.createGain();
+    fm.gain.value = 14;
+    lfo.connect(fm).connect(o.frequency);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.8, t + 0.08);
+    g.gain.setValueAtTime(0.7, t + dur * 0.6);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    for (const [f, q, a] of [[240, 3, 1.4], [620, 4, 0.7]]) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      const fg = ctx.createGain();
+      fg.gain.value = a;
+      o.connect(g).connect(bp).connect(fg).connect(out);
+    }
+    // Nefesli gürültü katmanı
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    const nbp = ctx.createBiquadFilter();
+    nbp.type = "bandpass";
+    nbp.frequency.value = 460;
+    nbp.Q.value = 1.8;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0, t);
+    ng.gain.linearRampToValueAtTime(0.35, t + 0.08);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(nbp).connect(ng).connect(out);
+    o.start(t); lfo.start(t); n.start(t, Math.random());
+    o.stop(t + dur + 0.02); lfo.stop(t + dur + 0.02); n.stop(t + dur + 0.02);
+  }
 }

@@ -8,9 +8,10 @@ blender -b -P blender/chopper.py
 blender -b -P blender/sport.py
 blender -b -P blender/city.py
 blender -b -P blender/cars.py
+blender -b -P blender/tekel.py -- --logo
 mkdir -p web/assets
 for b in $BIKES; do cp "assets/$b.glb" web/assets/; done
-cp assets/city.glb assets/city.json assets/cars.glb assets/track.json web/assets/
+cp assets/city.glb assets/city.json assets/cars.glb assets/track.json assets/tekel.glb web/assets/
 if [ "$1" = "--preview" ]; then
   for b in $BIKES; do blender -b -P blender/preview.py -- "$b"; done
   blender -b -P blender/preview.py -- city
