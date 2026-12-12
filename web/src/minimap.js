@@ -1,8 +1,8 @@
-// Küçük harita: şehir bir kez büyük bir tuvale çizilir (yollar, tur rotası,
-// boş arsalar); her karede motor merkezde, gidiş yönü yukarı olacak biçimde
-// dairesel pencereden gösterilir.
+// Küçük harita: şehir ve çevresi (arazi, göl, seyir yolları) bir kez büyük
+// bir tuvale çizilir; her karede motor merkezde, gidiş yönü yukarı olacak
+// biçimde dairesel pencereden gösterilir. Yıkama ve seyir noktaları simge.
 
-import { washIcon, fmtDist, WASH, TARGET } from "./washmap.js";
+import { poiIcon, makePois, fmtDist, drawCityBase, TARGET } from "./washmap.js";
 
 const PX = 1.1; // piksel / metre (arka plan tuvali)
 const VIEW = 170; // pencere yarıçapı (m)
@@ -10,46 +10,20 @@ const VIEW = 170; // pencere yarıçapı (m)
 export class Minimap {
   constructor(canvas, track, city) {
     this.c = canvas;
-    this.lots = city.lots;
+    this.pois = makePois(city);
     this.target = null;
     this.ctx = canvas.getContext("2d");
-    const [x0, z0, x1, z1] = city.bounds;
-    this.x0 = x0 - 40;
-    this.z0 = z0 - 40;
-    const W = Math.ceil((x1 - x0 + 80) * PX), H = Math.ceil((z1 - z0 + 80) * PX);
+    const [x0, z0, x1, z1] = city.data.map_bounds || city.bounds;
+    this.x0 = x0 - 200;
+    this.z0 = z0 - 200;
+    const W = Math.ceil((x1 - x0 + 400) * PX), H = Math.ceil((z1 - z0 + 400) * PX);
     this.bg = document.createElement("canvas");
     this.bg.width = W;
     this.bg.height = H;
     const g = this.bg.getContext("2d");
-    const m = (x, z) => [(x - this.x0) * PX, (z - this.z0) * PX];
-    g.fillStyle = "rgba(14,12,20,.78)";
+    g.fillStyle = "rgba(14,12,20,.85)";
     g.fillRect(0, 0, W, H);
-    g.lineCap = "square";
-    for (const r of city.data.roads) {
-      g.strokeStyle = r.boulevard ? "rgba(214,206,200,.55)" : "rgba(190,182,178,.38)";
-      g.lineWidth = r.hw * 2 * PX;
-      g.beginPath();
-      g.moveTo(...m(...r.a));
-      g.lineTo(...m(...r.b));
-      g.stroke();
-    }
-    // Boş arsalar (ileride motor yıkama)
-    g.fillStyle = "rgba(63,169,255,.35)";
-    for (const L of city.lots) {
-      const [a, b] = m(L.rect[0], L.rect[1]), [c, d] = m(L.rect[2], L.rect[3]);
-      g.fillRect(a, b, c - a, d - b);
-    }
-    // Tur rotası
-    g.lineJoin = "round";
-    g.beginPath();
-    track.pts.forEach((p, k) => (k ? g.lineTo(...m(p[0], p[1])) : g.moveTo(...m(p[0], p[1]))));
-    g.closePath();
-    g.strokeStyle = "rgba(255,160,70,.9)";
-    g.lineWidth = 2.2;
-    g.stroke();
-    const [sx, sy] = m(track.pts[0][0], track.pts[0][1]);
-    g.fillStyle = "#fff";
-    g.fillRect(sx - 1.5, sy - 6, 3, 12);
+    drawCityBase(g, city, track, (x, z) => [(x - this.x0) * PX, (z - this.z0) * PX], PX);
   }
 
   draw(x, z, yaw) {
@@ -72,9 +46,9 @@ export class Minimap {
       const dx = wx - x, dz = wz - z;
       return [W / 2 + (dx * cs - dz * sn) * k, H / 2 + (dx * sn + dz * cs) * k];
     };
-    for (const L of this.lots) {
-      const [sx, sy] = toScr(L.center[0], L.center[1]);
-      if (Math.hypot(sx - W / 2, sy - H / 2) < R - 9) washIcon(g, sx, sy, 8, L === this.target ? TARGET : WASH);
+    for (const P of this.pois) {
+      const [sx, sy] = toScr(P.center[0], P.center[1]);
+      if (Math.hypot(sx - W / 2, sy - H / 2) < R - 9) poiIcon(g, P, sx, sy, 8, P === this.target);
     }
     // Hedef: görünmüyorsa kenarda yön oku, altta mesafe
     if (this.target) {

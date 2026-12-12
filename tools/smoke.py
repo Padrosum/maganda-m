@@ -59,9 +59,20 @@ if which in ("all", "desktop"):
         # Büyük harita: aç, en yakın yıkamayı hedefle, kapat
         m = b.eval("""(()=>{pmg.openMap(); const o=pmg.mode; document.getElementById('map-nearest').click();
             const n=document.querySelectorAll('.wash-item').length; pmg.closeMap();
-            return {acik:o, sonra:pmg.mode, nokta:n, hedef:pmg.washTarget?pmg.washTarget.id:null}})()""")
+            return {acik:o, sonra:pmg.mode, nokta:n, hedef:pmg.poiTarget?pmg.poiTarget.id:null}})()""")
         print("harita:", json.dumps(m))
-        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 8 or m["hedef"] is None:
+        # Kirlenme ve yıkama: arsada in, köpükle, durula, bin
+        w = b.eval("""(()=>{pmg.closeMap(); const d=pmg.dirt; for(let i=0;i<200;i++) d.ride(1,20); d.recompute(); const k0=d.level;
+            const L=pmg.city.lots[3]; pmg.bike.place(L.center[0]+2, L.center[1], L.yaw); pmg.simulate(0.3); pmg.startWash();
+            const m1=pmg.mode, w=pmg.walk, p=pmg.bike.object.position;
+            const aim=(dy,pt,t,tool)=>{w.setTool(tool); w.yaw=Math.atan2(-(p.x-w.pos.x),-(p.z-w.pos.z))+dy; w.pitch=pt; w.spraying=true; pmg.simulate(t); w.spraying=false;};
+            for (const tool of ["foam","water"]) for (const pt of [-0.3,-0.45,-0.6]) for (const dy of [-0.2,0,0.2]) aim(dy,pt,0.3,tool);
+            d.recompute(); const k1=d.level; w.tryExit();
+            return {kir0:+k0.toFixed(3), kir1:+k1.toFixed(3), yurume:m1, sonra:pmg.mode}})()""")
+        print("yıkama:", json.dumps(w))
+        if w["yurume"] != "walk" or w["sonra"] != "ride" or not (w["kir1"] < w["kir0"] - 0.08):
+            print("HATA: yıkama"); ok = False
+        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 11 or m["hedef"] is None:
             print("HATA: harita"); ok = False
         print("konsol hataları:", errors(b) or "yok")
         ok &= not errors(b)

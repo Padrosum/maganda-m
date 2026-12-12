@@ -69,7 +69,7 @@ export class Traffic {
     this.lamps.frustumCulled = false;
     scene.add(this.lamps);
     this.sigState = new Int8Array(signals.length).fill(-1);
-    this.LAMP_ON = [new THREE.Color(5, 0.25, 0.12), new THREE.Color(5, 2.6, 0.2), new THREE.Color(0.25, 4.5, 1.4)];
+    this.LAMP_ON = [new THREE.Color(2.2, 0.12, 0.06), new THREE.Color(2.2, 1.15, 0.1), new THREE.Color(0.12, 2.0, 0.65)];
     this.LAMP_OFF = [new THREE.Color(0.12, 0.02, 0.02), new THREE.Color(0.12, 0.08, 0.01), new THREE.Color(0.02, 0.1, 0.04)];
   }
 
@@ -149,9 +149,9 @@ export class Traffic {
       const k = this.kinds[c.type];
       for (const m of k.meshes) {
         if (m.role === "paint") m.im.setColorAt(c.slot, c.color);
-        else if (m.role === "head") m.im.setColorAt(c.slot, new THREE.Color(3.2, 3.0, 2.6));
-        else if (m.role === "sign") m.im.setColorAt(c.slot, new THREE.Color(3, 2.4, 1.0));
-        else if (m.role === "tail") m.im.setColorAt(c.slot, new THREE.Color(1.3, 0.05, 0.03));
+        else if (m.role === "head") m.im.setColorAt(c.slot, new THREE.Color(1.5, 1.4, 1.2));
+        else if (m.role === "sign") m.im.setColorAt(c.slot, new THREE.Color(1.4, 1.1, 0.5));
+        else if (m.role === "tail") m.im.setColorAt(c.slot, new THREE.Color(0.8, 0.03, 0.02));
         if (m.im.instanceColor) m.im.instanceColor.needsUpdate = true;
       }
     }
@@ -278,7 +278,7 @@ export class Traffic {
   #draw() {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     const up = new THREE.Vector3(0, 1, 0);
-    const tailOn = new THREE.Color(5, 0.2, 0.1), tailOff = new THREE.Color(1.3, 0.05, 0.03);
+    const tailOn = new THREE.Color(2.4, 0.1, 0.05), tailOff = new THREE.Color(0.8, 0.03, 0.02);
     const dirty = new Set();
     for (const c of this.cars) {
       q.setFromAxisAngle(up, c.yaw);

@@ -18,7 +18,9 @@ import { Autopilot } from "./autopilot.js";
 import { Minimap } from "./minimap.js";
 import { City } from "./city.js";
 import { Traffic } from "./traffic.js";
-import { BigMap, washIcon, washName, WASH, TARGET } from "./washmap.js";
+import { BigMap, poiIcon, makePois } from "./washmap.js";
+import { Dirt } from "./dirt.js";
+import { Walk } from "./walk.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -59,7 +61,7 @@ renderer.info.autoReset = false; // son işlem geçişleri dahil kare başına s
 
 const scene = new THREE.Scene();
 const HORIZON = new THREE.Color("#e0916a");
-scene.fog = new THREE.FogExp2(HORIZON.clone().lerp(new THREE.Color("#5b4a6e"), 0.45), 0.0024);
+scene.fog = new THREE.FogExp2(HORIZON.clone().lerp(new THREE.Color("#5b4a6e"), 0.45), 0.0011);
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.16, 0.82).normalize();
 const sky = new THREE.Mesh(
@@ -123,7 +125,10 @@ sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
 
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 4500);
+scene.add(camera); // yıkamadaki tabanca kameraya bağlı
+sky.renderOrder = -10;
+sky.material.depthTest = false; // uzak dağlar gökyüzü küresinin ardında kalmasın
 const baseFov = () => (innerWidth < innerHeight ? 80 : 62);
 // Son işlem: MSAA'lı HDR hedef -> (masaüstünde) GTAO temas gölgesi -> hafif
 // bloom (farlar, stop, güneş) -> ton eşleme ve renk uzayı.
@@ -139,7 +144,7 @@ if (!mobile && !params.has("noao")) {
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   composer.addPass(gtao);
 }
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 0.92);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.45, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const setPR = (pr) => { renderer.setPixelRatio(pr); composer.setPixelRatio(pr); };
@@ -184,13 +189,22 @@ const [cityGltf, trackData, cityData, carsGltf] = await Promise.all([
 ]);
 
 const city = cityGltf.scene;
-const SHADOW_RECEIVERS = new Set(["Road", "Markings", "Sidewalk", "Lots", "StartLine", "Grass"]);
+const SHADOW_RECEIVERS = new Set(["Road", "Markings", "Sidewalk", "Lots", "StartLine", "Grass", "ViewRoads", "ViewProps"]);
 city.traverse((o) => {
   if (!o.isMesh) return;
   let top = o;
   while (top.parent && top.parent !== city && top.parent.name !== "PMG_City") top = top.parent;
   o.receiveShadow = SHADOW_RECEIVERS.has(top.name) || SHADOW_RECEIVERS.has(o.name);
   o.castShadow = false;
+  const mt = o.material;
+  if (mt?.name?.startsWith("Lake_Water")) {
+    // Göl: sığ açıda ufku yansıtıp karaya benzemesin, mavi kalsın
+    mt.color.set("#0b3550");
+    mt.roughness = 0.12;
+    mt.envMapIntensity = 0.45;
+    mt.fog = true;
+  }
+  if (mt?.name?.startsWith("Terrain_")) mt.envMapIntensity = 0.6;
 });
 city.updateMatrixWorld(true);
 city.traverse((o) => { o.matrixAutoUpdate = false; });
@@ -205,33 +219,38 @@ const engine = new EngineSound();
 const pilot = new Autopilot(track, traffic);
 const minimap = new Minimap($("minimap"), track, cityMap);
 
-// ---------- Yıkama noktaları: dünyadaki işaretler ve büyük harita ----------
-function iconTexture(color) {
+// ---------- İlgi noktaları (yıkama, seyir): dünyadaki işaretler, büyük harita ----------
+function iconTexture(P, target) {
   const c = document.createElement("canvas");
   c.width = c.height = 128;
-  washIcon(c.getContext("2d"), 64, 64, 54, color);
+  poiIcon(c.getContext("2d"), P, 64, 64, 54, target);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-const pinMat = {
-  wash: new THREE.SpriteMaterial({ map: iconTexture(WASH), sizeAttenuation: false, depthWrite: false }),
-  target: new THREE.SpriteMaterial({ map: iconTexture(TARGET), sizeAttenuation: false, depthWrite: false }),
-};
-const pins = cityMap.lots.map((L) => {
-  const sp = new THREE.Sprite(pinMat.wash);
-  sp.position.set(L.center[0], 6.5, L.center[1]);
-  sp.scale.setScalar(0.05);
+const POIS = makePois(cityMap);
+const pinMats = {};
+for (const kind of ["wash", "view"]) {
+  const P = { kind };
+  pinMats[kind] = new THREE.SpriteMaterial({ map: iconTexture(P, false), sizeAttenuation: false, depthWrite: false });
+  pinMats[kind + "T"] = new THREE.SpriteMaterial({ map: iconTexture(P, true), sizeAttenuation: false, depthWrite: false });
+}
+const pins = POIS.map((P) => {
+  const sp = new THREE.Sprite(pinMats[P.kind]);
+  sp.position.set(P.center[0], P.kind === "wash" ? 6.2 : 5, P.center[1]);
+  sp.scale.setScalar(0.045);
   sp.renderOrder = 5;
   scene.add(sp);
   return sp;
 });
-let washTarget = null, lastLot = null;
+let poiTarget = null, lastPoi = null;
 const bigMap = new BigMap($("map"), cityMap, track, {
-  onTarget(L) {
-    washTarget = L;
-    minimap.target = L;
-    pins.forEach((sp, i) => (sp.material = cityMap.lots[i] === L ? pinMat.target : pinMat.wash));
+  onTarget(P) {
+    poiTarget = P;
+    // küçük harita kendi listesindeki aynı noktayı bilsin
+    minimap.target = P ? minimap.pois.find((q) => q.kind === P.kind && q.id === P.id) : null;
+    pins.forEach((sp, i) => (sp.material = POIS[i].kind === P?.kind && POIS[i].id === P?.id
+      ? pinMats[POIS[i].kind + "T"] : pinMats[POIS[i].kind]));
   },
 });
 function openMap() {
@@ -253,28 +272,96 @@ $("minimap").addEventListener("click", openMap);
 $("map-close").addEventListener("click", closeMap);
 $("map-nearest").addEventListener("click", () => {
   const p = bike.object.position;
-  bigMap.setTarget(bigMap.nearest(p.x, p.z));
+  bigMap.setTarget(bigMap.nearest(p.x, p.z, "wash"));
+});
+$("map-view").addEventListener("click", () => {
+  const p = bike.object.position;
+  bigMap.setTarget(bigMap.nearest(p.x, p.z, "view"));
 });
 $("map-clear").addEventListener("click", () => bigMap.setTarget(null));
-/** Bir arsaya girince: hedefse varış, değilse adını göster. */
-function checkLots() {
+const inRect = (r, x, z, pad = 0) => x > r[0] - pad && x < r[2] + pad && z > r[1] - pad && z < r[3] + pad;
+/** Bir noktaya girince: hedefse varış, değilse adı. Yıkama yerinde inme çağrısı. */
+function checkPois() {
   const p = bike.object.position;
-  const L = cityMap.lotAt(p.x, p.z);
-  if (L && L !== lastLot) {
-    if (L === washTarget) {
-      toast(washName(L), "Vardın. Yıkama yeri yakında burada");
-      bigMap.setTarget(null);
-    } else toast(washName(L), "Boş arsa, yıkama yakında");
+  const P = POIS.find((q) => inRect(q.rect, p.x, p.z));
+  if (P && P !== lastPoi) {
+    const hit = poiTarget && poiTarget.kind === P.kind && poiTarget.id === P.id;
+    if (hit) bigMap.setTarget(null);
+    if (P.kind === "wash") toast(P.name, hit ? "Vardın. Dur ve motordan in" : "Motor yıkama");
+    else toast(P.name, hit ? "Vardın. Manzaranın tadını çıkar" : "Seyir terası");
   }
-  lastLot = L;
+  lastPoi = P || null;
+  const canWash = P && P.kind === "wash" && bike.speed < 1.5 && !bike.crashed;
+  $("wash-prompt").hidden = !canWash;
+  return canWash ? P : null;
 }
+
+// ---------- Kir ve yıkama (FPS) ----------
+const dirts = new Map(); // motor kimliği -> Dirt
+const dirtOf = () => {
+  if (!dirts.has(currentId) || dirts.get(currentId).bike !== bike) dirts.set(currentId, new Dirt(bike));
+  return dirts.get(currentId);
+};
+let dirtWarned = false;
+function updateDirtMeter() {
+  const d = dirtOf();
+  const pct = Math.round(d.visible * 100);
+  $("dirt-meter").style.setProperty("--dirt", `${pct}%`);
+  $("dirt-meter").querySelector("span").textContent = `Kir %${pct}`;
+  if (pct > 45 && !dirtWarned) {
+    dirtWarned = true;
+    toast("Motor kirlendi", "Haritadan (M) bir yıkama yeri seç");
+  }
+}
+const walk = new Walk({
+  scene, camera, canvas, mobile,
+  onExit: () => mountBike(),
+  onClean: () => toast("Pırıl pırıl", "Motora binip yola çıkabilirsin"),
+});
+let washLot = null;
+function startWash() {
+  if (mode !== "ride") return;
+  const P = checkPois();
+  if (!P) return;
+  washLot = P.src;
+  mode = "walk";
+  input.release();
+  engine.suspend(true);
+  // Motoru tentenin altına, yola bakar biçimde park et; sürücü iner, motor yan sehpada
+  bike.place(washLot.center[0], washLot.center[1], washLot.yaw + Math.PI);
+  bike.leanNode.rotation.z = 0.1;
+  setRider(false);
+  $("hud").hidden = true;
+  $("touch").hidden = true;
+  $("wash-prompt").hidden = true;
+  walk.enter(washLot, bike, dirtOf());
+}
+function mountBike() {
+  mode = "ride";
+  setRider(true);
+  bike.leanNode.rotation.z = 0;
+  $("hud").hidden = false;
+  $("touch").hidden = !mobile;
+  engine.suspend(false);
+  dirtOf().recompute();
+  dirtWarned = dirtOf().visible > 0.45;
+  updateDirtMeter();
+  placeCamera(0, true);
+}
+function setRider(on) {
+  for (const n of ["Rider", "Rider_Armature"]) {
+    const o = bike.model.getObjectByName(n);
+    if (o) o.visible = on;
+  }
+}
+$("wash-prompt").addEventListener("click", startWash);
 const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
 
 // ---------- Durum ----------
 let bike = null;
-let mode = "garage"; // garage | ride | paused | map
+let mode = "garage"; // garage | ride | paused | map | walk
 let lap = 0, lapStart = 0, clock = 0;
 const laps = [];
 const ZERO = { steer: 0, gas: 0, brake: 0, lift: 0 };
@@ -437,7 +524,10 @@ addEventListener("keydown", (e) => {
     if (e.code === "ArrowRight") cycle(1);
   } else if (mode === "map") {
     if (e.code === "Escape" || e.code === "KeyM") closeMap();
+  } else if (mode === "walk") {
+    // yürüme tuşlarını Walk işler
   } else if (e.code === "KeyM") openMap();
+  else if (e.code === "KeyE" && mode === "ride") startWash();
   else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
 });
@@ -524,6 +614,11 @@ function handleEvents() {
 // ---------- Oyun adımı (çizimden bağımsız; testte hızlı simülasyon için) ----------
 function step(dt) {
   if (mode === "paused" || mode === "map") return null;
+  if (mode === "walk") {
+    traffic.update(dt, bike, false);
+    walk.update(dt);
+    return null;
+  }
   clock += dt;
   traffic.update(dt, bike, mode === "ride");
   if (mode === "garage") {
@@ -543,7 +638,10 @@ function step(dt) {
     p.z = wall.z;
     if (bike.speed > 2 && !bike.crashed) bike.hitWall(-wall.nz, wall.nx);
   }
-  if (mode === "ride") checkLots();
+  if (mode === "ride") {
+    checkPois();
+    dirtOf().ride(dt, bike.speed);
+  }
   const loc = track.locate(p.x, p.z);
   // Tur: rota üstündeyken başlangıç çizgisi ileri yönde geçilince
   if (loc.dist < 12 && loc.prev > track.n - 40 && loc.i < 40) {
@@ -582,6 +680,7 @@ function drawHud() {
   const bl = bestLap(currentId);
   $("best").textContent = isFinite(bl) ? `En iyi ${fmt(bl)}` : "";
   minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw);
+  updateDirtMeter();
 
   const w = $("wheelie");
   const up = bike.pitch > 0.04 && !bike.crashed;
@@ -616,7 +715,7 @@ renderer.setAnimationLoop((now) => {
   sun.position.copy(p).addScaledVector(SUN_DIR, 60);
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
-  if (mode !== "paused" && mode !== "map") placeCamera(dt);
+  if (mode !== "paused" && mode !== "map" && mode !== "walk") placeCamera(dt);
   renderer.info.reset();
   composer.render(dt);
 
@@ -661,6 +760,6 @@ function simulate(sec) {
 window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
-  get washTarget() { return washTarget; },
+  startWash, walk, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };

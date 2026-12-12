@@ -184,15 +184,30 @@ GROUND = mat("City_Ground", (0.07, 0.07, 0.075), rough=0.95)
 GRASS = mat("Grass", (0.06, 0.14, 0.045), rough=0.95)
 ROOF = mat("Roof", (0.11, 0.11, 0.12), rough=0.9)
 POLE = mat("Pole_Metal", (0.08, 0.085, 0.09), metal=0.7, rough=0.45)
-LAMP = mat("Lamp_Street", (1, 0.85, 0.6), emit=(1, 0.78, 0.45), strength=5)
+LAMP = mat("Lamp_Street", (1, 0.85, 0.6), emit=(1, 0.78, 0.45), strength=1.8)
 TRUNK = mat("Tree_Trunk", (0.1, 0.06, 0.035), rough=0.9)
 LEAF = mat("Tree_Leaf", (0.06, 0.15, 0.05), rough=0.85)
 CHECK_B = mat("Check_Black", (0.02, 0.02, 0.02), rough=0.7)
 GANTRY = mat("Gantry", (0.05, 0.05, 0.055), metal=0.6, rough=0.4)
-SIGN = mat("Sign_PMG", (1, 0.3, 0.05), emit=(1, 0.32, 0.06), strength=8)
+SIGN = mat("Sign_PMG", (1, 0.3, 0.05), emit=(1, 0.32, 0.06), strength=3)
 FENCE = mat("Fence", (0.2, 0.21, 0.22), metal=0.6, rough=0.5)
 SIGBOX = mat("Signal_Box", (0.03, 0.03, 0.03), rough=0.6)
-NEONS = [mat(f"Neon_{n}", c, emit=c, strength=6) for n, c in
+from mathutils import noise as mnoise  # noqa: E402
+
+PAD = mat("Wash_Pad", (0.42, 0.42, 0.4), rough=0.6)
+CANOPY = mat("Wash_Canopy", (0.75, 0.76, 0.78), metal=0.3, rough=0.4)
+WASH_SIGN = mat("Wash_Sign", (0.1, 0.5, 1.0), emit=(0.15, 0.55, 1.0), strength=1.4)
+MACHINE = mat("Wash_Machine", (0.05, 0.25, 0.6), metal=0.2, rough=0.45, coat=0.6)
+HOSE = mat("Wash_Hose", (0.03, 0.03, 0.03), rough=0.6)
+BENCH = mat("Bench_Wood", (0.25, 0.14, 0.07), rough=0.8)
+RAIL = mat("Railing", (0.12, 0.13, 0.14), metal=0.8, rough=0.35)
+T_GRASS = mat("Terrain_Grass", (0.075, 0.13, 0.045), rough=0.95)
+T_DRY = mat("Terrain_Dry", (0.19, 0.17, 0.09), rough=0.95)
+T_ROCK = mat("Terrain_Rock", (0.17, 0.155, 0.14), rough=0.9)
+T_SNOW = mat("Terrain_Snow", (0.78, 0.8, 0.84), rough=0.7)
+T_SAND = mat("Terrain_Shore", (0.3, 0.27, 0.2), rough=0.95)
+WATER = mat("Lake_Water", (0.015, 0.04, 0.06), metal=0.0, rough=0.05)
+NEONS = [mat(f"Neon_{n}", c, emit=c, strength=2.2) for n, c in
          (("Pink", (1, 0.1, 0.5)), ("Cyan", (0.1, 0.8, 1)), ("Amber", (1, 0.6, 0.1)), ("Green", (0.2, 1, 0.4)))]
 
 
@@ -245,7 +260,7 @@ def facade(name, wall, glass, win_w, win_h, lit_ratio, mullion=False, seed=0):
     t1.image = imgs[1]
     nt.links.new(t0.outputs["Color"], b.inputs["Base Color"])
     nt.links.new(t1.outputs["Color"], b.inputs["Emission Color"])
-    b.inputs["Emission Strength"].default_value = 2.5
+    b.inputs["Emission Strength"].default_value = 1.0
     b.inputs["Roughness"].default_value = 0.7
     return m
 
@@ -281,10 +296,6 @@ def uv_quad(b, pts, m, z, scale=8.0):
     return f
 
 
-gnd = Builder()
-gnd.poly([(-1200, -1200, -0.02), (1200, -1200, -0.02), (1200, 1200, -0.02), (-1200, 1200, -0.02)], [(0, 1, 2, 3)],
-         GROUND)
-gnd.build("Ground", parent=root, weighted=False)
 
 road = Builder()
 # Asfaltı ızgaraya böl (dev tek dörtgende doku/derinlik hassasiyeti bozulmasın)
@@ -351,6 +362,34 @@ for g in groups.values():
 BLOCKS += [[X0 - OUTER, Y0 - OUTER, X1 + OUTER, Y0, "outer_s"], [X0 - OUTER, Y1, X1 + OUTER, Y1 + OUTER, "outer_n"],
            [X0 - OUTER, Y0, X0, Y1, "outer_w"], [X1, Y0, X1 + OUTER, Y1, "outer_e"]]
 
+
+# ---------------- Seyir terasları ----------------
+# Kenardaki bir kavşaktan dışarı uzanan yol, dış halkayı keser ve şehrin
+# kenarındaki (uçurum üstü) terasa varır. Trafik buraya girmez.
+VIEW_DEFS = [((-40, 290), (0, 1), "Göl Terası"), ((330, 200), (1, 0), "Doğu Yamacı"),
+             ((-130, -250), (0, -1), "Dağ Terası")]
+PW, PD = 56.0, 30.0  # teras eni, derinliği
+VIEWS = []
+for (nx, ny), (dx, dy), name in VIEW_DEFS:
+    assert (nx, ny) in NODES, (nx, ny)
+    if dy == 1:
+        corr = (nx - ST_HW, Y1, nx + ST_HW, Y1 + OUTER)
+        plaza = (nx - PW / 2, Y1 + OUTER, nx + PW / 2, Y1 + OUTER + PD)
+    elif dy == -1:
+        corr = (nx - ST_HW, Y0 - OUTER, nx + ST_HW, Y0)
+        plaza = (nx - PW / 2, Y0 - OUTER - PD, nx + PW / 2, Y0 - OUTER)
+    else:
+        corr = (X1, ny - ST_HW, X1 + OUTER, ny + ST_HW)
+        plaza = (X1 + OUTER, ny - PW / 2, X1 + OUTER + PD, ny + PW / 2)
+    VIEWS.append({"name": name, "node": (nx, ny), "dir": V((dx, dy, 0)), "corr": corr, "plaza": plaza})
+    nb = []
+    for bk in BLOCKS:
+        if bk[4] == "inner":
+            nb.append(bk)
+            continue
+        nb += [[*r, bk[4]] for r in rect_minus(tuple(bk[:4]), corr)]
+    BLOCKS[:] = nb
+PLAZAS = [v["plaza"] for v in VIEWS]
 
 OUTER_RECTS = [tuple(bk[:4]) for bk in BLOCKS if bk[4] != "inner"]
 
@@ -505,7 +544,27 @@ for x0, y0, x1, y1, kind in BLOCKS:
                 lotb.cyl(p + V((0, 0, CURB)), p + V((0, 0, CURB + 1.2)), 0.04, m=FENCE, seg=6)
             for z in (0.5, 1.1):
                 lotb.cyl(V((ax, ay, CURB + z)), V((bx, by, CURB + z)), 0.025, m=FENCE, seg=6)
-        LOTS.append({"rect": lot, "entry": entry, "dir": ydir})
+        # Yıkama yeri: beton zemin, tente, makine, tabela
+        side = V((ydir.y, -ydir.x, 0))
+        rot = Matrix.Rotation(math.atan2(ydir.y, ydir.x), 4, "Z")
+        lotb.box(c + V((0, 0, 0.03)), (8.0, 5.6, 0.04), PAD, rot=rot)
+        lotb.box(c + V((0, 0, 0.055)) - ydir * 1.5, (0.3, 4.0, 0.01), HOSE, rot=rot)  # gider ızgarası
+        for a in (-1, 1):
+            for b2 in (-1, 1):
+                p = c + ydir * (3.6 * a) + side * (2.6 * b2)
+                lotb.cyl(p + V((0, 0, 0.05)), p + V((0, 0, 3.6)), 0.08, m=CANOPY, seg=10)
+        lotb.box(c + V((0, 0, 3.72)), (8.6, 6.2, 0.24), CANOPY, rot=rot)
+        for b2 in (-1, 1):
+            lotb.box(c + side * (3.12 * b2) + V((0, 0, 3.72)), (8.6, 0.04, 0.16), WASH_SIGN, rot=rot)
+        mpos = c - side * 3.6 - ydir * 1.2
+        lotb.box(mpos + V((0, 0, 0.75)), (0.7, 0.9, 1.4), MACHINE, rot=rot)
+        lotb.box(mpos + V((0, 0, 1.1)) + side * 0.36, (0.4, 0.02, 0.3), WASH_SIGN, rot=rot)
+        lotb.cyl(mpos + V((0, 0, 0.9)) + side * 0.4 - ydir * 0.25, mpos + V((0, 0, 0.9)) + side * 0.52 - ydir * 0.25,
+                 0.22, m=HOSE, seg=14)
+        sp_ = entry - ydir * 1.5 + side * 6
+        lotb.cyl(sp_, sp_ + V((0, 0, 3.2)), 0.06, m=POLE, seg=8)
+        lotb.box(sp_ + V((0, 0, 3.4)), (0.12, 1.6, 0.7), WASH_SIGN, rot=rot)
+        LOTS.append({"rect": lot, "entry": entry, "dir": ydir, "machine": mpos})
     if (not outer) and not lot and rng.random() < 0.12:  # park
         grass.box(((inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2, CURB + 0.03),
                   (inner[2] - inner[0], inner[3] - inner[1], 0.06), GRASS)
@@ -762,6 +821,168 @@ for e in EDGES:
         if (tp - B).length > 20:
             tree(tp.x, tp.y, rng.uniform(0.8, 1.05))
 
+# Seyir yolları ve teraslar
+vroad = Builder()
+vprop = Builder()
+for v in VIEWS:
+    x0, y0, x1, y1 = v["corr"]
+    d = v["dir"]
+    # ızgara asfaltının bittiği yerden başla (üst üste binmesin)
+    if d.y == 1:
+        y0 = Y1 + SW
+    elif d.y == -1:
+        y1 = Y0 - SW
+    else:
+        x0 = X1 + SW
+    uv_quad(vroad, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], ASPHALT, 0.0)
+    px0, py0, px1, py1 = v["plaza"]
+    uv_quad(vroad, [(px0, py0), (px1, py0), (px1, py1), (px0, py1)], PAVE, 0.0, 4.0)
+    c = V(((px0 + px1) / 2, (py0 + py1) / 2, 0))
+    side = V((d.y, -d.x, 0))
+    corners = [V((px0, py0, 0)), V((px1, py0, 0)), V((px1, py1, 0)), V((px0, py1, 0))]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        mid = (a + b) / 2
+        if (mid - c).normalized().dot(d) < -0.9:
+            continue  # şehre bakan kenar (giriş)
+        # alçak duvar + korkuluk
+        vprop.box(mid + V((0, 0, 0.14)), (abs(b.x - a.x) + 0.5, abs(b.y - a.y) + 0.5, 0.28), CURB_M)
+        n = max(2, int((b - a).length / 2.2))
+        for k in range(n + 1):
+            p = a.lerp(b, k / n)
+            vprop.cyl(p + V((0, 0, 0.28)), p + V((0, 0, 1.0)), 0.035, m=RAIL, seg=6)
+        for z in (0.65, 1.0):
+            vprop.cyl(a + V((0, 0, z)), b + V((0, 0, z)), 0.03, m=RAIL, seg=6)
+        # çarpışma: kenar boyunca ince duvar (dışa 0,5, içe 0,3 m)
+        o = (mid - c).normalized()
+        if o.x < -0.5:
+            r = (px0 - 0.5, py0, px0 + 0.3, py1)
+        elif o.x > 0.5:
+            r = (px1 - 0.3, py0, px1 + 0.5, py1)
+        elif o.y < -0.5:
+            r = (px0, py0 - 0.5, px1, py0 + 0.3)
+        else:
+            r = (px0, py1 - 0.3, px1, py1 + 0.5)
+        SOLIDS.append((r, [0, 0, 0, 0]))
+    # banklar, dürbün, lambalar, ağaçlar: manzaraya bakan kenar boyunca
+    far = c + d * (PD / 2 - 2.5)
+    for k in (-2, -1, 1, 2):
+        bp = far + side * (k * 9.0)
+        brot = Matrix.Rotation(math.atan2(d.y, d.x), 4, "Z")
+        vprop.box(bp + V((0, 0, 0.45)), (0.45, 1.9, 0.08), BENCH, rot=brot)
+        vprop.box(bp + V((0, 0, 0.75)) - d * 0.22, (0.06, 1.9, 0.35), BENCH, rot=brot)
+        for e2 in (-0.8, 0.8):
+            vprop.box(bp + side * e2 + V((0, 0, 0.22)), (0.4, 0.06, 0.44), RAIL, rot=brot)
+    tel = far + d * 1.0
+    vprop.cyl(tel, tel + V((0, 0, 1.1)), 0.06, m=RAIL, seg=8)
+    vprop.cyl(tel + V((0, 0, 1.25)) - d * 0.25, tel + V((0, 0, 1.3)) + d * 0.25, 0.11, 0.08, m=MACHINE, seg=12)
+    for k in (-1, 1):
+        lp = c + side * (k * (PW / 2 - 2)) - d * (PD / 2 - 3)
+        lamps.cyl(lp, lp + V((0, 0, 4.5)), 0.08, 0.06, m=POLE, seg=8)
+        lamps.sphere(lp + V((0, 0, 4.7)), 0.25, LAMP, seg=10, rings=6)
+        tree(lp.x - d.x * 4, lp.y - d.y * 4, 1.1, 0.0)
+    v["center"] = c
+print("TERAS", len(VIEWS))
+vroad.build("ViewRoads", parent=root, weighted=False)
+vprop.build("ViewProps", parent=root, weighted=False)
+
+# ---------------- Arazi: vadi, göl, dağlar ----------------
+CR = (X0 - OUTER, Y0 - OUTER, X1 + OUTER, Y1 + OUTER)
+LAKE = (-40.0, 600.0, 430.0, 205.0)  # merkez x, y, yarıçaplar
+WATER_Z = -2.6
+
+
+def rect_dist(x, y, r):
+    return math.hypot(max(r[0] - x, 0, x - r[2]), max(r[1] - y, 0, y - r[3]))
+
+
+def smoothstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def terrain_h(x, y):
+    d = rect_dist(x, y, CR)
+    if d <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
+        return -0.05
+    n = mnoise.fractal(V((x / 520, y / 520, 0.3)), 0.55, 2.1, 5)
+    ridge = 1 - abs(mnoise.noise(V((x / 280, y / 280, 1.7))))
+    mount = smoothstep(80, 560, d) * (70 + 160 * (n * 0.5 + 0.5) + 170 * ridge ** 3)
+    e = ((x - LAKE[0]) / LAKE[2]) ** 2 + ((y - LAKE[1]) / LAKE[3]) ** 2
+    mount *= 0.15 + 0.85 * smoothstep(1.2, 4.5, e)  # göl kıyısı alçak, dağlar geride
+    h = -1.8 * smoothstep(0, 40, d) + mount + 3 * (n * 0.5 + 0.5)
+    k = smoothstep(0.7, 1.25, e)
+    return h * k - 12.0 * (1 - k)
+
+
+def axis(lo, hi, step, far):
+    a = [lo]
+    while a[-1] < hi:
+        a.append(min(hi, a[-1] + step))
+    left, right = [], []
+    st = step
+    x = lo
+    while x > -far:
+        st *= 1.18
+        x -= st
+        left.append(x)
+    st = step
+    x = hi
+    while x < far:
+        st *= 1.18
+        x += st
+        right.append(x)
+    return left[::-1] + a + right
+
+
+AX = axis(CR[0] - 70, CR[2] + 70, 12.0, 2600)
+AY = axis(CR[1] - 70, CR[3] + 70, 12.0, 2600)
+terr = Builder()
+tb = terr.bm
+H = [[terrain_h(x, y) for x in AX] for y in AY]
+VG = [[tb.verts.new((x, y, H[j][i])) for i, x in enumerate(AX)] for j, y in enumerate(AY)]
+tree_spots = []
+for j in range(len(AY) - 1):
+    for i in range(len(AX) - 1):
+        xs, ys = (AX[i], AX[i + 1]), (AY[j], AY[j + 1])
+        if xs[0] >= CR[0] + 1 and xs[1] <= CR[2] - 1 and ys[0] >= CR[1] + 1 and ys[1] <= CR[3] - 1:
+            continue  # şehrin altı görünmez
+        hs = (H[j][i], H[j][i + 1], H[j + 1][i + 1], H[j + 1][i])
+        hm = sum(hs) / 4
+        slope = (max(hs) - min(hs)) / max(xs[1] - xs[0], ys[1] - ys[0])
+        cx, cy = (xs[0] + xs[1]) / 2, (ys[0] + ys[1]) / 2
+        jit = mnoise.noise(V((cx / 90, cy / 90, 4.2))) * 40
+        if hm < WATER_Z + 1.2 and hm > -9:
+            m = T_SAND
+        elif hm > 235 + jit:
+            m = T_SNOW
+        elif slope > 0.85 or hm > 150 + jit:
+            m = T_ROCK
+        elif mnoise.noise(V((cx / 160, cy / 160, 8.0))) > 0.42:
+            m = T_DRY
+        else:
+            m = T_GRASS
+        f = tb.faces.new((VG[j][i], VG[j][i + 1], VG[j + 1][i + 1], VG[j + 1][i]))
+        f.material_index = terr._mi(m)
+        f.smooth = True
+        d = rect_dist(cx, cy, CR)
+        if (m is T_GRASS and 15 < d < 700 and slope < 0.6 and hm > WATER_Z + 2
+                and not any(rect_dist(cx, cy, P) < 6 for P in PLAZAS)):
+            tree_spots.append((cx, cy, hm))
+rng2 = random.Random(5)
+rng2.shuffle(tree_spots)
+for x, y, hm in tree_spots[:300]:
+    x += rng2.uniform(-4, 4)
+    y += rng2.uniform(-4, 4)
+    tree(x, y, rng2.uniform(1.1, 1.9), terrain_h(x, y) - 0.3)
+terr.build("Terrain", parent=root, weighted=False)
+wat = Builder()
+wat.poly([(LAKE[0] - LAKE[2] * 1.4, LAKE[1] - LAKE[3] * 1.4, WATER_Z), (LAKE[0] + LAKE[2] * 1.4, LAKE[1] - LAKE[3] * 1.4,
+                                                                          WATER_Z),
+          (LAKE[0] + LAKE[2] * 1.4, LAKE[1] + LAKE[3] * 1.4, WATER_Z),
+          (LAKE[0] - LAKE[2] * 1.4, LAKE[1] + LAKE[3] * 1.4, WATER_Z)], [(0, 1, 2, 3)], WATER)
+wat.build("Lake", parent=root, weighted=False)
+print("ARAZI", len(AX), "x", len(AY), "AGAC", min(300, len(tree_spots)))
+
 slab.build("Sidewalk", parent=root, weighted=False)
 grass.build("Grass", parent=root, weighted=False)
 lotb.build("Lots", parent=root, weighted=False)
@@ -849,6 +1070,15 @@ def rect3(r):
     return [round(x0, 2), round(-y1, 2), round(x1, 2), round(-y0, 2)]
 
 
+# Harita için kaba yükselti ızgarası (three koordinatları, satır = z)
+TG_N, TG_PAD = 72, 260
+tgx0, tgx1 = CR[0] - TG_PAD, CR[2] + TG_PAD
+tgy0, tgy1 = CR[1] - TG_PAD, CR[3] + TG_PAD
+terrain_json = {"x0": round(tgx0, 1), "z0": round(-tgy1, 1), "dx": round((tgx1 - tgx0) / (TG_N - 1), 3),
+                "dz": round((tgy1 - tgy0) / (TG_N - 1), 3), "n": TG_N, "water": WATER_Z,
+                "h": [round(terrain_h(tgx0 + (tgx1 - tgx0) * i / (TG_N - 1), tgy1 - (tgy1 - tgy0) * j / (TG_N - 1)))
+                      for j in range(TG_N) for i in range(TG_N)]}
+
 segs_json = []
 for s in SEGS:
     e = {"pts": [t3(p) for p in s["pts"]], "len": round(s["len"], 2), "next": s["next"],
@@ -875,9 +1105,18 @@ city = {
                  "yaw": round(math.atan2(s["dir"].x, -s["dir"].y), 4)} for s in SIGNALS],
     "lots": [{"id": i, "rect": rect3(L["rect"]),
               "center": t3(((L["rect"][0] + L["rect"][2]) / 2, (L["rect"][1] + L["rect"][3]) / 2)),
-              "entry": t3(L["entry"]), "yaw": round(math.atan2(L["dir"].x, -L["dir"].y), 4)}
+              "entry": t3(L["entry"]), "yaw": round(math.atan2(L["dir"].x, -L["dir"].y), 4),
+              "machine": t3(L["machine"])}
              for i, L in enumerate(LOTS)],
+    # Seyir terasları: yaw = manzaraya bakış yönü (three)
+    "views": [{"id": i, "name": v["name"], "rect": rect3(v["plaza"]), "center": t3(v["center"]),
+               "yaw": round(math.atan2(-v["dir"].x, v["dir"].y), 4),
+               "road": {"a": t3(v["node"]), "b": t3(v["center"])}} for i, v in enumerate(VIEWS)],
+    "lake": {"c": t3((LAKE[0], LAKE[1])), "rx": LAKE[2], "rz": LAKE[3]},
+    "terrain": terrain_json,
     "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],
+    "map_bounds": [round(min(X0 - SW, *(P[0] for P in PLAZAS)) - 10, 1), round(-max(Y1 + SW, *(P[3] for P in PLAZAS)) - 10, 1),
+                   round(max(X1 + SW, *(P[2] for P in PLAZAS)) + 10, 1), round(-min(Y0 - SW, *(P[1] for P in PLAZAS)) + 10, 1)],
 }
 with open(os.path.join(lib.ASSETS, "city.json"), "w") as f:
     json.dump(city, f, separators=(",", ":"))
