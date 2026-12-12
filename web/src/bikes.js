@@ -7,7 +7,8 @@
 //   top      son hız (m/s)            accel  kalkış ivmesi (m/s², 1. vites)
 //   brake    fren (m/s²)              agility yatış yayı (rad/s; yüksek = çevik)
 //   maxLean  en büyük yatış (°)        cgB/cgH ağırlık merkezi: arka akstan ileri / yerden (m)
-//   redline, idle  devir              engine ses karakteri: vtwin | i4 | v4 | twin
+//   redline, idle  devir              engine ses karakteri: vtwin | i4 | v4 | twin | single
+// quad: ATV (dört teker, yatmaz; maxLean yalnız otopilotun yanal ivme sınırı)
 
 export const BIKES = [
   {
@@ -34,6 +35,10 @@ export const BIKES = [
     id: "chopper", name: "Chopper", kind: "Cruiser", color: "#d2452e", cc: 1450, hp: 70, kg: 290,
     phys: { top: 47, accel: 6.2, brake: 10, agility: 4.6, maxLean: 34, cgB: 0.8, cgH: 0.6, redline: 5600, idle: 850, engine: "vtwin" },
   },
+  {
+    id: "atv", name: "ATV 450", kind: "Arazi (ATV)", color: "#d99a0b", cc: 449, hp: 42, kg: 175, quad: true,
+    phys: { top: 30, accel: 7.4, brake: 10.5, agility: 6, maxLean: 36, cgB: 0.56, cgH: 0.64, redline: 10500, idle: 1500, engine: "single" },
+  },
 ];
 
 /** Garajdaki çubuklar için 0..1 puanlar (katalog içinde göreli). */
@@ -43,7 +48,7 @@ export function ratings(b) {
   return {
     "Hız": clamp(p.top / 84),
     "İvme": clamp((p.accel - 4) / 7),
-    "Viraj": clamp(((p.maxLean - 30) / 22) * 0.55 + ((p.agility - 4) / 4.6) * 0.45),
+    "Viraj": b.quad ? 0.55 : clamp(((p.maxLean - 30) / 22) * 0.55 + ((p.agility - 4) / 4.6) * 0.45),
     "Ön kaldırma": clamp((p.accel * p.cgH) / (9.81 * p.cgB) - 0.15),
   };
 }

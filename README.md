@@ -108,6 +108,20 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 | Pan*gale V4 | Superbike | en güçlü ve hızlı; kendiliğinden kalkmaya hazır (V4) |
 | Hay*busa | Hyperbike | uzun ve ağır: düzde çok hızlı, virajda tembel |
 | Chopper | Cruiser | ağır, az yatar, V-twin |
+| ATV 450 | Arazi (ATV) | dört teker, yatmaz; ön tekerler döner, gövde viraja karşı yalpalar; toprakta en az yavaşlayan |
+
+**Geri vites:** dururken fren (S / ↓) basılı tutulunca ~0,5 sn sonra geri
+vites girer (göstergede **R**); fren geri iter, gaz önce frenler, durunca
+ileri vitese döner. ATV geri 16 km/s, motor yürüme hızında gider.
+
+**Açık arazi:** şehrin kuzeyinden tepelere uzanan otlu yamaçlarda
+(x −360…440, z 326…505) yol dışına serbestçe çıkılır. Yalnız çok dik
+yamaç, ağaç, ev ve bölge sınırı durdurur. Toprak ve çimen motoru
+yavaşlatır; ATV pek etkilenmez. Girişlerde "AÇIK ARAZİ" tabelası var,
+haritada taralı turuncu alan. Bölge `web/src/city.js` → `OFFROAD`.
+
+**Tepe Meydanı:** başkan Adrian Padros'un heykelinin yanında artık el ele
+tuttuğu, altın taçlı **Kraliçem** duruyor; ortak kaidede iki plaket.
 
 Modeller ve kaplamalar özgün, düşük poligonlu yorumlardır; logo ya da marka
 yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
@@ -284,6 +298,11 @@ durur. Haritada bir noktaya ya da listedeki satıra dokununca o nokta hedef
 olur (turuncu): küçük harita kenarında yön oku ve mesafe çıkar, şehirde
 noktaların üstünde damla işareti durur. Hedefe girince "Vardın" yazar.
 *En yakın yıkama* / *En yakın teras* en yakını seçer. M ya da Esc kapatır.
+Harita sürüklenir; fare tekerleği, iki parmak, sağdaki +/− düğmeleri ya da
++ / − tuşlarıyla yakınlaşır (14×'e kadar). Yükselti gölgesi ve 10/50 m eş
+yükselti eğrileri, binalar, parklar, yakında ağaçlar, bölge adları (Göl,
+Tepe Mahallesi, meydanlar), açık arazi alanı, ölçek çubuğu ve kuzey oku
+çizilir. "Konumum" düğmesi motora yakınlaşır, köşeli düğme tümünü gösterir.
 
 **Kirlenme ve yıkama.** Motor sürdükçe kirlenir: tekerlekler, egzoz ve alt
 gövde daha hızlı (`web/src/dirt.js`, köşe noktası başına kir/köpük/ıslaklık;
@@ -344,6 +363,7 @@ yollar (`tools/log.txt`). `pmg.simulate(sn)` oyunu çizmeden hızlı simüle ede
 ./build-assets.sh            # Blender 4.4+ (5.3 ile sınandı)
 ./build-assets.sh --preview  # renders/ altına önizlemeler + renders/motorlar.jpg
 blender -b -P blender/sport.py -- mt25   # tek motor
+blender -b -P blender/atv.py             # ATV (assets/atv.glb)
 blender -b -P blender/scene.py   # vitrin: altı motor başlangıç ızgarasında
 python3 tools/icons.py           # renderlardan web simgeleri ve kapak
 blender blender/pmg_sahne.blend  # sahneyi Blender'da açmak için

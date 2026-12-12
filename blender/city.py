@@ -1364,6 +1364,7 @@ WIN_D = mat("House_Window", (0.04, 0.05, 0.07), rough=0.2)
 WIN_L = mat("House_Window_Lit", (1, 0.8, 0.5), emit=(1, 0.72, 0.38), strength=1.6)
 TANK = mat("Water_Tank", (0.08, 0.1, 0.14), rough=0.5)
 FLAG = mat("Flag_Yellow", (1, 0.8, 0.0), rough=0.7)
+GOLD = mat("Gold", (0.95, 0.68, 0.22), metal=1.0, rough=0.22)
 HAY = mat("Hay", (0.6, 0.47, 0.17), rough=0.95)
 SURF_M = {"asphalt": ASPHALT, "bridge": ASPHALT, "cobble": COBBLE, "dirt": DIRT_R, "wood": WOOD}
 
@@ -1640,17 +1641,37 @@ for P in PADS:
         xprop.cyl(c + Z * z, c + Z * (z + 0.35), ri, m=CURB_M, seg=32)
         xprop.cyl(c + Z * (z + 0.35), c + Z * (z + 0.4), ri - 0.35, m=GRASS, seg=32)
         SOLIDS.append(((c.x - ri, c.y - ri, c.x + ri, c.y + ri), [ri, ri, ri, ri]))
-        # Başkanın heykeli: kaide + bronz figür, kolu şehri gösterir (kuzey)
+        # Başkanın heykeli ve yanında Kraliçem: ortak kaide, el ele bronz figürler.
+        # Başkan (doğuda) kolunu şehre uzatır (kuzey); Kraliçem altın taçlı.
         z0 = z + 0.4
-        xprop.box(c + Z * (z0 + 1.3), (2.2, 2.2, 2.6), STONE_W)
+        xprop.box(c + Z * (z0 + 1.3), (3.8, 2.2, 2.6), STONE_W)
         z1 = z0 + 2.6
+        A = c + V((0.55, 0, 0))  # Başkan
         for sx in (-0.2, 0.2):
-            xprop.cyl(c + V((sx, 0, z1)), c + V((sx * 0.8, 0, z1 + 1.05)), 0.15, 0.13, m=BRONZE, seg=10)
-        xprop.cyl(c + V((0, 0, z1 + 1.0)), c + V((0, 0, z1 + 1.8)), 0.33, 0.29, m=BRONZE, seg=12)
-        xprop.sphere(c + V((0, 0, z1 + 2.05)), 0.21, BRONZE, seg=12, rings=8)
-        xprop.cyl(c + V((0.36, 0, z1 + 1.72)), c + V((0.5, 0.75, z1 + 2.35)), 0.09, m=BRONZE, seg=8)  # şehri gösteren kol
-        xprop.cyl(c + V((-0.36, 0, z1 + 1.72)), c + V((-0.42, 0.05, z1 + 1.05)), 0.09, m=BRONZE, seg=8)
-        xprop.cyl(c + V((0, 0, z1 + 1.0)), c + V((0, 0, z1 + 0.6)), 0.36, 0.42, m=BRONZE, seg=12)  # ceket eteği
+            xprop.cyl(A + V((sx, 0, z1)), A + V((sx * 0.8, 0, z1 + 1.05)), 0.15, 0.13, m=BRONZE, seg=10)
+        xprop.cyl(A + V((0, 0, z1 + 1.0)), A + V((0, 0, z1 + 1.8)), 0.33, 0.29, m=BRONZE, seg=12)
+        xprop.sphere(A + V((0, 0, z1 + 2.05)), 0.21, BRONZE, seg=12, rings=8)
+        xprop.cyl(A + V((0.36, 0, z1 + 1.72)), A + V((0.5, 0.75, z1 + 2.35)), 0.09, m=BRONZE, seg=8)  # şehri gösteren kol
+        HAND = c + V((-0.02, 0.12, z1 + 1.08))  # el ele tuttukları nokta
+        xprop.cyl(A + V((-0.33, 0, z1 + 1.72)), HAND + V((0.05, 0, 0)), 0.085, m=BRONZE, seg=8)
+        xprop.cyl(A + V((0, 0, z1 + 1.0)), A + V((0, 0, z1 + 0.6)), 0.36, 0.42, m=BRONZE, seg=12)  # ceket eteği
+        K = c + V((-0.6, 0, 0))  # Kraliçem
+        xprop.cyl(K + V((0, 0, z1)), K + V((0, 0, z1 + 1.02)), 0.46, 0.19, m=BRONZE, seg=16)  # uzun etek
+        xprop.cyl(K + V((0, 0, z1 + 0.98)), K + V((0, 0, z1 + 1.2)), 0.19, 0.17, m=BRONZE, seg=14)  # bel
+        xprop.cyl(K + V((0, 0, z1 + 1.18)), K + V((0, 0, z1 + 1.55)), 0.18, 0.23, m=BRONZE, seg=14)  # göğüs
+        xprop.cyl(K + V((0, 0, z1 + 1.53)), K + V((0, 0, z1 + 1.68)), 0.065, m=BRONZE, seg=10)  # boyun
+        xprop.sphere(K + V((0, 0.01, z1 + 1.83)), 0.165, BRONZE, seg=12, rings=8)
+        xprop.sphere(K + V((0, -0.06, z1 + 1.66)), 1.0, BRONZE, seg=12, rings=8, sc=(0.19, 0.12, 0.3))  # uzun saç
+        xprop.cyl(K + V((0.22, 0, z1 + 1.48)), HAND - V((0.05, 0, 0)), 0.065, m=BRONZE, seg=8)  # Başkanın elini tutan kol
+        xprop.cyl(K + V((-0.22, 0, z1 + 1.48)), K + V((-0.42, 0.18, z1 + 1.12)), 0.065, m=BRONZE, seg=8)
+        xprop.sphere(K + V((-0.44, 0.24, z1 + 1.12)), 0.11, GOLD, seg=10, rings=6)  # gül demeti
+        xprop.sphere(HAND, 0.075, BRONZE, seg=8, rings=6)
+        # altın taç: halka + beş sivri uç
+        xprop.cyl(K + V((0, 0, z1 + 1.94)), K + V((0, 0, z1 + 2.01)), 0.135, m=GOLD, seg=16)
+        for k in range(5):
+            a = 2 * math.pi * k / 5 + math.pi / 2
+            q = K + V((math.cos(a) * 0.12, math.sin(a) * 0.12, z1 + 2.0))
+            xprop.cyl(q, q + V((0, 0, 0.1)), 0.03, 0.004, m=GOLD, seg=6)
         # bayrak direği
         fp = c + V((ri - 1.0, -ri + 1.0, 0))
         xprop.cyl(fp + Z * (z + 0.4), fp + Z * (z + 9.5), 0.07, 0.05, m=POLE, seg=8)

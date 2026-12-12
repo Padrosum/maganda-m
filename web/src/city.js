@@ -185,6 +185,10 @@ export class City {
 // Dışarıda kordon, tepe yolu, iskele, toprak yol: ribbons [{pts:[[x,z,y]..], hw, surf, cap}]
 // ve meydanlar pads [{c, r, y}]. Motor yalnız bunların üstünde gidebilir.
 const RC = 20;
+// Açık arazi: yol dışına çıkılabilen bölge (şehrin kuzeyi, tepelere uzanan
+// otlu yamaçlar). [x0, z0, x1, z1]; city.json'da "offroad" varsa o kullanılır.
+export const OFFROAD = [[-360, 326, 440, 505]];
+const STEEP = 0.8; // bundan dik yamaç (tan) duvar gibi kaydırır
 
 export class Ground {
   constructor(data) {
@@ -211,6 +215,13 @@ export class Ground {
     });
     this.surf = "asphalt";
     this.tg = data.tgrid || null;
+    this.offroad = data.offroad || OFFROAD;
+  }
+
+  /** Açık arazideki dikdörtgen (pad: kenardan içeri pay) ya da null */
+  offroadAt(x, z, pad = 0) {
+    for (const r of this.offroad) if (x > r[0] + pad && x < r[2] - pad && z > r[1] + pad && z < r[3] - pad) return r;
+    return null;
   }
 
   /** Görünen arazinin yüksekliği (glb ağının düğümleri ve üçgenleri). */
@@ -307,6 +318,30 @@ export class Ground {
    */
   contain(x, z, r = 0.45) {
     if (this.inFlat(x, z)) return null;
+    // Açık arazi: serbest; yalnız çok dik yamaç ve bölge sınırı kaydırır
+    const oz = this.offroadAt(x, z, -6);
+    if (oz) {
+      const inside = this.offroadAt(x, z, r);
+      if (!inside) {
+        // yola çıkıyorsa (tepe yolu) sınır yok
+        const q = this.nearest(x, z);
+        if (q && q.out < 0) return null;
+        const cx = Math.max(oz[0] + r, Math.min(oz[2] - r, x)), cz = Math.max(oz[1] + r, Math.min(oz[3] - r, z));
+        const dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz) || 1;
+        if (z < oz[1] + r) return null; // şehir tarafı açık
+        return { x: cx, z: cz, nx: dx / d, nz: dz / d };
+      }
+      const e = 0.6, h0 = this.terrainAt(x, z);
+      const gx = (this.terrainAt(x + e, z) - h0) / e, gz = (this.terrainAt(x, z + e) - h0) / e;
+      const sl = Math.hypot(gx, gz);
+      if (sl > STEEP) {
+        const q = this.nearest(x, z);
+        if (q && q.out < 0) return null;
+        const nx = -gx / sl, nz = -gz / sl; // yokuş aşağı
+        return { x: x + nx * 0.25, z: z + nz * 0.25, nx, nz };
+      }
+      return null;
+    }
     let best = null;
     for (const p of this.pads) {
       const dx = x - p.c[0], dz = z - p.c[1], d = Math.hypot(dx, dz) || 1e-6;
