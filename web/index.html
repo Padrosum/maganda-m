@@ -114,20 +114,28 @@
     </div>
 
     <div id="map" hidden>
-      <canvas aria-label="Şehir haritası"></canvas>
+      <div class="map-view">
+        <canvas aria-label="Şehir haritası"></canvas>
+        <div class="map-zoom">
+          <button class="chip map-zoom-in" aria-label="Yakınlaş"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button>
+          <button class="chip map-zoom-out" aria-label="Uzaklaş"><svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg></button>
+          <button class="chip map-me" aria-label="Konumum"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg></button>
+          <button class="chip map-all" aria-label="Tüm harita"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg></button>
+        </div>
+      </div>
       <aside class="map-side">
         <div class="map-head">
           <h2>Harita</h2>
           <button id="map-close" class="chip" aria-label="Haritayı kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="map-sub">Yıkama yerleri, seyir terasları ve Kara Panter Tekel. Birine dokun, hedef olsun.</p>
+        <p class="map-sub">Yıkama yerleri, seyir terasları, açık arazi ve Kara Panter Tekel. Birine dokun, hedef olsun. Sürükle, tekerlek ya da iki parmakla yakınlaş.</p>
         <div class="wash-list"></div>
         <div class="map-actions">
           <button id="map-nearest" class="primary">En yakın yıkama</button>
           <button id="map-view">En yakın teras</button>
           <button id="map-clear">Hedefi kaldır</button>
         </div>
-        <p class="keys map-keys">M ya da Esc kapatır</p>
+        <p class="keys map-keys">M ya da Esc kapatır · + / − yakınlaştırır</p>
       </aside>
     </div>
 

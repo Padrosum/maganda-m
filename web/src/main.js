@@ -25,7 +25,7 @@ import { Walk } from "./walk.js";
 import { Ragdoll } from "./ragdoll.js";
 import { Sfx } from "./sfx.js";
 import { view, pt, onView, setFlip, askMotion, isIOS } from "./orient.js";
-import { Billboards, billboardSpots, teaSigns, statuePlaques } from "./billboards.js";
+import { Billboards, billboardSpots, teaSigns, statuePlaques, offroadSigns } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
 import { Animals } from "./animals.js";
 import { detailCity } from "./textures.js";
@@ -264,6 +264,9 @@ const sfx = new Sfx(engine);
 new Billboards(scene, renderer, billboardSpots(cityData));
 teaSigns(scene, cityData.views || []);
 statuePlaques(scene, cityData.pads || []);
+// Açık arazi girişleri: tepe yolunun başı ve Dağ Terası'nın yanı (şehre bakar)
+offroadSigns(scene, cityMap.ground.offroad.flatMap((r) => [[r[0] + 520, r[1] + 9], [r[0] + 270, r[1] + 32]])
+  .map(([x, z]) => ({ x, z, y: cityMap.ground.terrainAt(x, z) - 0.1, yaw: Math.PI })));
 const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 30 : 56, shadows: !mobile, far: mobile ? 110 : 180 });
 crowd.camera = camera;
 const roachLot = (() => {
@@ -375,7 +378,7 @@ function iconTexture(P, target) {
 }
 const POIS = makePois(cityMap);
 const pinMats = {};
-for (const kind of ["wash", "view", "shop"]) {
+for (const kind of ["wash", "view", "shop", "offroad"]) {
   const P = { kind };
   pinMats[kind] = new THREE.SpriteMaterial({ map: iconTexture(P, false), sizeAttenuation: false, depthWrite: false });
   pinMats[kind + "T"] = new THREE.SpriteMaterial({ map: iconTexture(P, true), sizeAttenuation: false, depthWrite: false });
@@ -388,7 +391,7 @@ onShopLogo(() => {
 });
 const pins = POIS.map((P) => {
   const sp = new THREE.Sprite(pinMats[P.kind]);
-  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" ? 6.8 : 5), P.center[1]);
+  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" ? 6.8 : P.kind === "offroad" ? 7 : 5), P.center[1]);
   sp.scale.setScalar(0.045);
   sp.renderOrder = 5;
   scene.add(sp);
@@ -440,6 +443,7 @@ function checkPois() {
     if (hit) bigMap.setTarget(null);
     if (P.kind === "wash") toast(P.name, hit ? "Vardın. Dur ve motordan in" : "Motor yıkama");
     else if (P.kind === "shop") toast(P.name, hit ? "Vardın! Buz gibi bira içeride" : "Tekel bayii · 7/24");
+    else if (P.kind === "offroad") toast(P.name, hit ? "Vardın. Yol dışına çık, tepelere tırman" : "Yol dışı serbest, ATV'ye uygun");
     else toast(P.name, hit ? "Vardın. Manzaranın tadını çıkar" : "Seyir terası");
   }
   lastPoi = P || null;
@@ -482,7 +486,7 @@ function startWash() {
   engine.mute(true);
   // Motoru tentenin altına, yola bakar biçimde park et; sürücü iner, motor yan sehpada
   bike.place(washLot.center[0], washLot.center[1], washLot.yaw + Math.PI);
-  bike.leanNode.rotation.z = 0.1;
+  bike.leanNode.rotation.z = bike.quad ? 0 : 0.1;
   setRider(false);
   $("hud").hidden = true;
   $("touch").hidden = true;
@@ -497,7 +501,8 @@ function startWalk() {
   input.release();
   engine.mute(true);
   bike.speed = 0;
-  bike.leanNode.rotation.z = 0.1; // yan sehpa
+  bike.reverse = false;
+  bike.leanNode.rotation.z = bike.quad ? 0 : 0.1; // yan sehpa (ATV düz durur)
   setRider(false);
   $("hud").hidden = true;
   $("touch").hidden = true;
@@ -771,6 +776,8 @@ addEventListener("keydown", (e) => {
     if (e.code === "ArrowRight") cycle(1);
   } else if (mode === "map") {
     if (e.code === "Escape" || e.code === "KeyM") closeMap();
+    else if (e.code === "Equal" || e.code === "NumpadAdd") bigMap.zoomBy(1.6);
+    else if (e.code === "Minus" || e.code === "NumpadSubtract" || e.code === "Slash") bigMap.zoomBy(1 / 1.6);
   } else if (mode === "walk") {
     if (e.code === "KeyH") playerHorn(); // diğer yürüme tuşlarını Walk işler
   } else if (e.code === "KeyM") openMap();
@@ -946,6 +953,10 @@ const buzz = (p) => { if (mode === "ride" && navigator.vibrate) navigator.vibrat
 function handleEvents() {
   for (const e of bike.events) {
     if (e === "shift") { engine.shift(); buzz(8); }
+    else if (e === "reverse") {
+      buzz(15);
+      if (!store.get("reverse")) { store.set("reverse", 1); toast("Geri vites", "Fren basılıyken geri gider, gaz verince ileri"); }
+    }
     else if (e === "land") { engine.thump(0.5); buzz(20); kick = 1; }
     else if (e === "hit") { engine.thump(0.3); buzz(30); kick = 0.6; }
     else if (e === "crash") {
@@ -1001,12 +1012,12 @@ function step(dt) {
   const p = bike.object.position;
   // Binalar, ağaçlar, katı eşyalar ve trafikteki araçlar: dışarı it, yana kaydır.
   // Kaldırıma ve parka çıkılabilir; yol kenarı (kind "edge") yalnız kaydırır.
-  const wall = cityMap.collideBike(p.x, p.z) || traffic.collide(p.x, p.z);
+  const wall = cityMap.collideBike(p.x, p.z, bike.radius) || traffic.collide(p.x, p.z, bike.radius - 0.05);
   if (wall) {
     p.x = wall.x;
     p.z = wall.z;
     if (bike.speed > 2 && !bike.crashed) {
-      const vx = -Math.sin(bike.yaw) * bike.speed, vz = -Math.cos(bike.yaw) * bike.speed;
+      const vx = -Math.sin(bike.yaw) * bike.speed * bike.dir, vz = -Math.cos(bike.yaw) * bike.speed * bike.dir;
       let rx = vx, rz = vz;
       if (wall.car) { rx -= wall.car[0]; rz -= wall.car[1]; }
       const close = -(rx * wall.nx + rz * wall.nz);
@@ -1051,6 +1062,7 @@ function followGround(dt) {
   const fx = -Math.sin(bike.yaw), fz = -Math.cos(bike.yaw);
   const y = cityMap.groundAt(p.x, p.z);
   surface = cityMap.ground.surf;
+  bike.rough = surface === "dirt" || surface === "grass" ? 1 : surface === "cobble" ? 0.25 : 0;
   const yF = cityMap.groundAt(p.x + fx * 0.8, p.z + fz * 0.8), yB = cityMap.groundAt(p.x - fx * 0.8, p.z - fz * 0.8);
   const g = Math.max(-0.4, Math.min(0.4, (yF - yB) / 1.6));
   bike.grade = bike.crashed ? 0 : g;
@@ -1095,8 +1107,8 @@ const ARC = (t0, t1) => {
 };
 function drawHud() {
   $("kmh").textContent = Math.round(bike.speed * 3.6);
-  const n = bike.speed < 0.5 && bike.gear === 1;
-  $("gear").textContent = n ? "N" : bike.gear;
+  const n = bike.speed < 0.5 && bike.gear === 1 && !bike.reverse;
+  $("gear").textContent = bike.reverse ? "R" : n ? "N" : bike.gear;
   $("gear").classList.toggle("n", n);
   const rr = bike.rpm / bike.phys.redline;
   const lit = Math.round(rr * 24);

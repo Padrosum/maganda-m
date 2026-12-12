@@ -1,11 +1,12 @@
 #!/bin/sh
-# Blender varlıklarını yeniden üretir: assets/*.glb (6 motor, şehir, trafik araçları), city.json, track.json
+# Blender varlıklarını yeniden üretir: assets/*.glb (6 motor + ATV, şehir, trafik araçları), city.json, track.json
 # Önizleme için: ./build-assets.sh --preview  (renders/ altına PNG)
 set -e
 cd "$(dirname "$0")"
-BIKES="chopper zx6r zx4rr mt25 panigale hayabusa"
+BIKES="chopper zx6r zx4rr mt25 panigale hayabusa atv"
 blender -b -P blender/chopper.py
 blender -b -P blender/sport.py
+blender -b -P blender/atv.py
 blender -b -P blender/city.py
 blender -b -P blender/cars.py
 blender -b -P blender/tekel.py -- --logo

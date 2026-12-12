@@ -211,8 +211,8 @@ export function teaSigns(scene, views) {
   }
 }
 
-/** Tepe Meydanı'ndaki heykelin kaidesine iki yüzlü plaket */
-export function statuePlaques(scene, pads) {
+/** Pirinç plaket dokusu: üst satır, ad, alt satır */
+function plaqueTex(top, name, sub) {
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 256;
@@ -226,26 +226,88 @@ export function statuePlaques(scene, pads) {
     g.fillStyle = "#f3d58e";
     g.textAlign = "center";
     g.font = `600 40px "Barlow Condensed", system-ui, sans-serif`;
-    g.fillText("BAŞKAN", 256, 74);
-    g.font = `700 74px "Barlow Condensed", system-ui, sans-serif`;
-    g.fillText("ADRIAN PADROS", 256, 150);
+    g.fillText(top, 256, 74);
+    fitText(g, name, 256, 150, 440, 74, 700);
     g.font = `500 34px "Barlow Condensed", system-ui, sans-serif`;
-    g.fillText("Motoriçe'ye selam olsun", 256, 206);
+    g.fillText(sub, 256, 206);
   };
   draw();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   document.fonts?.ready.then(() => { draw(); t.needsUpdate = true; });
-  const mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, metalness: 0.6 });
-  const geo = new THREE.PlaneGeometry(1.7, 0.85);
-  for (const p of pads) {
-    if (!p.island) continue;
-    for (const side of [1, -1]) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(p.c[0], p.y + 1.9, p.c[1] + side * 1.115);
-      m.rotation.y = side > 0 ? 0 : Math.PI;
-      scene.add(m);
+  return t;
+}
+
+/** Tepe Meydanı'ndaki ortak kaideye iki yüzlü plaketler: Başkan ve Kraliçem */
+export function statuePlaques(scene, pads) {
+  const items = [
+    { x: 0.95, map: plaqueTex("BAŞKAN", "ADRIAN PADROS", "Motoriçe'ye selam olsun") },
+    { x: -0.95, map: plaqueTex("MOTORİÇE'NİN", "KRALİÇEM", "Başkanın gönlünün sultanı") },
+  ];
+  const geo = new THREE.PlaneGeometry(1.6, 0.8);
+  for (const it of items) {
+    const mat = new THREE.MeshStandardMaterial({ map: it.map, roughness: 0.4, metalness: 0.6 });
+    for (const p of pads) {
+      if (!p.island) continue;
+      for (const side of [1, -1]) {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(p.c[0] + it.x, p.y + 1.9, p.c[1] + side * 1.115);
+        m.rotation.y = side > 0 ? 0 : Math.PI;
+        scene.add(m);
+      }
     }
+  }
+}
+
+/** Açık arazi tabelası: iki direkli ahşap pano */
+export function offroadSigns(scene, spots) {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext("2d");
+  const draw = () => {
+    g.fillStyle = "#5a3a1c";
+    g.fillRect(0, 0, 512, 256);
+    g.fillStyle = "rgba(0,0,0,.18)";
+    for (let y = 0; y < 256; y += 32) g.fillRect(0, y, 512, 3); // tahta araları
+    g.strokeStyle = "#f2b705";
+    g.lineWidth = 8;
+    g.strokeRect(12, 12, 488, 232);
+    g.fillStyle = "#f2b705";
+    g.textAlign = "center";
+    fitText(g, "AÇIK ARAZİ", 256, 112, 440, 96, 800);
+    g.fillStyle = "#fff3d6";
+    g.font = `600 34px ${FONT}`;
+    g.fillText("Yol dışı serbest · ATV'ye uygun", 256, 172);
+    g.font = `500 26px ${FONT}`;
+    g.fillText("Ağaçlara ve evlere dikkat", 256, 214);
+  };
+  draw();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  document.fonts?.ready.then(() => { draw(); t.needsUpdate = true; });
+  const board = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 });
+  const wood = new THREE.MeshStandardMaterial({ color: "#3b2715", roughness: 0.9 });
+  const post = new THREE.CylinderGeometry(0.07, 0.08, 3.2, 8);
+  const plane = new THREE.PlaneGeometry(3.0, 1.5);
+  const back = new THREE.BoxGeometry(3.1, 1.6, 0.06);
+  for (const s of spots) {
+    const grp = new THREE.Group();
+    grp.position.set(s.x, s.y, s.z);
+    grp.rotation.y = s.yaw;
+    for (const sx of [-1.3, 1.3]) {
+      const m = new THREE.Mesh(post, wood);
+      m.position.set(sx, 1.6, 0);
+      grp.add(m);
+    }
+    const b = new THREE.Mesh(back, wood);
+    b.position.set(0, 2.35, -0.035);
+    grp.add(b);
+    const f = new THREE.Mesh(plane, board);
+    f.position.set(0, 2.35, 0.001);
+    grp.add(f);
+    scene.add(grp);
   }
 }
 

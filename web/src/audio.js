@@ -6,6 +6,7 @@
 
 const FIRING = {
   vtwin: [0, 315],
+  single: [0], // tek silindir (ATV): tok, seyrek patlama
   twin: [0, 180],
   i4: [0, 180, 360, 540],
   v4: [0, 90, 290, 380],
@@ -62,7 +63,7 @@ export class EngineSound {
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
     const pulses = FIRING[this.type] ?? FIRING.vtwin;
-    const width = this.type === "vtwin" ? 0.0025 : this.type === "twin" ? 0.0018 : 0.0009;
+    const width = this.type === "vtwin" || this.type === "single" ? 0.0025 : this.type === "twin" ? 0.0018 : 0.0009;
     for (let i = 0; i < len; i++) {
       const ph = i / len;
       let v = -0.25;

@@ -6,7 +6,11 @@
 // Ön kaldırma: arka aks çevresinde yunuslama; itiş torku (a·h) ile yerçekimi
 // torku (g·b) yarışır. Sürücü geri yüklenince (lift) b kısalır. Denge
 // açısını (atan(b/h)) aşan motor devrilir.
-// Model hiyerarşisi blender/chopper.py ve blender/sport.py'de.
+// ATV (userData.quad): yatış yok; dönüş gidon geometrisinden (ω = v·tan(δ)/L),
+// yanal tutunmayla sınırlı; gövde viraj dışına hafif yatar, sürücü içe yaslanır.
+// Geri vites: dururken fren basılı tutulunca geri gidilir (motor ayakla,
+// ATV vitesle); gaz verince ileri.
+// Model hiyerarşisi blender/chopper.py, blender/sport.py ve blender/atv.py'de.
 import * as THREE from "three";
 
 const G = 9.81;
@@ -35,13 +39,22 @@ export class Bike {
       if (!o) throw new Error(`modelde ${n} yok`);
       return o;
     };
-    this.wheelF = find("Wheel_Front");
-    this.wheelR = find("Wheel_Rear");
-    this.steerNode = find("Steer");
-    this.steerQ0 = this.steerNode.quaternion.clone();
     let root = null;
     this.model.traverse((o) => { if (!root && o.userData?.pmg) root = o; });
     const ud = root?.userData || {};
+    this.quad = !!ud.quad;
+    if (this.quad) {
+      this.knuckles = [find("Knuckle_L"), find("Knuckle_R")];
+      this.wheelsF = [find("Wheel_FL"), find("Wheel_FR")];
+      this.wheelF = this.wheelsF[0];
+    } else {
+      this.wheelF = find("Wheel_Front");
+      this.wheelsF = [this.wheelF];
+    }
+    this.wheelR = find("Wheel_Rear");
+    this.steerNode = find("Steer");
+    this.steerQ0 = this.steerNode.quaternion.clone();
+    this.radius = this.quad ? 0.62 : 0.45; // çarpışma yarıçapı
     this.wheelbase = ud.wheelbase ?? 1.4;
     this.rF = ud.wheel_radius_front ?? 0.3;
     this.rR = ud.wheel_radius_rear ?? 0.32;
@@ -106,6 +119,15 @@ export class Bike {
     this.events = [];
     this.thB = this.balanceAngle;
     this.grade = 0;
+    this.rough = 0; // yüzey: 0 asfalt, 1 toprak/çim (main.js verir)
+    this.reverse = false;
+    this.revHold = 0;
+    this.latG = 0;
+  }
+
+  /** İlerleme yönü: geri giderken -1 */
+  get dir() {
+    return this.reverse ? -1 : 1;
   }
 
   place(x, z, yaw) {
@@ -126,6 +148,17 @@ export class Bike {
     const P = this.phys;
     this.events.length = 0;
     if (this.crashed > 0) return this.#crashStep(dt);
+    if (this.reverse) return this.#reverseStep(dt, input);
+    // Dururken fren basılı (gaz yok) 0,45 sn: geri vites
+    if (this.speed < 0.3 && input.brake > 0.5 && input.gas < 0.1 && !input.noReverse) {
+      this.revHold += dt;
+      if (this.revHold > 0.45) {
+        this.reverse = true;
+        this.speed = 0;
+        this.events.push("reverse");
+        return this.#reverseStep(dt, input);
+      }
+    } else this.revHold = 0;
 
     // ---------------- Boylamsal ----------------
     const v = this.speed;
@@ -196,7 +229,9 @@ export class Bike {
     }
 
     const engineBrake = gas < 0.05 && v > 1 ? 0.5 + 1.4 * Math.min(1, r) : 0;
-    const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake;
+    // Toprak ve çimde motor zorlanır (balon lastikli ATV pek etkilenmez)
+    const roughR = this.rough * (this.quad ? 0.25 + 0.001 * v * v : 0.8 + 0.006 * v * v);
+    const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake + roughR;
     // yokuş: yerçekiminin yol boyu payı (grade = eğim, + yokuş yukarı)
     this.accel = drive - resist - brakeA - G * this.grade;
     this.speed = Math.max(0, v + this.accel * dt);
@@ -212,6 +247,12 @@ export class Bike {
 
     // ---------------- Yatış ve dönüş ----------------
     const vs = this.speed;
+    if (this.quad) {
+      this.#quadTurn(dt, input, vs, air);
+      this.#move(dt);
+      this.#visuals(dt, input);
+      return;
+    }
     const leanAuth = smooth(1.5, 9, vs);
     let target = input.steer * this.maxLean * leanAuth;
     if (air) target *= 0.35;
@@ -243,27 +284,86 @@ export class Bike {
     this.#visuals(dt, input);
   }
 
+  /** ATV dönüşü: gidon geometrisi, yanal tutunma sınırı, gövde yuvarlanması */
+  #quadTurn(dt, input, vs, air) {
+    const dEff = (input.steer * this.steerMax) / (1 + vs / 16); // hızda gidon hassaslaşır
+    let yawRate = (vs * Math.tan(dEff)) / this.wheelbase;
+    const latMax = 0.78 * G;
+    if (vs > 0.5) yawRate = Math.max(-latMax / vs, Math.min(latMax / vs, yawRate));
+    if (air) yawRate *= 0.4;
+    this.yawRate = yawRate;
+    this.yaw += yawRate * dt;
+    const lat = (vs * yawRate) / G; // yanal ivme (g)
+    this.latG += (lat - this.latG) * Math.min(1, 6 * dt);
+    this.lean += (-this.latG * 0.08 - this.lean) * Math.min(1, 6 * dt); // gövde dışa yatar
+    this.leanVel = 0;
+    const dVis = input.steer * this.steerMax;
+    this.steer += (dVis - this.steer) * Math.min(1, 12 * dt);
+    const suspT = Math.max(-0.04, Math.min(0.025, this.accel * 0.003));
+    this.susp += (suspT - this.susp) * Math.min(1, 6 * dt);
+  }
+
+  /** Geri: fren geri götürür, gaz durdurur; durunca gazla ileri vitese geçer */
+  #reverseStep(dt, input) {
+    const P = this.phys;
+    const vmax = this.quad ? 4.5 : 2.0;
+    const push = input.brake * (this.quad ? 3.2 : 1.6);
+    let a = (this.speed < vmax ? push : 0) - input.gas * P.brake * 0.6 - (this.speed > 0.05 ? 0.8 : 0);
+    // ileri yön yokuş yukarıysa (grade > 0) geri giderken yokuş aşağıdır: hızlanır
+    if (this.speed > 0.05 || input.brake > 0.5) a += G * this.grade;
+    this.accel = -a;
+    this.speed = Math.max(0, Math.min(vmax * 1.6, this.speed + a * dt));
+    if (input.gas > 0.2 && this.speed < 0.15) {
+      this.reverse = false;
+      this.speed = 0;
+      this.revHold = 0;
+    }
+    if (this.speed < 0.05 && input.brake < 0.1) this.speed = 0;
+    const steer = input.steer * this.steerMax;
+    this.yawRate = (-this.speed * Math.tan(steer)) / this.wheelbase;
+    this.yaw += this.yawRate * dt;
+    this.steer += (steer - this.steer) * Math.min(1, 12 * dt);
+    this.lean -= this.lean * Math.min(1, 6 * dt);
+    this.leanVel = 0;
+    this.latG = 0;
+    this.pitch = Math.max(0, this.pitch - dt);
+    this.pitchVel = 0;
+    this.gearIdx = 0;
+    this.gear = 1;
+    const rpmT = this.phys.idle * (1.1 + input.brake * (this.quad ? 0.9 : 0.1));
+    this.rpm += (rpmT - this.rpm) * Math.min(1, 8 * dt);
+    this.throttle += ((this.quad ? input.brake * 0.4 : 0) - this.throttle) * Math.min(1, 8 * dt);
+    this.#move(dt);
+    this.#visuals(dt, input);
+    return this;
+  }
+
   #move(dt) {
     const o = this.object;
+    const v = this.speed * this.dir;
     o.rotation.y = this.yaw;
-    o.position.x += -Math.sin(this.yaw) * this.speed * dt;
-    o.position.z += -Math.cos(this.yaw) * this.speed * dt;
+    o.position.x += -Math.sin(this.yaw) * v * dt;
+    o.position.z += -Math.cos(this.yaw) * v * dt;
   }
 
   #visuals(dt, input) {
     // Dururken hafif sola yaslanır (sol ayak yerde)
-    const stop = Math.max(0, 1 - this.speed / 2.5);
+    const stop = this.quad ? 0 : this.reverse ? 1 : Math.max(0, 1 - this.speed / 2.5);
     this.leanNode.rotation.z = this.lean * (1 - stop) + 5 * DEG * stop;
     this.pitchNode.rotation.x = this.pitch;
     this.model.rotation.x = this.pitch > 0.02 ? 0 : this.susp;
-    const spinR = this.speed / this.rR + (this.pitch > 0.02 ? this.throttle * 4 : 0);
-    this.wheelF.rotation.x -= (this.speed / this.rF) * dt;
+    const sv = this.speed * this.dir;
+    const spinR = sv / this.rR + (this.pitch > 0.02 ? this.throttle * 4 : 0);
+    for (const w of this.wheelsF) w.rotation.x -= (sv / this.rF) * dt;
     this.wheelR.rotation.x -= spinR * dt;
     this.steerNode.quaternion.copy(this.steerQ0).multiply(_q.setFromAxisAngle(Y, this.steer));
+    if (this.quad) for (const k of this.knuckles) k.rotation.y = this.steer * 0.9;
 
     const s = this.steer / this.steerMax;
-    const l = this.lean / this.maxLean;
-    this.footDown += ((this.speed < 0.8 ? 1 : 0) - this.footDown) * Math.min(1, 5 * dt);
+    // ATV: sürücü yanal ivmeye göre içe yaslanır; motor: yatış oranı
+    const l = this.quad ? Math.max(-1, Math.min(1, this.latG * 1.3)) : this.lean / this.maxLean;
+    const footT = this.quad ? 0 : this.reverse || this.speed < 0.8 ? 1 : 0;
+    this.footDown += (footT - this.footDown) * Math.min(1, 5 * dt);
     const w = this.layers, ride = 1 - this.footDown;
     w.Steer_L?.setEffectiveWeight(Math.max(0, s) * (1 - Math.abs(l)));
     w.Steer_R?.setEffectiveWeight(Math.max(0, -s) * (1 - Math.abs(l)));
@@ -286,6 +386,7 @@ export class Bike {
 
   #crash(reason) {
     this.crashed = 1e-3;
+    this.reverse = false;
     this.crashReason = reason;
     this.events.push("crash");
     return this;
