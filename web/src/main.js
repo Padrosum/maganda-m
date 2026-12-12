@@ -24,6 +24,7 @@ import { Dirt } from "./dirt.js";
 import { Walk } from "./walk.js";
 import { Ragdoll } from "./ragdoll.js";
 import { Sfx } from "./sfx.js";
+import { view, pt, onView } from "./orient.js";
 import { Billboards, billboardSpots, teaSigns } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
 
@@ -136,7 +137,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 4500);
 scene.add(camera); // yıkamadaki tabanca kameraya bağlı
 sky.renderOrder = -10;
 sky.material.depthTest = false; // uzak dağlar gökyüzü küresinin ardında kalmasın
-const baseFov = () => (innerWidth < innerHeight ? 80 : 62);
+const baseFov = () => (view.w < view.h ? 80 : 62);
 // Son işlem: MSAA'lı HDR hedef -> (masaüstünde) GTAO temas gölgesi -> hafif
 // bloom (farlar, stop, güneş) -> ton eşleme ve renk uzayı.
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 2 : 4 });
@@ -158,12 +159,12 @@ const setPR = (pr) => { renderer.setPixelRatio(pr); if (POST) composer.setPixelR
 setPR(pixelRatio);
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
-  if (POST) composer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
+  renderer.setSize(view.w, view.h, false);
+  if (POST) composer.setSize(view.w, view.h);
+  camera.aspect = view.w / view.h;
   camera.updateProjectionMatrix();
 }
-addEventListener("resize", resize);
+onView(resize); // dönüş ve boyut değişimi orient.js'ten
 resize();
 
 // ---------- Yükleme ----------
@@ -416,8 +417,12 @@ function getUp() {
   if (getUpBusy || !bike.crashed) return;
   getUpBusy = true;
   $("crash-prompt").hidden = true;
-  $("fade").classList.add("on");
-  setTimeout(() => {
+  // kararma yalnız görsel: sıfırlama hemen yapılır (zamanlayıcıya bağlı değil)
+  const fade = $("fade");
+  fade.classList.remove("flash");
+  void fade.offsetWidth;
+  fade.classList.add("flash");
+  {
     ragdoll.stop();
     const p = bike.object.position;
     const c = cityMap.collide(p.x, p.z, 0.6);
@@ -435,9 +440,8 @@ function getUp() {
     bike.place(x, z, yaw);
     input.release();
     placeCamera(0, true);
-    $("fade").classList.remove("on");
     getUpBusy = false;
-  }, 280);
+  }
 }
 $("crash-prompt").addEventListener("click", getUp);
 $("horn").addEventListener("pointerdown", (e) => { e.stopPropagation(); playerHorn(); });
@@ -445,6 +449,14 @@ const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); }
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
 addEventListener("touchend", startAudio, { once: true }); // iOS Safari sesi dokunma bitince açar
+// Android: ilk dokunuşta tam ekran + yatay kilit (iOS desteklemez; orada dik ekranda
+// oyun orient.js ile döndürülmüş açılır)
+function goLandscape() {
+  if (!mobile || !document.fullscreenEnabled || document.fullscreenElement) return;
+  document.documentElement.requestFullscreen({ navigationUI: "hide" })
+    .then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
+}
+addEventListener("pointerup", goLandscape, { once: true });
 // iOS: iki parmakla yakınlaştırma ve çift dokunma yakınlaştırması oyunu kaydırmasın
 for (const ev of ["gesturestart", "gesturechange", "dblclick"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); toast("Grafik sıfırlandı", "Yeniden yükleniyor"); setTimeout(() => location.reload(), 1200); });
@@ -565,16 +577,13 @@ $("assist").addEventListener("change", (e) => { store.set("assist", e.target.che
 
 // Garajda sürükleyerek motorun çevresinde dön
 let orbit = 0.6, orbitDrag = null;
-$("garage").addEventListener("pointerdown", (e) => { if (e.target === $("garage")) orbitDrag = { x: e.clientX, o: orbit }; });
-addEventListener("pointermove", (e) => { if (orbitDrag) orbit = orbitDrag.o - (e.clientX - orbitDrag.x) * 0.008; });
+$("garage").addEventListener("pointerdown", (e) => { if (e.target === $("garage")) orbitDrag = { x: pt(e).x, o: orbit }; });
+addEventListener("pointermove", (e) => { if (orbitDrag) orbit = orbitDrag.o - (pt(e).x - orbitDrag.x) * 0.008; });
 addEventListener("pointerup", () => (orbitDrag = null));
 
 function startRide() {
   // Android (S25): tam ekran + yatay kilit; iOS'ta yok sayılır
-  if (mobile && document.fullscreenEnabled && !document.fullscreenElement) {
-    document.documentElement.requestFullscreen({ navigationUI: "hide" })
-      .then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
-  }
+  goLandscape();
   startAudio();
   mode = "ride";
   $("garage").hidden = true;

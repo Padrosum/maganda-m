@@ -8,6 +8,8 @@
 @font-face { font-family: "Barlow Condensed"; src: url("../fonts/BarlowCondensed-SemiBold.ttf") format("truetype"); font-weight: 600 900; font-display: swap; }
 
 :root {
+  --vw: 1vw; /* oyun düzleminin %1'i; dik telefonda orient.js yazar */
+  --vh: 1vh;
   --chalk: #eef0f6;
   --dusk: #b9b6ad;
   --sodium: #ffd400;
@@ -34,7 +36,7 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------------- Gösterge ---------------- */
 #hud { position: fixed; inset: 0; pointer-events: none; padding: var(--pad-t) var(--pad-r) 0 var(--pad-x); }
-.dash { position: absolute; left: var(--pad-x); top: var(--pad-t); width: min(300px, 40vw);
+.dash { position: absolute; left: var(--pad-x); top: var(--pad-t); width: min(300px, calc(40 * var(--vw)));
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
 #revbar { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 10px; }
 #revbar i { background: rgba(238, 240, 246, 0.16); border-radius: 1px; }
@@ -76,7 +78,7 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 /* ---------------- Dokunmatik ---------------- */
 #touch { position: fixed; inset: 0; pointer-events: none; }
 #touch > * { pointer-events: auto; }
-#steer-zone { position: absolute; left: 0; bottom: 0; width: 50vw; height: 72vh; }
+#steer-zone { position: absolute; left: 0; bottom: 0; width: calc(50 * var(--vw)); height: calc(72 * var(--vh)); }
 #steer-knob { position: absolute; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%;
   border: 2px solid rgba(238, 240, 246, 0.55); background: var(--glass);
   transform: translateX(var(--dx, 0px)); opacity: 0; transition: opacity 0.2s; }
@@ -105,7 +107,7 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 
 /* ---------------- Garaj ---------------- */
 #garage { position: fixed; inset: 0; z-index: 3; display: grid;
-  grid-template-columns: minmax(280px, 36vw) 1fr; grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(280px, calc(36 * var(--vw))) 1fr; grid-template-rows: auto 1fr auto;
   padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-x);
   background: linear-gradient(90deg, rgba(12, 12, 14, 0.86) 0%, rgba(12, 12, 14, 0.55) 30%, rgba(12, 12, 14, 0) 56%),
               linear-gradient(0deg, rgba(12, 12, 14, 0.7) 0%, rgba(12, 12, 14, 0) 24%); }
@@ -117,9 +119,10 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
   border-radius: 4px; font-weight: 700; font-size: 20px; letter-spacing: 0.06em; padding-right: 8px; overflow: hidden; line-height: 26px;
   flex-shrink: 0; white-space: nowrap; }
 .plate b { background: #1f4fbf; color: #fff; font-size: 12px; padding: 0 5px; margin-right: 7px; display: flex; align-items: flex-end; padding-bottom: 2px; }
-@media (max-width: 700px) { .plate { display: none; } }
+/* eskiden @media (max-width: 700px) — oyun boyutuna göre (orient.js) */
+body.narrow .plate { display: none; }
 .bike-info { grid-column: 1; align-self: center; }
-#bike-name { margin: 0; font-size: clamp(50px, 8.6vw, 110px); line-height: 0.9; font-weight: 700;
+#bike-name { margin: 0; font-size: clamp(50px, calc(8.6 * var(--vw)), 110px); line-height: 0.9; font-weight: 700;
   transform: skewX(-6deg); transform-origin: left bottom; white-space: nowrap; }
 #bike-name::after { content: ""; display: block; width: 3.2em; max-width: 100%; height: 6px; margin-top: 10px; background: var(--livery);
   transform: skewX(0deg); }
@@ -138,11 +141,11 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 
 .nav { position: absolute; top: 46%; width: 52px; height: 52px; padding: 12px; border-radius: 50%;
   border: 1px solid var(--line); background: var(--glass); }
-.nav.prev { left: max(calc(36vw + 8px), 390px); }
+.nav.prev { left: max(calc(calc(36 * var(--vw)) + 8px), 390px); }
 .nav.next { right: var(--pad-r); }
 
 #garage footer { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
-#bike-list { display: flex; flex-wrap: wrap; gap: 2px 4px; max-width: 58vw; }
+#bike-list { display: flex; flex-wrap: wrap; gap: 2px 4px; max-width: calc(58 * var(--vw)); }
 #bike-list button { background: none; border: 0; padding: 8px 10px; font-size: 18px; color: var(--dusk); border-radius: 4px; }
 #bike-list button[aria-current="true"] { color: var(--chalk); box-shadow: inset 0 -3px 0 var(--livery); }
 .go { display: flex; align-items: flex-end; gap: 18px; }
@@ -159,23 +162,22 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 
 @media (pointer: coarse) { .keys { display: none; } }
 @media (pointer: fine) { .touch-only { display: none; } }
-@media (max-height: 460px) {
-  #bike-name { font-size: clamp(40px, 7vw, 64px); }
-  #bike-kind { margin: 6px 0 8px; font-size: 16px; }
-  #bike-spec { margin-bottom: 8px; }
-  #bike-spec dd { font-size: 18px; }
-  #bike-bars { gap: 4px 12px; }
-  #bike-bars span { font-size: 14px; }
-  #bike-best { margin-top: 8px; }
-  #bike-list button { padding: 6px 7px; font-size: 16px; }
-  .primary { padding: 10px 30px; font-size: 24px; }
-  .speed { font-size: 50px; }
-  #time { font-size: 28px; }
-  #minimap { top: calc(var(--pad-t) + 72px); width: 96px; height: 96px; }
-  #wheelie { width: 130px; top: calc(var(--pad-t) + 46px); }
-  #wheelie svg { height: 72px; }
-  #wheelie-dist { font-size: 21px; margin-top: -8px; }
-}
+/* eskiden @media (max-height: 460px) — oyun boyutuna göre (orient.js) */
+body.short #bike-name { font-size: clamp(40px, calc(7 * var(--vw)), 64px); }
+body.short #bike-kind { margin: 6px 0 8px; font-size: 16px; }
+body.short #bike-spec { margin-bottom: 8px; }
+body.short #bike-spec dd { font-size: 18px; }
+body.short #bike-bars { gap: 4px 12px; }
+body.short #bike-bars span { font-size: 14px; }
+body.short #bike-best { margin-top: 8px; }
+body.short #bike-list button { padding: 6px 7px; font-size: 16px; }
+body.short .primary { padding: 10px 30px; font-size: 24px; }
+body.short .speed { font-size: 50px; }
+body.short #time { font-size: 28px; }
+body.short #minimap { top: calc(var(--pad-t) + 72px); width: 96px; height: 96px; }
+body.short #wheelie { width: 130px; top: calc(var(--pad-t) + 46px); }
+body.short #wheelie svg { height: 72px; }
+body.short #wheelie-dist { font-size: 21px; margin-top: -8px; }
 
 /* ---------------- Duraklatma, yükleme ---------------- */
 #pause-menu { position: fixed; inset: 0; z-index: 4; background: rgba(12, 12, 14, 0.6); display: flex; align-items: center;
@@ -191,9 +193,13 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 #loading .load-sub { font-size: 34px; font-weight: 600; letter-spacing: 0.08em; }
 #load-text { color: var(--dusk); font-size: 18px; font-variant-numeric: tabular-nums; }
 #loading.done { opacity: 0; pointer-events: none; }
-#rotate { position: fixed; inset: 0; display: none; place-content: center; background: rgba(12, 12, 14, 0.94);
-  font-size: 28px; z-index: 6; }
-@media (orientation: portrait) and (pointer: coarse) { #rotate { display: grid; } }
+/* Dik telefonda yatay oyun: #app 90° döner (boyutları orient.js verir).
+   İçerideki position: fixed öğeler dönen kaba göre yerleşir. */
+#app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+body.rot #app { transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); }
+/* Güvenli alanlar da döner: ekranın üstü (çentik) oyunun solu olur */
+body.rot { --pad-x: max(18px, env(safe-area-inset-top)); --pad-r: max(18px, env(safe-area-inset-bottom));
+  --pad-t: max(14px, env(safe-area-inset-right)); --pad-b: max(14px, env(safe-area-inset-left)); }
 @media (prefers-reduced-motion: reduce) { #bike-name.swap { animation: none; } #toast { transition: none; } }
 
 /* Büyük harita: solda şehir, sağda yıkama noktaları listesi */
@@ -219,12 +225,11 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 .map-actions .primary { background: var(--livery, #ff8a2a); color: #0c0a12; border-color: transparent; font-weight: 600; }
 .map-keys { margin: 0; position: static; transform: none; }
 @media (pointer: coarse) { .map-keys { display: none; } }
-@media (max-height: 500px) {
-  #map { grid-template-columns: 1fr minmax(220px, 34%); gap: 10px; }
-  .map-head h2 { font-size: 24px; }
-  .map-sub { font-size: 14px; }
-  .wash-item { padding: 5px 8px; font-size: 16px; }
-}
+/* eskiden @media (max-height: 500px) — oyun boyutuna göre (orient.js) */
+body.short5 #map { grid-template-columns: 1fr minmax(220px, 34%); gap: 10px; }
+body.short5 .map-head h2 { font-size: 24px; }
+body.short5 .map-sub { font-size: 14px; }
+body.short5 .wash-item { padding: 5px 8px; font-size: 16px; }
 
 .wash-item.view .dot { background: #5fcf72; font-size: 11px; }
 .wash-item.view.on .dot { background: #ff8a2a; }
@@ -245,6 +250,8 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 @keyframes pop { from { transform: translateX(-50%) scale(.85); opacity: 0; } }
 #fade { position: fixed; inset: 0; z-index: 30; background: #08060c; opacity: 0; pointer-events: none; transition: opacity .25s; }
 #fade.on { opacity: 1; }
+#fade.flash { animation: fadeflash 0.5s ease-out; }
+@keyframes fadeflash { 0%, 30% { opacity: 1; } 100% { opacity: 0; } }
 kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); margin-left: 6px; }
 @media (pointer: coarse) { kbd { display: none; } #dirt-meter { top: calc(var(--pad-t) + 172px); width: 96px; } }
 

@@ -178,6 +178,14 @@ python3 tools/serve.py --lan    # telefondan: aynı Wi-Fi'de yazdığı adresi a
 Telefonda tarayıcıdan açıp "Ana ekrana ekle" denirse tam ekran, yatay
 uygulama gibi açılır (PWA manifest + simgeler).
 
+**Hep yatay.** Telefon dik tutulsa da oyun yatay açılır, kullanıcının
+çevirmesi beklenmez: `web/src/orient.js` dik ekranda bütün arayüzü (`#app`)
+CSS ile 90° döndürür (oyunun üstü ekranın sağına; telefon üstü sola
+çevrilince düz görünür), dokunma koordinatlarını (`pt`, `rect`), güvenli
+alanları ve `vw`/`vh` birimlerini (`--vw`/`--vh`) oyun düzlemine çevirir.
+Kullanıcı telefonu yan çevirince normal yataya geçilir. Android'de ilk
+dokunuşta tam ekran + yatay kilit de denenir (iOS Safari kilidi desteklemez).
+
 **Telefon (iPhone 15, Galaxy S25 hedefli).** 120 Hz ekranlarda kare hızı
 60'ta tutulur (GPU ve pil); Android'de Sür'e basınca tam ekran ve yatay kilit;
 iOS'ta kıstırma/çift dokunma yakınlaştırması engelli, ses dokunma bitince
@@ -248,7 +256,8 @@ python3 tools/smoke.py          # garaj, altı motorda destekli ön kaldırma,
 python3 tools/smoke.py all      # + harita, yıkama (in, köpükle, durula, E ile bin),
                                 # (trafikli otopilot testi ?nocrash=1 ile koşar: bot
                                 # sola dönerken karşıdan gelene yol vermez)
-                                # kaza (bordüre 80 km/s, ragdoll, kalk, bin)
+                                # kaza (bordüre 80 km/s, ragdoll, kalk, bin),
+                                # dik telefon (393×852): yatay tuval, gaz + kaydırma
 ```
 
 `tools/cdp.py` başsız Chrome'u DevTools protokolüyle sürer (yalnız standart

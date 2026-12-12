@@ -157,5 +157,33 @@ if which in ("all", "mobile"):
         print("konsol hataları:", errs or "yok")
         ok &= not errs
 
+# Dik tutulan telefon: oyun 90° döndürülmüş yatay açılmalı, dokunmalar çevrilmeli
+with Browser(393, 852, mobile=True, scale=3) as b:
+    b.open(URL + "?nomenu=1&bike=mt25")
+    b.wait_for("window.pmg && pmg.bike && document.getElementById('loading').classList.contains('done')", 180)
+    W = 393
+    PTRS = """((id, type, sx, sy, pid) => document.getElementById(id).dispatchEvent(new PointerEvent(type,
+        {bubbles: true, pointerId: pid, pointerType: 'touch', isPrimary: pid === 1, clientX: sx, clientY: sy})))"""
+    g2s = lambda gx, gy: (W - gy, gx)  # oyun düzlemi -> ekran
+    d = b.eval("""(()=>{const c=document.querySelector('#view'); return {rot: document.body.classList.contains('rot'),
+        canvas: [c.clientWidth, c.clientHeight], aspect: +pmg.camera.aspect.toFixed(2)}})()""")
+    print("dik telefon:", json.dumps(d))
+    b.eval("pmg.input.release()")
+    gx, gy = g2s(600, 300)
+    b.eval(f"{PTRS}('gas', 'pointerdown', {gx}, {gy}, 1)")
+    b.eval("pmg.simulate(4)")
+    sx0, sy0 = g2s(200, 250); sx1, sy1 = g2s(130, 250)
+    b.eval(f"{PTRS}('steer-zone', 'pointerdown', {sx0}, {sy0}, 2)")
+    b.eval(f"{PTRS}('steer-zone', 'pointermove', {sx1}, {sy1}, 2)")
+    b.eval("pmg.simulate(1.0)")
+    r = state(b)
+    print("dik telefonda gaz + sola kaydırma:", json.dumps({k: r[k] for k in ("kmh", "steer")}))
+    b.eval(f"{PTRS}('steer-zone', 'pointerup', {sx1}, {sy1}, 2)")
+    b.eval(f"{PTRS}('gas', 'pointerup', {gx}, {gy}, 1)")
+    b.sleep(1.5)
+    b.screenshot(f"{OUT}/test_dik_telefon.png")
+    if not d["rot"] or d["canvas"] != [852, 393] or d["aspect"] < 2 or r["kmh"] < 15 or r["steer"] <= 0:
+        print("HATA: dik telefonda yatay oyun"); ok = False
+
 print("SONUÇ:", "geçti" if ok else "KALDI")
 sys.exit(0 if ok else 1)

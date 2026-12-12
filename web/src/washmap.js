@@ -1,3 +1,4 @@
+import { pt, rect } from "./orient.js";
 // Haritadaki ilgi noktaları: motor yıkama yerleri (mavi damla) ve seyir
 // terasları (yeşil dağ). Ortak simgeler, arazi çizimi ve büyük harita.
 // Büyük harita açıkken oyun durur; bir noktaya dokununca hedef olur.
@@ -265,8 +266,8 @@ export class BigMap {
   }
 
   #tap(e) {
-    const rc = this.canvas.getBoundingClientRect();
-    const px = e.clientX - rc.left, py = e.clientY - rc.top;
+    const rc = rect(this.canvas), q = pt(e);
+    const px = q.x - rc.left, py = q.y - rc.top;
     let best = null, bd = 28 * 28;
     for (const P of this.pois) {
       const [a, b] = this.#p(...P.center);
