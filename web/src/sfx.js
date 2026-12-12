@@ -209,6 +209,63 @@ export class Sfx {
     }
   }
 
+  /** Egzoz patlaması: sert gürültü darbesi + alçak "pat" */
+  backfire() {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 700 + Math.random() * 500;
+    bp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.9, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    s.connect(bp).connect(g).connect(this.bus);
+    s.start(t, Math.random() * 1.5);
+    s.stop(t + 0.12);
+    const o = ctx.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(110, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.1);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.7, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    o.connect(og).connect(this.bus);
+    o.start(t);
+    o.stop(t + 0.14);
+  }
+
+  /** Lastik cıyaklaması (level 0..1) ve kazada metal sürtünmesi (scrape 0..1); her karede */
+  skid(level, scrape = 0) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (!this.skidG) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = "bandpass";
+      f.frequency.value = 1900;
+      f.Q.value = 6;
+      this.skidG = ctx.createGain();
+      this.skidG.gain.value = 0;
+      src.connect(f).connect(this.skidG).connect(this.bus);
+      const f2 = ctx.createBiquadFilter();
+      f2.type = "highpass";
+      f2.frequency.value = 3000;
+      this.scrapeG = ctx.createGain();
+      this.scrapeG.gain.value = 0;
+      src.connect(f2).connect(this.scrapeG).connect(this.bus);
+      src.start();
+      this.skidF = f;
+    }
+    this.skidG.gain.setTargetAtTime(level * 0.18, t, 0.05);
+    this.skidF.frequency.setTargetAtTime(1600 + level * 700, t, 0.1);
+    this.scrapeG.gain.setTargetAtTime(scrape * 0.22, t, 0.05);
+  }
+
   /** Hayvan sesleri: cat (miyav), dog (hav), sheep (mee), duck (vak), pigeon (gurk), wings (kanat çırpma) */
   animal(kind, d = 0) {
     if (!this.#init()) return;

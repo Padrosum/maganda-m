@@ -29,6 +29,7 @@ import { Billboards, billboardSpots, teaSigns, statuePlaques } from "./billboard
 import { Crowd, Roach } from "./npcs.js";
 import { Animals } from "./animals.js";
 import { Tekel } from "./tekel.js";
+import { Fx } from "./fx.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -259,6 +260,8 @@ const roachLot = (() => {
 const roach = new Roach(scene, roachLot.rect, sfx, crowd.bubbles);
 const animals = new Animals(scene, cityData, cityMap, sfx, crowd.bubbles,
   { camera, scale: params.has("noanimals") ? 0 : mobile ? 0.6 : 1, shadows: !mobile, far: mobile ? 100 : 150 });
+// Egzoz patlaması, lastik izi/dumanı, toz, kıvılcım, hız çizgileri (?nofx=1 kapatır)
+const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
 let honk = false, hornCool = 0, hudFrame = 0;
 function playerHorn() {
@@ -524,6 +527,7 @@ async function selectBike(id) {
 }
 
 function placeAtSpawn() {
+  fx?.clear();
   ragdoll.stop();
   $("crash-prompt").hidden = true;
   const sp = trackData.spawn;
@@ -546,6 +550,7 @@ function placeGarage() {
 
 /** Devrilmeden sonra: olduğu yerde, aynı yöne doğrulur. */
 function respawnHere() {
+  fx?.clear();
   const p = bike.object.position;
   bike.place(p.x, p.z, bike.yaw);
   placeCamera(0, true);
@@ -876,6 +881,7 @@ function step(dt) {
   if (mode === "paused" || mode === "map") return null;
   if (mode === "walk") {
     traffic.update(dt, bike, false);
+    fx?.update(dt, bike, ZERO, surface, false);
     walk.update(dt);
     updateLife(dt);
     return null;
@@ -886,12 +892,14 @@ function step(dt) {
   if (mode === "garage") {
     bike.update(dt, ZERO);
     followGround(dt);
+    fx?.update(dt, bike, ZERO, surface, false);
     return null;
   }
   if (AUTO) pilot.drive(bike, input, dt);
   else input.update(dt);
   bike.update(dt, input);
   handleEvents();
+  fx?.update(dt, bike, input, surface, true);
   if (bike.crashed > 0 && !ragdoll.active && bike.crashed > 1.6) respawnHere();
   ragdoll.update(dt);
   if (ragdoll.active) {
@@ -1030,6 +1038,10 @@ renderer.setAnimationLoop((now) => {
   if (mode === "ride") drawHud();
   if (toastTimer > 0 && (toastTimer -= dt) <= 0) $("toast").classList.remove("show");
   engine.update(bike.rpm, mode === "garage" ? 0 : bike.throttle, bike.speed);
+  if (fx) {
+    fx.setViewport(view.h, renderer.getPixelRatio());
+    fx.draw(dt, bike.speed * 3.6, mode === "ride" && !bike.crashed);
+  }
 
   const p = bike.object.position;
   sun.position.copy(p).addScaledVector(SUN_DIR, 60);
@@ -1082,7 +1094,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
