@@ -28,6 +28,8 @@ import { view, pt, onView, setFlip, askMotion, isIOS } from "./orient.js";
 import { Billboards, billboardSpots, teaSigns, statuePlaques } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
 import { Animals } from "./animals.js";
+import { detailCity } from "./textures.js";
+import { Grass } from "./grass.js";
 import { Tekel } from "./tekel.js";
 import { Fx } from "./fx.js";
 
@@ -238,6 +240,10 @@ city.traverse((o) => {
 city.updateMatrixWorld(true);
 city.traverse((o) => { o.matrixAutoUpdate = false; });
 scene.add(city);
+// Ayrıntılı dokular (açılışta üretilir) ve çimen sapları
+const texReady = params.has("notex") ? Promise.resolve(null)
+  : detailCity(city, { mobile, anisotropy: renderer.capabilities.getMaxAnisotropy() }).catch((e) => { console.warn("doku", e); return null; });
+texReady.then((i) => { window.pmgTex = i || { off: true }; });
 
 const track = new Track(trackData);
 const cityMap = new City(cityData);
@@ -261,6 +267,8 @@ const roach = new Roach(scene, roachLot.rect, sfx, crowd.bubbles);
 const animals = new Animals(scene, cityData, cityMap, sfx, crowd.bubbles,
   { camera, scale: params.has("noanimals") ? 0 : mobile ? 0.6 : 1, shadows: !mobile, far: mobile ? 100 : 150 });
 // Egzoz patlaması, lastik izi/dumanı, toz, kıvılcım, hız çizgileri (?nofx=1 kapatır)
+const grass = params.has("nograss") ? null : new Grass(scene, city, cityMap, { mobile, shadows: !mobile });
+const grassPush = new THREE.Vector3();
 const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
 let honk = false, hornCool = 0, hudFrame = 0;
@@ -1065,6 +1073,11 @@ renderer.setAnimationLoop((now) => {
   last = now;
   const loc = step(dt);
   waterTime.value = now / 1000;
+  if (grass) {
+    if (mode === "walk") grassPush.set(walk.pos.x, walk.gy ?? 0, walk.pos.z);
+    else grassPush.copy(bike.object.position);
+    grass.update(now / 1000, camera.position, grassPush);
+  }
   if (mode === "ride") drawHud();
   if (toastTimer > 0 && (toastTimer -= dt) <= 0) $("toast").classList.remove("show");
   engine.update(bike.rpm, mode === "garage" ? 0 : bike.throttle, bike.speed);
@@ -1124,7 +1137,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, startWalk, walk, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, texReady, startWalk, walk, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },

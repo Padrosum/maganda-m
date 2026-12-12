@@ -74,6 +74,20 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   abi!"*, *"Buz gibi bira var!"*, ayrılırken *"İçtiysen sürme abi!"*).
 - **Teraslar**: banklar ve dürbüne ek olarak tenteli çay ocağı (tabelalı),
   çay masaları ve tabureler, piknik masaları, çiçeklikler, ağaçlar.
+- **Dokular** (`web/src/textures.js`, `?notex=1` kapatır): indirme yok, açılışta
+  tarayıcıda üretilir (garaj ekranındayken, parça parça). Asfalt (agrega,
+  çatlak, yama, yağ lekesi, ara sıra su birikintisi), parke taşı kaldırım,
+  Arnavut kaldırımı, çakıl, çim, kuru ot, kaya, kum, kar, toprak yol, çatı
+  membranı, yaprak ve ağaç kabuğu: tekrarlanan ayrıntı dokusu + normal
+  haritası dünya koordinatından üç yönlü örneklenir, malzemenin kendi rengini
+  çarpar. Binalar: tuğla örgü, pencere çerçevesi, denizlik, panjur kutusu,
+  yarı inik panjur, balkon, klima, çanak anten, perde/jaluzi/silüetli yanık
+  pencereler, akıntı izleri; zemin katta Türkçe tabelalı dükkânlar (bakkal,
+  eczane, berber, çay ocağı, döner…), bazıları kepenkli ve grafitili.
+- **Çimen** (`web/src/grass.js`, `?nograss=1` kapatır): parklar, refüjler ve
+  otlu yamaçlarda kameranın çevresinde sap sap çimen (kuru yamaçta seyrek
+  sarı ot, arada çiçek). Rüzgârda dalgalanır, motor ve yürüyen sürücü içinden
+  geçince yana yatar; uzakta seyrelip yumuşakça kaybolur.
 - **Sesler** (`web/src/sfx.js`, hepsi WebAudio sentezi): yıkamada köpük
   tıslaması ve su şırıltısı (isabet edince tok), kornalar, maganda bası,
   "lülülü", yaya mırıltısı, hayvan sesleri ve panter hırlaması.
