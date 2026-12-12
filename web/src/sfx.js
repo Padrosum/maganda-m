@@ -208,4 +208,95 @@ export class Sfx {
       o.stop(s + 0.09);
     }
   }
+
+  /** Hayvan sesleri: cat (miyav), dog (hav), sheep (mee), duck (vak), pigeon (gurk), wings (kanat çırpma) */
+  animal(kind, d = 0) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const vol = Math.min(1, 9 / (4 + d)) * ({ dog: 0.32, wings: 0.25 }[kind] ?? 0.22);
+    if (vol < 0.01) return;
+    const out = ctx.createGain();
+    out.gain.value = vol;
+    out.connect(this.bus);
+    const formants = (pairs, q = 8) => pairs.map(([f, a]) => {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.value = a * 3;
+      bp.connect(g).connect(out);
+      return bp;
+    });
+    const tone = (type, f0, f1, s, dur, peak, dests, f2) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, s);
+      if (f2) {
+        o.frequency.linearRampToValueAtTime(f1, s + dur * 0.4);
+        o.frequency.linearRampToValueAtTime(f2, s + dur);
+      } else o.frequency.exponentialRampToValueAtTime(f1, s + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, s);
+      g.gain.linearRampToValueAtTime(peak, s + Math.min(0.05, dur * 0.2));
+      g.gain.setValueAtTime(peak, s + dur * 0.7);
+      g.gain.linearRampToValueAtTime(0, s + dur);
+      o.connect(g);
+      for (const x of dests) g.connect(x);
+      o.start(s);
+      o.stop(s + dur + 0.02);
+      return o;
+    };
+    const noise = (s, dur, f, q, peak) => {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(peak, s);
+      g.gain.exponentialRampToValueAtTime(0.001, s + dur);
+      n.connect(bp).connect(g).connect(out);
+      n.start(s, Math.random() * 1.5);
+      n.stop(s + dur + 0.02);
+    };
+    if (kind === "cat") {
+      // "mi-yav": ünlü i'den a'ya kayan formantlar, perde yükselip düşer
+      const fs = formants([[800, 1], [1900, 0.5], [2900, 0.2]], 6);
+      const p = 520 + Math.random() * 140;
+      tone("sawtooth", p * 0.8, p * 1.35, t, 0.55, 0.5, fs, p * 0.9);
+      fs[0].frequency.setValueAtTime(450, t);
+      fs[0].frequency.linearRampToValueAtTime(900, t + 0.3);
+    } else if (kind === "dog") {
+      for (let i = 0; i < 2; i++) {
+        const s = t + i * 0.22;
+        const fs = formants([[550, 1], [1300, 0.5]], 4);
+        tone("square", 260 + Math.random() * 40, 150, s, 0.13, 0.7, fs);
+        noise(s, 0.1, 900, 1.5, 0.5);
+      }
+    } else if (kind === "sheep") {
+      // "mee": titrek (vibrato) e ünlüsü
+      const fs = formants([[480, 1], [2000, 0.45], [2700, 0.2]], 7);
+      const o = tone("sawtooth", 330 + Math.random() * 60, 300, t, 0.8, 0.5, fs);
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 8;
+      const lg = ctx.createGain();
+      lg.gain.value = 28;
+      lfo.connect(lg).connect(o.frequency);
+      lfo.start(t);
+      lfo.stop(t + 0.85);
+    } else if (kind === "duck") {
+      for (let i = 0; i < 2; i++) {
+        const fs = formants([[1100, 1], [2400, 0.4]], 5);
+        tone("square", 300, 240, t + i * 0.2, 0.14, 0.6, fs);
+      }
+    } else if (kind === "pigeon") {
+      const fs = formants([[350, 1]], 3);
+      tone("sine", 330, 280, t, 0.28, 0.8, fs);
+      tone("sine", 300, 250, t + 0.32, 0.38, 0.7, fs);
+    } else if (kind === "wings") {
+      for (let i = 0; i < 7; i++) noise(t + i * 0.06 + Math.random() * 0.02, 0.05, 2200, 0.8, 0.6);
+    }
+  }
 }

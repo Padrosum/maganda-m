@@ -37,7 +37,11 @@ export class City {
     this.walls = new RectGrid(data.walls);
     this.lots = data.lots;
     this.bounds = data.bounds;
+    this.ground = new Ground(data);
   }
+
+  /** Zemin yüksekliği (m) */
+  groundAt(x, z) { return this.ground.at(x, z); }
 
   /**
    * r yarıçaplı nokta bordürlü bir alana girdiyse en kısa yoldan dışarı
@@ -78,7 +82,8 @@ export class City {
       }
       hit = { x, z, nx, nz };
     }
-    return hit;
+    if (hit) return hit;
+    return this.ground.contain(x, z, r);
   }
 
   /** (ax, az)'den (bx, bz)'ye giden kamera, ilk binada durur. */
@@ -100,5 +105,134 @@ export class City {
       if (x > r[0] && x < r[2] && z > r[1] && z < r[3]) return L;
     }
     return null;
+  }
+}
+
+// ---------- Dış yollar ve zemin yüksekliği ----------
+// Şehir (flat dikdörtgeni) ve teraslar düz (y = 0, hız kesiciler hariç).
+// Dışarıda kordon, tepe yolu, iskele, toprak yol: ribbons [{pts:[[x,z,y]..], hw, surf, cap}]
+// ve meydanlar pads [{c, r, y}]. Motor yalnız bunların üstünde gidebilir.
+const RC = 20;
+
+export class Ground {
+  constructor(data) {
+    this.flat = data.flat || [-1e9, -1e9, 1e9, 1e9];
+    this.views = (data.views || []).filter((v) => !v.y);
+    this.pads = data.pads || [];
+    this.bumps = data.bumps || [];
+    this.surfaces = data.surfaces || [];
+    this.ribbons = data.ribbons || [];
+    this.cells = new Map();
+    this.ribbons.forEach((r, ri) => {
+      const P = r.pts;
+      for (let i = 0; i < P.length - 1; i++) {
+        const pad = r.hw + 6;
+        const x0 = Math.min(P[i][0], P[i + 1][0]) - pad, x1 = Math.max(P[i][0], P[i + 1][0]) + pad;
+        const z0 = Math.min(P[i][1], P[i + 1][1]) - pad, z1 = Math.max(P[i][1], P[i + 1][1]) + pad;
+        for (let gx = Math.floor(x0 / RC); gx <= Math.floor(x1 / RC); gx++)
+          for (let gz = Math.floor(z0 / RC); gz <= Math.floor(z1 / RC); gz++) {
+            const k = gx * 73856 + gz;
+            if (!this.cells.has(k)) this.cells.set(k, []);
+            this.cells.get(k).push(ri, i);
+          }
+      }
+    });
+    this.surf = "asphalt";
+  }
+
+  inFlat(x, z) {
+    const f = this.flat;
+    if (x > f[0] && x < f[2] && z > f[1] && z < f[3]) return true;
+    for (const v of this.views) {
+      const r = v.rect;
+      if (x > r[0] - 0.5 && x < r[2] + 0.5 && z > r[1] - 0.5 && z < r[3] + 0.5) return true;
+    }
+    return false;
+  }
+
+  /** En yakın şerit parçası: out = kenardan dışarı uzaklık (içerideyse negatif) */
+  nearest(x, z) {
+    const list = this.cells.get(Math.floor(x / RC) * 73856 + Math.floor(z / RC));
+    if (!list) return null;
+    let best = null;
+    for (let k = 0; k < list.length; k += 2) {
+      const r = this.ribbons[list[k]], i = list[k + 1], P = r.pts;
+      const ax = P[i][0], az = P[i][1], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az;
+      const L2 = dx * dx + dz * dz || 1e-6, L = Math.sqrt(L2);
+      const tr = ((x - ax) * dx + (z - az) * dz) / L2;
+      const t = Math.min(1, Math.max(0, tr));
+      const px = ax + dx * t, pz = az + dz * t;
+      let out = Math.hypot(x - px, z - pz) - r.hw;
+      let capN = null;
+      const last = i === P.length - 2, first = i === 0;
+      if ((last && r.cap[1] && tr > 1) || (first && r.cap[0] && tr < 0)) {
+        // uçta duvar: boyuna taşma
+        const lat = Math.abs(((x - ax) * dz - (z - az) * dx) / L) - r.hw;
+        const over = (tr > 1 ? tr - 1 : -tr) * L;
+        out = Math.max(lat, over);
+        if (over >= lat) capN = tr > 1 ? [-dx / L, -dz / L] : [dx / L, dz / L];
+      }
+      if (!best || out < best.out) best = { r, i, t, out, px, pz, capN };
+    }
+    return best;
+  }
+
+  bumpAt(x, z) {
+    for (const b of this.bumps) {
+      const ox = x - b.p[0], oz = z - b.p[1];
+      if (Math.abs(ox) > 8 || Math.abs(oz) > 8) continue;
+      const u = ox * b.d[0] + oz * b.d[1], v = -ox * b.d[1] + oz * b.d[0];
+      if (Math.abs(u) < 0.45 && Math.abs(v) < b.hw) { const c = Math.cos((Math.PI * u) / 0.9); return 0.075 * c * c; }
+    }
+    return 0;
+  }
+
+  /** Zemin yüksekliği; this.surf yüzeyi verir (asphalt, cobble, dirt, wood, bridge) */
+  at(x, z) {
+    if (this.inFlat(x, z)) {
+      this.surf = "asphalt";
+      for (const s of this.surfaces) {
+        const r = s.rect;
+        if (x > r[0] && x < r[2] && z > r[1] && z < r[3]) { this.surf = s.kind; break; }
+      }
+      return this.bumpAt(x, z);
+    }
+    for (const p of this.pads) {
+      if (Math.hypot(x - p.c[0], z - p.c[1]) < p.r) { this.surf = p.kind === "pasture" ? "dirt" : "asphalt"; return p.y; }
+    }
+    const q = this.nearest(x, z);
+    if (!q) { this.surf = "asphalt"; return 0; }
+    const P = q.r.pts, i = q.i;
+    this.surf = q.r.surf[i];
+    return P[i][2] + (P[i + 1][2] - P[i][2]) * q.t;
+  }
+
+  /**
+   * Şehir dışında yol/meydan sınırı: dışarı taşan noktayı içeri iter.
+   * Dönüş null ya da {x, z, nx, nz} (n: duvardan içeri).
+   */
+  contain(x, z, r = 0.45) {
+    if (this.inFlat(x, z)) return null;
+    let best = null;
+    for (const p of this.pads) {
+      const dx = x - p.c[0], dz = z - p.c[1], d = Math.hypot(dx, dz) || 1e-6;
+      const o = d - p.r + r;
+      if (o <= 0) return null;
+      if (!best || o < best.o) best = { o, x: p.c[0] + (dx / d) * (p.r - r), z: p.c[1] + (dz / d) * (p.r - r), nx: -dx / d, nz: -dz / d };
+    }
+    const q = this.nearest(x, z);
+    if (q) {
+      const o = q.out + r;
+      if (o <= 0) return null;
+      if (!best || o < best.o) {
+        if (q.capN) best = { o, x: x + q.capN[0] * o, z: z + q.capN[1] * o, nx: q.capN[0], nz: q.capN[1] };
+        else {
+          const dx = x - q.px, dz = z - q.pz, d = Math.hypot(dx, dz) || 1e-6;
+          best = { o, x: x - (dx / d) * o, z: z - (dz / d) * o, nx: -dx / d, nz: -dz / d };
+        }
+      }
+    }
+    if (!best || best.o > 30) return null;
+    return { x: best.x, z: best.z, nx: best.nx, nz: best.nz };
   }
 }

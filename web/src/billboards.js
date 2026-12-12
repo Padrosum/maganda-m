@@ -203,17 +203,57 @@ export function teaSigns(scene, views) {
   for (const v of views) {
     if (!v.kiosk) continue;
     const m = new THREE.Mesh(geo, mat);
-    const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw); // manzara yönü
-    m.position.set(v.kiosk[0] + fx * 1.3, 3.55, v.kiosk[1] + fz * 1.3);
+    // ön yüz: kdir varsa kulübenin baktığı yön, yoksa manzara yönü
+    const fx = v.kdir ? v.kdir[0] : -Math.sin(v.yaw), fz = v.kdir ? v.kdir[1] : -Math.cos(v.yaw);
+    m.position.set(v.kiosk[0] + fx * 1.3, (v.y || 0) + 3.55, v.kiosk[1] + fz * 1.3);
     m.rotation.y = Math.atan2(fx, fz);
     scene.add(m);
   }
 }
 
+/** Tepe Meydanı'ndaki heykelin kaidesine iki yüzlü plaket */
+export function statuePlaques(scene, pads) {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext("2d");
+  const draw = () => {
+    g.fillStyle = "#6b4a22";
+    g.fillRect(0, 0, 512, 256);
+    g.strokeStyle = "#e6c27a";
+    g.lineWidth = 10;
+    g.strokeRect(14, 14, 484, 228);
+    g.fillStyle = "#f3d58e";
+    g.textAlign = "center";
+    g.font = `600 40px "Barlow Condensed", system-ui, sans-serif`;
+    g.fillText("BAŞKAN", 256, 74);
+    g.font = `700 74px "Barlow Condensed", system-ui, sans-serif`;
+    g.fillText("ADRIAN PADROS", 256, 150);
+    g.font = `500 34px "Barlow Condensed", system-ui, sans-serif`;
+    g.fillText("Motoriçe'ye selam olsun", 256, 206);
+  };
+  draw();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  document.fonts?.ready.then(() => { draw(); t.needsUpdate = true; });
+  const mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, metalness: 0.6 });
+  const geo = new THREE.PlaneGeometry(1.7, 0.85);
+  for (const p of pads) {
+    if (!p.island) continue;
+    for (const side of [1, -1]) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(p.c[0], p.y + 1.9, p.c[1] + side * 1.115);
+      m.rotation.y = side > 0 ? 0 : Math.PI;
+      scene.add(m);
+    }
+  }
+}
+
 // ---------- Panolar ----------
+// Sıra: Motoriçe kedisi ve Başkan Padros ağırlıkta, reklam seyrek
 const KINDS = [
-  (g) => drawCat(g), (g) => drawMayor(g, 0), (g) => drawAd(g), (g) => drawMayor(g, 1),
-  (g) => drawCat(g), (g) => drawMayor(g, 2),
+  (g) => drawCat(g), (g) => drawMayor(g, 0), (g) => drawCat(g), (g) => drawMayor(g, 1),
+  (g) => drawAd(g), (g) => drawCat(g), (g) => drawMayor(g, 2),
 ];
 
 export class Billboards {
@@ -243,8 +283,9 @@ export class Billboards {
     const pole = new THREE.CylinderGeometry(0.11, 0.13, Y0 + PH / 2, 8);
     spots.forEach((s, i) => {
       const b = new THREE.Group();
-      b.position.set(s.x, 0, s.z);
+      b.position.set(s.x, s.y || 0, s.z);
       b.rotation.y = s.yaw;
+      if (s.s) b.scale.setScalar(s.s);
       const m = new THREE.Mesh(panel, mats[(s.kind ?? i) % mats.length]);
       m.position.set(0, Y0 + PH / 2, 0.1);
       const bk = new THREE.Mesh(back, frame);
@@ -288,5 +329,7 @@ export function billboardSpots(city) {
     const half = Math.abs(sx) > Math.abs(sz) ? (x1 - x0) / 2 : (z1 - z0) / 2;
     spots.push({ x: cx + sx * (Math.abs(half) - 1.5), z: cz + sz * (Math.abs(half) - 1.5), yaw: Math.atan2(-sx, -sz), kind: k++ });
   }
+  // Dış yollar, tepe meydanı ve çatılar (city.py seçer)
+  for (const b of city.boards || []) spots.push({ x: b.p[0], z: b.p[1], y: b.y, yaw: b.yaw, s: b.s, kind: k++ });
   return spots;
 }

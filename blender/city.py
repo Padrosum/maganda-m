@@ -397,6 +397,27 @@ for (nx, ny), (dx, dy), name in VIEW_DEFS:
     BLOCKS[:] = nb
 PLAZAS = [v["plaza"] for v in VIEWS]
 
+# ---------------- Dış yollar: koridorlar ----------------
+# Göl kıyısı yolu (kordon) kuzeyde iki kavşaktan çıkar, tepe yolu güneyden.
+rngX = random.Random(77)  # yeni eklemeler: eski yerleşimin rastgele dizisi bozulmasın
+EXITS = [((240, 290), 1), ((-320, 290), 1), ((150, -250), -1)]
+EXIT_CORRS = []
+for (nx, ny), dy in EXITS:
+    assert (nx, ny) in NODES, (nx, ny)
+    corr = (nx - ST_HW, Y1, nx + ST_HW, Y1 + OUTER) if dy == 1 else (nx - ST_HW, Y0 - OUTER, nx + ST_HW, Y0)
+    EXIT_CORRS.append((corr, dy))
+# Not: koridorlar BLOCKS'u bölmez (eski şehrin rastgele dizisi ve trafik ışığı
+# zamanlamaları aynı kalsın). Kaldırım/bordür parçaları koridordan ayrılır,
+# koridora düşen binaların geometrisi atılır (rastgele çekilişleri yine yapılır).
+
+
+def corr_hit(x0, y0, x1, y1, m=1.0):
+    return any(x0 < c[2] + m and x1 > c[0] - m and y0 < c[3] + m and y1 > c[1] - m for c, _ in EXIT_CORRS)
+
+
+class _Null(Builder):
+    pass
+
 OUTER_RECTS = [tuple(bk[:4]) for bk in BLOCKS if bk[4] != "inner"]
 
 
@@ -495,11 +516,12 @@ def building(x0, y0, x1, y1, h, fm, z0=CURB):
         loop[buv].uv = (0, 0)
 
 
-def tree(x, y, s=1.0, z=CURB):
+def tree(x, y, s=1.0, z=CURB, r_=None):
+    r_ = r_ or rng  # yeni bölgeler rngX verir; eski şehrin rng dizisi (ışık zamanlamaları) kaymasın
     trees.cyl((x, y, z), (x, y, z + 2.4 * s), 0.14 * s, 0.1 * s, m=TRUNK, seg=6)
     for dz, r in ((3.0, 1.6), (4.1, 1.15)):
         res = bmesh.ops.create_icosphere(trees.bm, subdivisions=1, radius=r * s)
-        trees._fin(res["verts"], LEAF, False, Matrix.Translation((x + rng.uniform(-0.2, 0.2), y, z + dz * s)))
+        trees._fin(res["verts"], LEAF, False, Matrix.Translation((x + r_.uniform(-0.2, 0.2), y, z + dz * s)))
 
 
 def height_at(cx, cy):
@@ -509,6 +531,7 @@ def height_at(cx, cy):
 
 
 lot_budget = 8
+ROOF_CAND = []
 for x0, y0, x1, y1, kind in BLOCKS:
     R = (x0, y0, x1, y1)
     W, H = x1 - x0, y1 - y0
@@ -531,6 +554,9 @@ for x0, y0, x1, y1, kind in BLOCKS:
             entry = V((x0 if side == "w" else x1, cy, 0))
             ydir = V((-1 if side == "w" else 1, 0, 0))
     pieces = rect_minus(R, lot) if lot else [R]
+    if outer:  # dış yol koridorları
+        for corr, _ in EXIT_CORRS:
+            pieces = [q for r in pieces for q in rect_minus(r, corr)]
     for r in pieces:
         rad = corner_radii(r, pieces + (OUTER_RECTS if outer else []))
         slab_box(slab, r, PAVE, radii=rad)
@@ -604,8 +630,21 @@ for x0, y0, x1, y1, kind in BLOCKS:
             cx, cy = (px0 + px1) / 2, (py0 + py1) / 2
             h = max(6.4, round(height_at(cx, cy) * (0.6 if outer else 1.0) / 3.2) * 3.2)
             fm = rng.choice(FACADES) if h < 40 else (FACADES[0] if rng.random() < 0.7 else FACADES[2])
+            skip = outer and corr_hit(px0, py0, px1, py1)
+            if skip:  # koridora düşen bina: çekilişler aynı, geometri çöpe
+                _keep = (bld, buv, neon)
+                bld = _Null()
+                buv = bld.bm.loops.layers.uv.verify()
+                neon = _Null()
             building(px0, py0, px1, py1, h, fm)
-            WALLS.append((px0, py0, px1, py1))
+            if not skip:
+                WALLS.append((px0, py0, px1, py1))
+            if not skip and not outer and 9 < h < 32:  # çatı panosu adayı: caddeye bakan bina
+                sd = {(0, -1): py0 - y0, (0, 1): y1 - py1, (-1, 0): px0 - x0, (1, 0): x1 - px1}
+                nrm = min(sd, key=sd.get)
+                if sd[nrm] < 8:
+                    ROOF_CAND.append(((px0 + px1) / 2 + nrm[0] * ((px1 - px0) / 2 - 2.5),
+                                      (py0 + py1) / 2 + nrm[1] * ((py1 - py0) / 2 - 2.5), CURB + h, nrm))
             if h > 45 and rng.random() < 0.6:  # kademeli kule
                 ins = min(px1 - px0, py1 - py0) * 0.18
                 building(px0 + ins, py0 + ins, px1 - ins, py1 - ins, round(rng.uniform(10, 30) / 3.2) * 3.2, fm,
@@ -620,6 +659,8 @@ for x0, y0, x1, y1, kind in BLOCKS:
                     x = px0 - 0.15 if side == "w" else px1 + 0.15
                     neon.box((x, rng.uniform(py0 + 3, py1 - 3), rng.uniform(4.5, 8)),
                              (0.25, rng.uniform(3, 6), rng.uniform(0.8, 1.6)), rng.choice(NEONS))
+            if skip:
+                bld, buv, neon = _keep
 print("ADA", len(BLOCKS), "ARSA", len(LOTS), "BINA", len(WALLS))
 
 # Bulvar refüjü (kavşaklarda kesik), üstünde ağaçlar
@@ -954,7 +995,7 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def terrain_h(x, y):
+def terrain_nat(x, y):
     d = rect_dist(x, y, CR)
     if d <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
         return -0.05
@@ -988,8 +1029,170 @@ def axis(lo, hi, step, far):
     return left[::-1] + a + right
 
 
-AX = axis(CR[0] - 70, CR[2] + 70, 12.0, 2600)
-AY = axis(CR[1] - 70, CR[3] + 70, 12.0, 2600)
+
+# ---------------- Dış yollar: kordon, tepe yolu, toprak yol ----------------
+# Şehir düz (z=0) kalır; dış yollar yükselti taşır. Arazi yolların çevresinde
+# yol yüksekliğine oturur (omuz), ötesinde doğal araziye yumuşakça döner.
+HILL_Y0, HILL_Y1, HILL_H = -325.0, -575.0, 50.0
+
+
+def hill_h(x, y):
+    """Güneydeki tepe: şehirden güneye doğru yükselen yamaç (Tepe Mahallesi)."""
+    t = min(1.0, max(0.0, (HILL_Y0 - y) / (HILL_Y0 - HILL_Y1)))
+    h = HILL_H * (0.6 * t + 0.4 * t * t * (3 - 2 * t))
+    return h * smoothstep(-280, -190, x) * (1 - smoothstep(300, 400, x))
+
+
+def ground_nat(x, y):
+    n = terrain_nat(x, y)
+    if rect_dist(x, y, CR) <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
+        return n
+    hh_ = hill_h(x, y)
+    return max(n, hh_) if hh_ > 0 else n
+
+
+def path_pts(ctrl, step=2.0):
+    pts = lib.smooth_path([V((x, y, 0)) for x, y in ctrl], 10)
+    return resample(pts, step)
+
+
+def cum_len(pts):
+    s = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        s.append(s[-1] + (b - a).length)
+    return s
+
+
+def grade_limit(h, s, g, fix=(0, -1)):
+    """Yükseltileri eğim sınırına çek (uçlar sabit)."""
+    h = list(h)
+    for _ in range(60):
+        for i in range(1, len(h)):
+            d = g * (s[i] - s[i - 1])
+            h[i] = min(max(h[i], h[i - 1] - d), h[i - 1] + d)
+        for i in range(len(h) - 2, -1, -1):
+            d = g * (s[i + 1] - s[i])
+            h[i] = min(max(h[i], h[i + 1] - d), h[i + 1] + d)
+        for i in fix:
+            pass
+    return h
+
+
+RIBBONS = []  # {name, pts:[V(x,y,z)], hw, surf:[...], cap:(bas, son), kind}
+PADS = []  # {name, c:V, r, z, island}
+
+# Kordon: göl kıyısı boyunca, iki kuzey çıkışı arasında. Terasın önünde suyun
+# üstünden köprüyle geçer.
+KORDON_Z = -0.6
+# kıyı çizgisinin ~9 m gerisinden (doğal arazide su sınırı hesaplanarak seçildi)
+lake_ctrl = [(240, CR[3]), (240, 398), (228, 418), (200, 413), (180, 406), (160, 401), (140, 397), (120, 392),
+             (100, 390), (80, 387), (60, 384), (40, 382), (22, 386), (4, 398), (-20, 408), (-40, 410), (-62, 408),
+             (-84, 397), (-102, 384), (-120, 383), (-140, 384), (-160, 386), (-180, 388), (-200, 391), (-220, 395),
+             (-240, 400), (-260, 405), (-282, 411), (-302, 414), (-318, 402), (-320, 385), (-320, CR[3])]
+lp = path_pts(lake_ctrl)
+ls = cum_len(lp)
+LL = ls[-1]
+lh = [KORDON_Z * min(1.0, smoothstep(0, 48, s), smoothstep(0, 48, LL - s)) for s in ls]
+# köprü: merkez çizgisinin altı su ise
+# köprü: merkez çizgisinin altı su ise (Göl Terası'nın önü)
+wet = [terrain_nat(p.x, p.y) < WATER_Z + 0.4 for p in lp]
+for _ in range(2):  # küçük boşlukları kapat, uçları uzat
+    wet = [any(wet[max(0, i - 3):i + 4]) for i in range(len(wet))]
+lsurf = ["bridge" if w else "asphalt" for w in wet]
+i = 0
+while i < len(lp):
+    if lsurf[i] == "bridge":
+        j = i
+        while j + 1 < len(lp) and lsurf[j + 1] == "bridge":
+            j += 1
+        for k in range(i, j + 1):
+            lh[k] += 0.9 * math.sin(math.pi * (k - i) / max(1, j - i))
+        i = j + 1
+    else:
+        i += 1
+RIBBONS.append({"name": "Kordon", "pts": [V((p.x, p.y, z)) for p, z in zip(lp, lh)], "hw": ST_HW,
+                "surf": lsurf, "cap": (0, 0), "kind": "lake", "shelf": 2.5, "fade": 9.0})
+
+# İskele: kordondan göle uzanan ahşap iskele
+pi_ = min(range(len(lp)), key=lambda k: abs(lp[k].x - 130) + (100 if lp[k].y < 380 else 0))
+p0 = lp[pi_]
+pier = [V((p0.x, p0.y + k * 2.0, 0)) for k in range(0, 33)]
+pz = [lh[pi_] + (-1.0 - lh[pi_]) * min(1.0, k / 10) for k in range(len(pier))]
+RIBBONS.append({"name": "İskele", "pts": [V((p.x, p.y, z)) for p, z in zip(pier, pz)], "hw": 2.4,
+                "surf": ["wood"] * len(pier), "cap": (0, 1), "kind": "pier", "shelf": 0, "fade": 0, "from": 3})
+
+# Tepe yolu: güney çıkışından virajlarla tepe meydanına
+SUMMIT = V((62, -562, 0))
+hill_ctrl = [(150, CR[1]), (150, -345), (138, -368), (90, -380), (0, -392), (-60, -402), (-86, -420),
+             (-70, -440), (-20, -447), (80, -457), (168, -467), (201, -484), (188, -502), (140, -509), (60, -521),
+             (32, -535), (30, -550), (44, -560)]
+hp = path_pts(hill_ctrl)
+hs = cum_len(hp)
+HL = hs[-1]
+hh = [hill_h(p.x, p.y) for p in hp]
+hh[0] = 0.0
+hh = grade_limit(hh, hs, 0.085)
+hh[0] = 0.0
+hh = grade_limit(hh, hs, 0.09)
+hsurf = ["cobble" if 0.34 < s / HL < 0.74 else "asphalt" for s in hs]
+RIBBONS.append({"name": "Tepe Yolu", "pts": [V((p.x, p.y, z)) for p, z in zip(hp, hh)], "hw": ST_HW,
+                "surf": hsurf, "cap": (0, 0), "kind": "hill", "shelf": 10.0, "fade": 22.0})
+SUMMIT.z = hh[-1]
+PADS.append({"name": "Tepe Meydanı", "c": SUMMIT, "r": 26.0, "island": 6.5, "kind": "summit"})
+
+# Toprak yol: meydandan batıdaki yaylaya (koyunlar)
+PASTURE = V((-138, -606, 0))
+spur_ctrl = [(SUMMIT.x - 24, SUMMIT.y - 3), (10, -572), (-30, -586), (-80, -598), (-114, -604)]
+sp_ = path_pts(spur_ctrl)
+ss_ = cum_len(sp_)
+sz = [SUMMIT.z + 3.0 * smoothstep(0, ss_[-1], s) for s in ss_]
+RIBBONS.append({"name": "Yayla Yolu", "pts": [V((p.x, p.y, z)) for p, z in zip(sp_, sz)], "hw": 3.6,
+                "surf": ["dirt"] * len(sp_), "cap": (0, 0), "kind": "dirt", "shelf": 8.0, "fade": 18.0})
+PASTURE.z = sz[-1]
+PADS.append({"name": "Yayla", "c": PASTURE, "r": 30.0, "island": 0, "kind": "pasture"})
+print("DIS YOL", [(r["name"], len(r["pts"]), round(cum_len(r["pts"])[-1])) for r in RIBBONS],
+      "TEPE", round(SUMMIT.z, 1), "KOPRU", sum(1 for x in lsurf if x == "bridge"))
+
+# Arazi harmanı için örnekler (köprü ve iskele hariç: altları su)
+_bx, _by, _bz, _bw, _bf = [], [], [], [], []
+for R in RIBBONS:
+    if R["kind"] == "pier":
+        continue
+    for p, sf in zip(R["pts"], R["surf"]):
+        if sf == "bridge":
+            continue
+        _bx.append(p.x); _by.append(p.y); _bz.append(p.z)
+        _bw.append(R["hw"] + R["shelf"]); _bf.append(R["fade"])
+for P in PADS:
+    _bx.append(P["c"].x); _by.append(P["c"].y); _bz.append(P["c"].z)
+    _bw.append(P["r"] + 6); _bf.append(18.0)
+BX, BY, BZ, BW, BF = (np.array(a, np.float64) for a in (_bx, _by, _bz, _bw, _bf))
+_RX = np.array([p.x for R in RIBBONS for p in R["pts"]] + [P["c"].x for P in PADS])
+_RY = np.array([p.y for R in RIBBONS for p in R["pts"]] + [P["c"].y for P in PADS])
+_RW = np.array([R["hw"] for R in RIBBONS for p in R["pts"]] + [P["r"] for P in PADS])
+
+
+def road_clear(x, y, m):
+    """(x, y) her dış yoldan ve meydandan en az m uzakta mı"""
+    return bool(np.all(np.hypot(_RX - x, _RY - y) - _RW > m))
+
+
+def terrain_h(x, y):
+    n = ground_nat(x, y)
+    if rect_dist(x, y, CR) <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
+        return n
+    d = np.hypot(BX - x, BY - y) - BW
+    w = 1 - np.clip(d / BF, 0, 1)
+    w = w * w * (3 - 2 * w)
+    W = float(w.max())
+    if W <= 0:
+        return n
+    k = w ** 6
+    target = float((k * BZ).sum() / k.sum()) - 0.15
+    return n + (target - n) * W
+
+AX = axis(CR[0] - 90, CR[2] + 90, 10.0, 2600)
+AY = axis(CR[1] - 330, CR[3] + 150, 10.0, 2600)
 terr = Builder()
 tb = terr.bm
 H = [[terrain_h(x, y) for x in AX] for y in AY]
@@ -1020,13 +1223,16 @@ for j in range(len(AY) - 1):
         f.smooth = True
         d = rect_dist(cx, cy, CR)
         if (m is T_GRASS and 15 < d < 700 and slope < 0.6 and hm > WATER_Z + 2
-                and not any(rect_dist(cx, cy, P) < 6 for P in PLAZAS)):
+                and not any(rect_dist(cx, cy, P) < 6 for P in PLAZAS) and road_clear(cx, cy, 7)):
             tree_spots.append((cx, cy, hm))
 rng2 = random.Random(5)
 rng2.shuffle(tree_spots)
 for x, y, hm in tree_spots[:300]:
     x += rng2.uniform(-4, 4)
     y += rng2.uniform(-4, 4)
+    if not road_clear(x, y, 5):
+        rng.uniform(0, 1), rng.uniform(0, 1)  # atlanan ağacın rng çekimleri
+        continue
     tree(x, y, rng2.uniform(1.1, 1.9), terrain_h(x, y) - 0.3)
 terr.build("Terrain", parent=root, weighted=False)
 wat = Builder()
@@ -1036,6 +1242,537 @@ wat.poly([(LAKE[0] - LAKE[2] * 1.4, LAKE[1] - LAKE[3] * 1.4, WATER_Z), (LAKE[0] 
           (LAKE[0] - LAKE[2] * 1.4, LAKE[1] + LAKE[3] * 1.4, WATER_Z)], [(0, 1, 2, 3)], WATER)
 wat.build("Lake", parent=root, weighted=False)
 print("ARAZI", len(AX), "x", len(AY), "AGAC", min(300, len(tree_spots)))
+
+
+# ---------------- Dış yollar: gövde, korkuluk, köprü, meydanlar ----------------
+def cobble_tex(name, size=256, seed=9):
+    """Arnavut kaldırımı: şaşırtmalı sıralarda yuvarlak taşlar, koyu derz."""
+    r = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    cell = size // 8
+    row = (yy // cell).astype(int)
+    off = (row % 2) * (cell // 2)
+    col = ((xx + off) // cell).astype(int) % 8
+    fx = ((xx + off) % cell) / cell
+    fy = (yy % cell) / cell
+    ex, ey = np.abs(fx - 0.5) * 2, np.abs(fy - 0.5) * 2
+    shape = 1 - np.clip(ex ** 3 + ey ** 3, 0, 1)
+    tone = r.random((8, 8)).astype(np.float32)[row % 8, col]
+    grain = r.random((size, size)).astype(np.float32)
+    base = np.array([0.33, 0.30, 0.26], np.float32)
+    stone = ((0.65 + 0.55 * tone) * (0.55 + 0.45 * np.sqrt(shape)) * (0.9 + 0.2 * grain))[..., None] * base
+    mortar = np.array([0.07, 0.065, 0.06], np.float32) * (0.8 + 0.4 * grain[..., None])
+    rgb = np.where((shape < 0.12)[..., None], mortar, stone)
+    img = np.ones((size, size, 4), np.float32)
+    img[..., :3] = rgb
+    im = bpy.data.images.new(name, size, size, alpha=False)
+    im.pixels.foreach_set(img.ravel())
+    im.pack()
+    return im
+
+
+def plank_tex(name, size=128, seed=4):
+    r = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    pw = size // 8
+    k = (xx // pw).astype(int)
+    tone = r.random(8).astype(np.float32)[k]
+    grain = (np.sin(yy * 0.35 + k * 3.1) * 0.5 + 0.5) * 0.15 + r.random((size, size)).astype(np.float32) * 0.1
+    base = np.array([0.30, 0.19, 0.10], np.float32)
+    rgb = ((0.75 + 0.4 * tone + grain)[..., None]) * base
+    rgb = np.where(((xx % pw) < 1.5)[..., None], base * 0.25, rgb)
+    img = np.ones((size, size, 4), np.float32)
+    img[..., :3] = rgb
+    im = bpy.data.images.new(name, size, size, alpha=False)
+    im.pixels.foreach_set(img.ravel())
+    im.pack()
+    return im
+
+
+COBBLE = tex_mat("Cobble", cobble_tex("cobble_tex"), 0.85)
+DIRT_R = tex_mat("Dirt_Road", noise_tex("dirt_tex", 256, (0.25, 0.19, 0.12), 0.5, 7), 0.95)
+WOOD = tex_mat("Pier_Wood", plank_tex("plank_tex"), 0.8)
+STONE_W = mat("Stone_Wall", (0.46, 0.39, 0.29), rough=0.9)  # sarımsı Urfa taşı
+GUARD = mat("Guardrail", (0.55, 0.56, 0.58), metal=0.8, rough=0.35)
+CONC = mat("Bridge_Concrete", (0.36, 0.36, 0.35), rough=0.85)
+BRONZE = mat("Bronze", (0.38, 0.24, 0.11), metal=0.9, rough=0.35)
+BUMP_Y = mat("Bump_Yellow", (0.85, 0.62, 0.02), rough=0.6)
+BUMP_K = mat("Bump_Black", (0.025, 0.025, 0.025), rough=0.6)
+HOUSE_M = [mat(f"House_{i}", c, rough=0.85) for i, c in enumerate(
+    [(0.74, 0.6, 0.36), (0.7, 0.47, 0.42), (0.5, 0.58, 0.66), (0.78, 0.76, 0.7), (0.6, 0.64, 0.43),
+     (0.68, 0.52, 0.3)])]
+WIN_D = mat("House_Window", (0.04, 0.05, 0.07), rough=0.2)
+WIN_L = mat("House_Window_Lit", (1, 0.8, 0.5), emit=(1, 0.72, 0.38), strength=1.6)
+TANK = mat("Water_Tank", (0.08, 0.1, 0.14), rough=0.5)
+FLAG = mat("Flag_Yellow", (1, 0.8, 0.0), rough=0.7)
+HAY = mat("Hay", (0.6, 0.47, 0.17), rough=0.95)
+SURF_M = {"asphalt": ASPHALT, "bridge": ASPHALT, "cobble": COBBLE, "dirt": DIRT_R, "wood": WOOD}
+
+xroad = Builder()
+xprop = Builder()
+houses = Builder()
+Z = V((0, 0, 1))
+
+
+def frames(pts):
+    out = []
+    for i in range(len(pts)):
+        a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
+        t = V((b.x - a.x, b.y - a.y, 0)).normalized()
+        out.append((t, V((t.y, -t.x, 0))))  # (ileri, sağ)
+    return out
+
+
+def quad3(b, vs, m, scale=8.0, wall=False):
+    bm = b.bm
+    uv = bm.loops.layers.uv.verify()
+    if wall:  # dik yüzey: iki yüzlü (göl tarafından da görünsün)
+        quad3(b, vs[::-1], m, scale)
+    f = bm.faces.new([bm.verts.new(v) for v in vs])
+    f.normal_update()
+    if not wall and f.normal.z < 0:
+        f.normal_flip()
+    f.material_index = b._mi(m)
+    for loop in f.loops:
+        loop[uv].uv = (loop.vert.co.x / scale, loop.vert.co.y / scale)
+
+
+def ribbon_mesh(R):
+    bm = xroad.bm
+    uv = bm.loops.layers.uv.verify()
+    pts, hw = R["pts"], R["hw"]
+    F = frames(pts)
+    s = cum_len(pts)
+    i0 = R.get("from", 0)
+    Lv, Rv = {}, {}
+    for i in range(i0, len(pts)):
+        p, (t, sd) = pts[i], F[i]
+        Lv[i] = bm.verts.new((p.x - sd.x * hw, p.y - sd.y * hw, p.z + 0.03))
+        Rv[i] = bm.verts.new((p.x + sd.x * hw, p.y + sd.y * hw, p.z + 0.03))
+    for i in range(i0, len(pts) - 1):
+        f = bm.faces.new((Lv[i], Rv[i], Rv[i + 1], Lv[i + 1]))
+        f.normal_update()
+        if f.normal.z < 0:
+            f.normal_flip()
+        sf = R["surf"][i]
+        f.material_index = xroad._mi(SURF_M[sf])
+        sc = {"wood": 3.0, "cobble": 4.0, "dirt": 6.0}.get(sf, 8.0)
+        for loop in f.loops:
+            v = loop.vert
+            k = i if v in (Lv[i], Rv[i]) else i + 1
+            u = 0.0 if v in (Lv[i], Lv[i + 1]) else 2 * hw
+            loop[uv].uv = (u / sc, s[k] / sc)
+    # orta kesik çizgi (asfaltta)
+    for i in range(i0, len(pts) - 2, 4):
+        if R["surf"][i] not in ("asphalt", "bridge") or R["hw"] < 4:
+            continue
+        a, b = pts[i], pts[i + 1] + (pts[i + 2] - pts[i + 1]) * 0.5
+        t, sd = F[i]
+        w = 0.08
+        quad3(xroad, [(a.x - sd.x * w, a.y - sd.y * w, a.z + 0.045), (a.x + sd.x * w, a.y + sd.y * w, a.z + 0.045),
+                      (b.x + sd.x * w, b.y + sd.y * w, b.z + 0.045), (b.x - sd.x * w, b.y - sd.y * w, b.z + 0.045)],
+              PAINT_W)
+    return F
+
+
+def in_pad(p, m=0.0):
+    return any(math.hypot(p.x - P["c"].x, p.y - P["c"].y) < P["r"] + m for P in PADS)
+
+
+def lamp(p, z, toward=None):
+    xprop.cyl((p.x, p.y, z), (p.x, p.y, z + 5.0), 0.08, 0.06, m=POLE, seg=8)
+    q = V((p.x, p.y, z + 5.0)) + (toward * 0.9 if toward is not None else V((0, 0, 0)))
+    xprop.cyl((p.x, p.y, z + 5.0), q, 0.04, m=POLE, seg=6)
+    lamps.sphere(q - V((0, 0, 0.15)), 0.24, LAMP, seg=10, rings=6)
+
+
+def posts_and_rails(R, F, sgn, off, kind, skip):
+    """Yol kenarı: kind = rail (metal korkuluk), guard (bariyer), wall (taş duvar), fence (ahşap çit)"""
+    pts = R["pts"]
+    i0 = R.get("from", 0)
+    step = 3
+    for i in range(i0, len(pts) - 1, step):
+        j = min(len(pts) - 1, i + step)
+        a = pts[i] + F[i][1] * (sgn * off)
+        b = pts[j] + F[j][1] * (sgn * off)
+        if skip(pts[i]) or skip(pts[j]):
+            continue
+        if kind == "wall":
+            xprop.cyl(a + Z * 0.3, b + Z * 0.3, 0.42, m=STONE_W, seg=4, caps=True, smooth=False)
+            continue
+        pm, ph, rm, rr, rz = {"rail": (RAIL, 1.05, RAIL, 0.03, (0.55, 1.0)),
+                              "guard": (GUARD, 0.75, GUARD, 0.1, (0.6,)),
+                              "fence": (BENCH, 1.1, BENCH, 0.05, (0.5, 0.95))}[kind]
+        xprop.cyl(a, a + Z * ph, 0.05 if kind != "fence" else 0.07, m=pm, seg=6)
+        for z in rz:
+            xprop.cyl(a + Z * z, b + Z * z, rr, m=rm, seg=6)
+
+
+# Koridorlar (dış halkadan geçen asfalt)
+for (x0, y0, x1, y1), dy in EXIT_CORRS:
+    if dy == 1:
+        y0 = Y1 + SW
+    else:
+        y1 = Y0 - SW
+    uv_quad(xroad, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], ASPHALT, 0.0)
+
+LAKE_C = V((LAKE[0], LAKE[1], 0))
+pier_root = RIBBONS[1]["pts"][0]
+for R in RIBBONS:
+    F = ribbon_mesh(R)
+    pts, hw, kind = R["pts"], R["hw"], R["kind"]
+    R["frames"] = F
+    city_skip = lambda p: rect_dist(p.x, p.y, CR) < 1.0 or in_pad(p, 1.0)
+    if kind == "lake":
+        mid = len(pts) // 2
+        lake_sgn = 1 if F[mid][1].dot(LAKE_C - pts[mid]) > 0 else -1
+        R["lake_sgn"] = lake_sgn
+        land = [k for k, sf in enumerate(R["surf"]) if sf != "bridge"]
+        near_pier = lambda p: (V((p.x, p.y, 0)) - V((pier_root.x, pier_root.y, 0))).length < 4.0
+        posts_and_rails(R, F, lake_sgn, hw + 0.35, "rail",
+                        lambda p: city_skip(p) or near_pier(p) or R["surf"][pts.index(p)] == "bridge")
+        for i in range(0, len(pts), 15):
+            p = pts[i]
+            if city_skip(p) or near_pier(p):
+                continue
+            if R["surf"][i] == "bridge":
+                for sg in (-1, 1):
+                    lamp(p + F[i][1] * (sg * (hw + 0.5)), p.z + 0.03, F[i][1] * (-sg))
+            else:
+                lamp(p + F[i][1] * (lake_sgn * (hw + 0.9)), p.z, F[i][1] * (-lake_sgn))
+                if i % 30 == 0 and ls[i] > 60 and LL - ls[i] > 60:
+                    q = p + F[i][1] * (-lake_sgn * (hw + 5))
+                    tree(q.x, q.y, rngX.uniform(1.0, 1.4), p.z - 0.1, rngX)
+        # rıhtım: göl yanında yoldan suya inen taş duvar
+        for i in range(0, len(pts) - 1):
+            p, q = pts[i], pts[i + 1]
+            if R["surf"][i] == "bridge" or city_skip(p) or near_pier(p):
+                continue
+            a = p + F[i][1] * (lake_sgn * (hw + 0.55))
+            b = q + F[i + 1][1] * (lake_sgn * (hw + 0.55))
+            quad3(xprop, [(a.x, a.y, a.z + 0.25), (b.x, b.y, b.z + 0.25), (b.x, b.y, WATER_Z - 1.5),
+                          (a.x, a.y, WATER_Z - 1.5)], STONE_W, 3.0, wall=True)
+            quad3(xprop, [(p.x + F[i][1].x * lake_sgn * hw, p.y + F[i][1].y * lake_sgn * hw, p.z + 0.25),
+                          (q.x + F[i + 1][1].x * lake_sgn * hw, q.y + F[i + 1][1].y * lake_sgn * hw, q.z + 0.25),
+                          (b.x, b.y, b.z + 0.25), (a.x, a.y, a.z + 0.25)], STONE_W, 3.0)
+        # köprü: tabliye, ayaklar, iki yanda korkuluk
+        for i in range(len(pts) - 1):
+            if R["surf"][i] != "bridge":
+                continue
+            a, b = pts[i], pts[i + 1]
+            t = F[i][0]
+            rot = Matrix.Rotation(math.atan2(t.y, t.x), 4, "Z")
+            c = (a + b) / 2
+            xprop.box(c - Z * 0.4, ((b - a).length + 0.05, 2 * hw + 0.8, 0.8), CONC, rot=rot)
+            for sg in (-1, 1):
+                q0, q1 = a + F[i][1] * (sg * (hw + 0.3)), b + F[i + 1][1] * (sg * (hw + 0.3))
+                xprop.box((q0 + q1) / 2 + Z * 0.25, ((b - a).length + 0.05, 0.35, 0.5), CONC, rot=rot)
+                for z in (0.75, 1.05):
+                    xprop.cyl(q0 + Z * z, q1 + Z * z, 0.035, m=RAIL, seg=6)
+                if i % 3 == 0:
+                    xprop.cyl(q0 + Z * 0.5, q0 + Z * 1.05, 0.04, m=RAIL, seg=6)
+            if i % 7 == 0:
+                for sg in (-1, 1):
+                    q = a + F[i][1] * (sg * (hw - 1.2))
+                    xprop.cyl((q.x, q.y, WATER_Z - 5), (q.x, q.y, a.z - 0.7), 0.55, m=CONC, seg=12)
+    elif kind == "pier":
+        i0 = R["from"]
+        for i in range(i0, len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            t = F[i][0]
+            rot = Matrix.Rotation(math.atan2(t.y, t.x), 4, "Z")
+            xprop.box((a + b) / 2 - Z * 0.12, ((b - a).length + 0.02, 2 * hw + 0.3, 0.25), BENCH, rot=rot)
+            if i % 3 == 0:
+                for sg in (-1, 1):
+                    q = a + F[i][1] * (sg * (hw + 0.05))
+                    xprop.cyl((q.x, q.y, WATER_Z - 3), (q.x, q.y, a.z - 0.1), 0.16, m=TRUNK, seg=8)
+        posts_and_rails(R, F, 1, hw + 0.1, "rail", lambda p: pts.index(p) < i0 + 1)
+        posts_and_rails(R, F, -1, hw + 0.1, "rail", lambda p: pts.index(p) < i0 + 1)
+        e = pts[-1]
+        t, sd = F[-1]
+        for z in (0.55, 1.0):
+            xprop.cyl(e + t * 0.1 - sd * hw + Z * z, e + t * 0.1 + sd * hw + Z * z, 0.03, m=RAIL, seg=6)
+        for sg in (-1, 1):
+            lamp(e + sd * (sg * (hw + 0.1)), e.z, sd * (-sg))
+    else:
+        for sg in (-1, 1):
+            if kind == "dirt":
+                posts_and_rails(R, F, sg, hw + 0.3, "fence", city_skip)
+            else:
+                posts_and_rails(R, F, sg, hw + 0.4, "guard",
+                                lambda p: city_skip(p) or R["surf"][pts.index(p)] == "cobble")
+                posts_and_rails(R, F, sg, hw + 0.5, "wall",
+                                lambda p: city_skip(p) or R["surf"][pts.index(p)] != "cobble")
+        if kind == "hill":
+            for i in range(10, len(pts), 22):
+                p = pts[i]
+                if not city_skip(p):
+                    sg = 1 if (i // 22) % 2 else -1
+                    lamp(p + F[i][1] * (sg * (hw + 1.0)), p.z, F[i][1] * (-sg))
+
+# ---- Meydanlar: Tepe Meydanı (göbek + heykel) ve Yayla ----
+def disc(b, c, r, z, m, n=48):
+    bm = b.bm
+    uv = bm.loops.layers.uv.verify()
+    ring = [bm.verts.new((c.x + math.cos(2 * math.pi * k / n) * r, c.y + math.sin(2 * math.pi * k / n) * r, z))
+            for k in range(n)]
+    f = bm.faces.new(ring)
+    f.normal_update()
+    if f.normal.z < 0:
+        f.normal_flip()
+    f.material_index = b._mi(m)
+    for loop in f.loops:
+        loop[uv].uv = (loop.vert.co.x / 4.0, loop.vert.co.y / 4.0)
+
+
+def pad_openings(P):
+    out = []
+    for R in RIBBONS:
+        for p in (R["pts"][0], R["pts"][-1]):
+            if math.hypot(p.x - P["c"].x, p.y - P["c"].y) < P["r"] + 4:
+                out.append((math.atan2(p.y - P["c"].y, p.x - P["c"].x), math.asin(min(1, (R["hw"] + 1.2) / P["r"]))))
+    return out
+
+
+SUMMIT_KIOSK = None
+for P in PADS:
+    c, r, z = V((P["c"].x, P["c"].y, 0)), P["r"], P["c"].z  # c düzlemde; yükseklik z ile eklenir
+    disc(xroad, c, r, z + 0.03, PAVE if P["kind"] == "summit" else GRASS)
+    opens = pad_openings(P)
+    n = int(2 * math.pi * r / 3.0)
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        am = (a0 + a1) / 2
+        if any(abs(math.atan2(math.sin(am - oa), math.cos(am - oa))) < ow for oa, ow in opens):
+            continue
+        q0 = c + V((math.cos(a0), math.sin(a0), 0)) * (r + 0.3)
+        q1 = c + V((math.cos(a1), math.sin(a1), 0)) * (r + 0.3)
+        q0.z = q1.z = z
+        if P["kind"] == "summit":
+            xprop.cyl(q0 + Z * 0.3, q1 + Z * 0.3, 0.4, m=STONE_W, seg=4, smooth=False)
+            xprop.cyl(q0 + Z * 0.7, q0 + Z * 1.15, 0.035, m=RAIL, seg=6)
+            xprop.cyl(q0 + Z * 1.15, q1 + Z * 1.15, 0.035, m=RAIL, seg=6)
+        else:
+            xprop.cyl(q0, q0 + Z * 1.1, 0.07, m=BENCH, seg=6)
+            for zz in (0.5, 0.95):
+                xprop.cyl(q0 + Z * zz, q1 + Z * zz, 0.05, m=BENCH, seg=6)
+    if P["kind"] == "summit":
+        ri = P["island"]
+        xprop.cyl(c + Z * z, c + Z * (z + 0.35), ri, m=CURB_M, seg=32)
+        xprop.cyl(c + Z * (z + 0.35), c + Z * (z + 0.4), ri - 0.35, m=GRASS, seg=32)
+        SOLIDS.append(((c.x - ri, c.y - ri, c.x + ri, c.y + ri), [ri, ri, ri, ri]))
+        # Başkanın heykeli: kaide + bronz figür, kolu şehri gösterir (kuzey)
+        z0 = z + 0.4
+        xprop.box(c + Z * (z0 + 1.3), (2.2, 2.2, 2.6), STONE_W)
+        z1 = z0 + 2.6
+        for sx in (-0.2, 0.2):
+            xprop.cyl(c + V((sx, 0, z1)), c + V((sx * 0.8, 0, z1 + 1.05)), 0.15, 0.13, m=BRONZE, seg=10)
+        xprop.cyl(c + V((0, 0, z1 + 1.0)), c + V((0, 0, z1 + 1.8)), 0.33, 0.29, m=BRONZE, seg=12)
+        xprop.sphere(c + V((0, 0, z1 + 2.05)), 0.21, BRONZE, seg=12, rings=8)
+        xprop.cyl(c + V((0.36, 0, z1 + 1.72)), c + V((0.5, 0.75, z1 + 2.35)), 0.09, m=BRONZE, seg=8)  # şehri gösteren kol
+        xprop.cyl(c + V((-0.36, 0, z1 + 1.72)), c + V((-0.42, 0.05, z1 + 1.05)), 0.09, m=BRONZE, seg=8)
+        xprop.cyl(c + V((0, 0, z1 + 1.0)), c + V((0, 0, z1 + 0.6)), 0.36, 0.42, m=BRONZE, seg=12)  # ceket eteği
+        # bayrak direği
+        fp = c + V((ri - 1.0, -ri + 1.0, 0))
+        xprop.cyl(fp + Z * (z + 0.4), fp + Z * (z + 9.5), 0.07, 0.05, m=POLE, seg=8)
+        xprop.box(fp + V((1.3, 0, z + 8.6)), (2.4, 0.05, 1.5), FLAG)
+        # çay ocağı (güneybatı kenarı) + masalar, kuzey kenarında banklar ve lambalar
+        ka = math.radians(215)
+        kd = V((math.cos(ka), math.sin(ka), 0))
+        kc = c + kd * (r - 4.5)
+        krot = Matrix.Rotation(ka + math.pi, 4, "Z")
+        xprop.box(kc + Z * (z + 1.3), (3.2, 3.6, 2.6), KIOSK, rot=krot)
+        xprop.box(kc + Z * (z + 2.7), (3.8, 4.2, 0.18), CURB_M, rot=krot)
+        for k in range(8):
+            o = (k - 3.5) * 0.45
+            sd = V((-kd.y, kd.x, 0))
+            xprop.box(kc - kd * 2.25 + sd * o + Z * (z + 2.35), (1.0, 0.45, 0.06), AWN_R if k % 2 else AWN_W,
+                      rot=krot @ Matrix.Rotation(-0.35, 4, "Y"))
+        SOLIDS.append(((kc.x - 2.1, kc.y - 2.1, kc.x + 2.1, kc.y + 2.1), [0, 0, 0, 0]))
+        SUMMIT_KIOSK = kc - kd * 1.0
+        SUMMIT_KDIR = -kd
+        for k in (-1, 1):
+            tp = kc - kd * 4.5 + V((-kd.y, kd.x, 0)) * (k * 2.2)
+            xprop.cyl(tp + Z * z, tp + Z * (z + 0.7), 0.05, m=RAIL, seg=6)
+            xprop.cyl(tp + Z * (z + 0.7), tp + Z * (z + 0.74), 0.4, m=BENCH, seg=12)
+        for a_deg in (55, 80, 100, 125):
+            a = math.radians(a_deg)
+            d = V((math.cos(a), math.sin(a), 0))
+            bp = c + d * (r - 2.0)
+            brot = Matrix.Rotation(a, 4, "Z")
+            xprop.box(bp + Z * (z + 0.45), (0.45, 1.9, 0.08), BENCH, rot=brot)
+            xprop.box(bp + Z * (z + 0.75) - d * 0.22, (0.06, 1.9, 0.35), BENCH, rot=brot)
+        for a_deg in (30, 150, 270, 330):
+            a = math.radians(a_deg)
+            d = V((math.cos(a), math.sin(a), 0))
+            lamp(c + d * (r - 0.8), z, -d)
+    else:
+        # çoban kulübesi, saman balyaları, yalak
+        hc = c + V((-r * 0.55, -r * 0.35, 0))
+        xprop.box(hc + Z * (z + 1.3), (4.2, 3.2, 2.6), KIOSK)
+        xprop.box(hc + Z * (z + 2.75), (4.8, 3.8, 0.25), TRUNK)
+        SOLIDS.append(((hc.x - 2.4, hc.y - 1.9, hc.x + 2.4, hc.y + 1.9), [0, 0, 0, 0]))
+        for k in range(3):
+            q = c + V((r * 0.45 + k * 2.6, -r * 0.5 + (k % 2) * 1.5, 0))
+            xprop.cyl(q + Z * z, q + Z * (z + 1.5), 1.1, m=HAY, seg=14)
+            SOLIDS.append(((q.x - 1.2, q.y - 1.2, q.x + 1.2, q.y + 1.2), [1.2, 1.2, 1.2, 1.2]))
+        tq = c + V((0, r * 0.45, 0))
+        xprop.box(tq + Z * (z + 0.35), (3.5, 0.8, 0.7), CONC)
+        SOLIDS.append(((tq.x - 1.9, tq.y - 0.5, tq.x + 1.9, tq.y + 0.5), [0, 0, 0, 0]))
+        for k in range(6):
+            a = 2 * math.pi * k / 6 + 0.3
+            q = c + V((math.cos(a), math.sin(a), 0)) * (r + 6)
+            tree(q.x, q.y, rngX.uniform(1.1, 1.6), terrain_h(q.x, q.y) - 0.2, rngX)
+
+# ---- Panolar (pano yerleri: JS çizer) ----
+BOARDS = []  # (x, y, z, normal, ölçek)
+
+
+def board_ok(x, y):
+    return all(math.hypot(x - b[0], y - b[1]) > 25 for b in BOARDS)
+
+
+KR = RIBBONS[0]
+for i in range(40, len(KR["pts"]) - 40, 38):
+    if KR["surf"][i] == "bridge" or KR["surf"][max(0, i - 6)] == "bridge" or KR["surf"][min(len(KR["pts"]) - 1, i + 6)] == "bridge":
+        continue
+    p = KR["pts"][i]
+    t, sd = KR["frames"][i]
+    q = p + sd * (-KR["lake_sgn"] * (KR["hw"] + 4.5))
+    n = (sd * KR["lake_sgn"] + t * (0.4 if (i // 38) % 2 else -0.4)).normalized()
+    if board_ok(q.x, q.y) and road_clear(q.x, q.y, 2.5):
+        BOARDS.append((q.x, q.y, p.z, n, 1.0))
+HR = RIBBONS[2]
+hpts, hF = HR["pts"], HR["frames"]
+for i in range(8, len(hpts) - 8):
+    a, b = hF[i - 7][0], hF[i + 7][0]
+    if a.dot(b) < -0.5 and hF[i - 1][0].dot(hF[i + 1][0]) < 0.999:
+        # viraj dışı: virajın merkezinden uzağa
+        cen = (hpts[i - 7] + hpts[i + 7]) / 2
+        out = V((hpts[i].x - cen.x, hpts[i].y - cen.y, 0)).normalized()
+        q = hpts[i] + out * (HR["hw"] + 5)
+        if board_ok(q.x, q.y) and road_clear(q.x, q.y, 2.5):
+            BOARDS.append((q.x, q.y, hpts[i].z, -out, 1.25))
+for i in range(30, len(hpts) - 20, 55):
+    p = hpts[i]
+    t, sd = hF[i]
+    sg = 1 if ground_nat(*(p + sd * 12).xy) > ground_nat(*(p - sd * 12).xy) else -1
+    q = p + sd * (sg * (HR["hw"] + 4.5))
+    if board_ok(q.x, q.y) and road_clear(q.x, q.y, 2.5) and rect_dist(q.x, q.y, CR) > 10:
+        BOARDS.append((q.x, q.y, p.z, (sd * (-sg) + t * 0.35).normalized(), 1.0))
+SP = PADS[0]
+for a_deg in (-35, -145):
+    a = math.radians(a_deg)
+    d = V((math.cos(a), math.sin(a), 0))
+    q = SP["c"] + d * (SP["r"] + 3.5)
+    BOARDS.append((q.x, q.y, SP["c"].z, -d, 1.7))
+PP = PADS[1]
+q = PP["c"] + V((0, -1, 0)) * (PP["r"] + 3)
+BOARDS.append((q.x, q.y, PP["c"].z, V((0, 1, 0)), 1.2))
+rngX.shuffle(ROOF_CAND)
+roofs = []
+for x, y, z, nrm in ROOF_CAND:
+    if all(math.hypot(x - a, y - b) > 75 for a, b, *_ in roofs):
+        roofs.append((x, y, z, V((nrm[0], nrm[1], 0)), 1.0))
+    if len(roofs) >= 16:
+        break
+BOARDS += roofs
+print("PANO", len(BOARDS), "CATI", len(roofs))
+
+# ---- Tepe Mahallesi: yamaçta gecekondular ----
+_all = [(p, ri, k) for ri, R in enumerate(RIBBONS) for k, p in enumerate(R["pts"])]
+HOUSES = 0
+for i in range(18, len(hpts) - 14, 8):
+    for sg in (-1, 1):
+        if rngX.random() < 0.45:
+            continue
+        p = hpts[i]
+        t, sd = hF[i]
+        off = HR["hw"] + rngX.uniform(9.5, 13)
+        hc = p + sd * (sg * off)
+        if rect_dist(hc.x, hc.y, CR) < 12 or in_pad(hc, 12):
+            continue
+        if any((V((q.x, q.y, 0)) - V((hc.x, hc.y, 0))).length < 14 and not (ri == 2 and abs(k - i) < 14)
+               for q, ri, k in _all):
+            continue
+        if not all(math.hypot(hc.x - b[0], hc.y - b[1]) > 9 for b in BOARDS):
+            continue
+        w, d = rngX.uniform(6, 9), rngX.uniform(6, 8)
+        fl = rngX.choice((1, 1, 2, 2, 3))
+        base, top = p.z - 6.0, p.z + 3.0 * fl
+        rot = Matrix.Rotation(math.atan2(t.y, t.x), 4, "Z")
+        wm = rngX.choice(HOUSE_M)
+        houses.box(V((hc.x, hc.y, (base + top) / 2)), (w, d, top - base), wm, rot=rot)
+        face = -sd * sg  # yola bakan yüz
+        for f in range(fl):
+            for u in (-w / 4, w / 4):
+                q = hc + t * u + face * (d / 2 + 0.03)
+                houses.box(V((q.x, q.y, p.z + 3 * f + 1.6)), (1.1, 0.08, 1.0), WIN_L if rngX.random() < 0.3 else WIN_D,
+                           rot=rot)
+        q = hc + face * (d / 2 + 0.03)
+        houses.box(V((q.x, q.y, p.z + 1.05)), (0.95, 0.08, 2.1), TRUNK, rot=rot)
+        if fl >= 2:
+            q = hc + face * (d / 2 + 0.5)
+            houses.box(V((q.x, q.y, p.z + 3.0)), (w * 0.6, 1.0, 0.14), CURB_M, rot=rot)
+        if rngX.random() < 0.6:
+            q = hc + t * (w / 4) - face * (d / 4)
+            houses.cyl((q.x, q.y, top), (q.x, q.y, top + 1.2), 0.6, m=TANK, seg=10)
+        if rngX.random() < 0.45:  # yarım kalmış kat: demir filizler
+            for cx_ in (-1, 1):
+                for cy_ in (-1, 1):
+                    q = hc + t * (cx_ * (w / 2 - 0.3)) + sd * (cy_ * (d / 2 - 0.3))
+                    houses.cyl((q.x, q.y, top), (q.x, q.y, top + 1.4), 0.025, m=POLE, seg=4)
+        r_ = max(w, d) / 2 + 0.5
+        WALLS.append((hc.x - r_, hc.y - r_, hc.x + r_, hc.y + r_))
+        HOUSES += 1
+print("GECEKONDU", HOUSES)
+
+# ---- Şehirde parke taşı sokaklar ve hız kesiciler ----
+SURFACES, BUMPS = [], []
+cob = Builder()
+
+
+def edge_rect(e):
+    ax, c, a, b = e
+    return (c - ST_HW, a, c + ST_HW, b) if ax == "ns" else (a, c - ST_HW, b, c + ST_HW)
+
+
+cand = [e for e in EDGES if not is_blvd(e[0], e[1]) and not near_route(*edge_rect(e))]
+west = sorted([e for e in cand if max(edge_nodes(e)[0][0], edge_nodes(e)[1][0]) <= -130])
+rngX.shuffle(west)
+for e in west[:5]:
+    na, nb = edge_nodes(e)
+    a, b = V((*na, 0)), V((*nb, 0))
+    d = (b - a).normalized()
+    di = dir_index(d)
+    s0 = a + d * (box_half(na, di) + CROSS + 0.3)
+    s1 = b - d * (box_half(nb, (di + 2) % 4) + CROSS + 0.3)
+    sd = V((d.y, -d.x, 0)) * ST_HW
+    corners = [s0 - sd, s0 + sd, s1 + sd, s1 - sd]
+    uv_quad(cob, [(q.x, q.y) for q in corners], COBBLE, 0.006, 4.0)
+    xs, ys = [q.x for q in corners], [q.y for q in corners]
+    SURFACES.append(((min(xs), min(ys), max(xs), max(ys)), "cobble"))
+rest = sorted(e for e in cand if e not in west[:5])
+rngX.shuffle(rest)
+for e in rest[:9]:
+    na, nb = edge_nodes(e)
+    a, b = V((*na, 0)), V((*nb, 0))
+    d = (b - a).normalized()
+    sd = V((d.y, -d.x, 0))
+    m = (a + b) / 2 + d * rngX.uniform(-12, 12)
+    rot = Matrix.Rotation(math.atan2(d.y, d.x), 4, "Z")
+    n = 8
+    for k in range(n):
+        q = m + sd * (-ST_HW + (k + 0.5) * 2 * ST_HW / n)
+        mm = BUMP_Y if k % 2 else BUMP_K
+        cob.box(q + Z * 0.02, (0.9, 2 * ST_HW / n, 0.04), mm, rot=rot)
+        cob.box(q + Z * 0.055, (0.5, 2 * ST_HW / n, 0.035), mm, rot=rot)
+    BUMPS.append((m, d))
+print("PARKE", len(SURFACES), "HIZ KESICI", len(BUMPS))
+cob.build("CityExtras", parent=root, weighted=False)
+xroad.build("OuterRoads", parent=root, weighted=False)
+xprop.build("OuterProps", parent=root, weighted=False)
+houses.build("HillHouses", parent=root, weighted=False)
 
 slab.build("Sidewalk", parent=root, weighted=False)
 grass.build("Grass", parent=root, weighted=False)
@@ -1133,6 +1870,7 @@ terrain_json = {"x0": round(tgx0, 1), "z0": round(-tgy1, 1), "dx": round((tgx1 -
                 "h": [round(terrain_h(tgx0 + (tgx1 - tgx0) * i / (TG_N - 1), tgy1 - (tgy1 - tgy0) * j / (TG_N - 1)))
                       for j in range(TG_N) for i in range(TG_N)]}
 
+EXT_PTS = [p for R in RIBBONS for p in R["pts"]] + [P["c"] for P in PADS]
 segs_json = []
 for s in SEGS:
     e = {"pts": [t3(p) for p in s["pts"]], "len": round(s["len"], 2), "next": s["next"],
@@ -1166,12 +1904,29 @@ city = {
     "views": [{"id": i, "name": v["name"], "rect": rect3(v["plaza"]), "center": t3(v["center"]),
                "yaw": round(math.atan2(-v["dir"].x, v["dir"].y), 4),
                "road": {"a": t3(v["node"]), "b": t3(v["center"])},
-               "kiosk": t3(v["kiosk"])} for i, v in enumerate(VIEWS)],
+               "kiosk": t3(v["kiosk"]), "y": 0} for i, v in enumerate(VIEWS)] + [
+        {"id": len(VIEWS), "name": "Tepe Meydanı", "rect": rect3((SP["c"].x - SP["r"], SP["c"].y - SP["r"],
+                                                                  SP["c"].x + SP["r"], SP["c"].y + SP["r"])),
+         "center": t3(SP["c"]), "yaw": 0.0, "road": {"a": t3(SP["c"]), "b": t3(SP["c"])},
+         "kiosk": t3(SUMMIT_KIOSK), "kdir": t3(SUMMIT_KDIR), "y": round(SP["c"].z, 2)}],
+    # Dış yollar: pts [x, z, y] (three), surf nokta başına, cap [baş, son] uçta duvar
+    "ribbons": [{"name": R["name"], "hw": R["hw"], "pts": [[round(p.x, 2), round(-p.y, 2), round(p.z, 3)] for p in R["pts"]],
+                 "surf": R["surf"], "cap": list(R["cap"])} for R in RIBBONS],
+    "pads": [{"name": P["name"], "c": t3(P["c"]), "r": P["r"], "y": round(P["c"].z, 3), "island": P["island"],
+              "kind": P["kind"]} for P in PADS],
+    "flat": rect3(CR),
+    "bumps": [{"p": t3(m), "d": [round(d.x, 4), round(-d.y, 4)], "hw": ST_HW} for m, d in BUMPS],
+    "surfaces": [{"rect": rect3(r), "kind": k} for r, k in SURFACES],
+    # Panolar: yaw = panonun baktığı yön (three), s = ölçek
+    "boards": [{"p": t3((x, y)), "y": round(z, 2), "yaw": round(math.atan2(n.x, -n.y), 4), "s": sc}
+               for x, y, z, n, sc in BOARDS],
     "lake": {"c": t3((LAKE[0], LAKE[1])), "rx": LAKE[2], "rz": LAKE[3]},
     "terrain": terrain_json,
     "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],
-    "map_bounds": [round(min(X0 - SW, *(P[0] for P in PLAZAS)) - 10, 1), round(-max(Y1 + SW, *(P[3] for P in PLAZAS)) - 10, 1),
-                   round(max(X1 + SW, *(P[2] for P in PLAZAS)) + 10, 1), round(-min(Y0 - SW, *(P[1] for P in PLAZAS)) + 10, 1)],
+    "map_bounds": [round(min(X0 - SW, *(P[0] for P in PLAZAS), *(q.x - 30 for q in EXT_PTS)) - 10, 1),
+                   round(-max(Y1 + SW, *(P[3] for P in PLAZAS), *(q.y + 30 for q in EXT_PTS)) - 10, 1),
+                   round(max(X1 + SW, *(P[2] for P in PLAZAS), *(q.x + 30 for q in EXT_PTS)) + 10, 1),
+                   round(-min(Y0 - SW, *(P[1] for P in PLAZAS), *(q.y - 30 for q in EXT_PTS)) + 10, 1)],
 }
 with open(os.path.join(lib.ASSETS, "city.json"), "w") as f:
     json.dump(city, f, separators=(",", ":"))

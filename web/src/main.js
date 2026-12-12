@@ -25,8 +25,9 @@ import { Walk } from "./walk.js";
 import { Ragdoll } from "./ragdoll.js";
 import { Sfx } from "./sfx.js";
 import { view, pt, onView, setFlip, askMotion, isIOS } from "./orient.js";
-import { Billboards, billboardSpots, teaSigns } from "./billboards.js";
+import { Billboards, billboardSpots, teaSigns, statuePlaques } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
+import { Animals } from "./animals.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -200,6 +201,7 @@ const [cityGltf, trackData, cityData, carsGltf] = await Promise.all([
 ]);
 
 const city = cityGltf.scene;
+const waterTime = { value: 0 }; // göl dalgaları
 const SHADOW_RECEIVERS = new Set(["Road", "Markings", "Sidewalk", "Lots", "StartLine", "Grass", "ViewRoads", "ViewProps"]);
 city.traverse((o) => {
   if (!o.isMesh) return;
@@ -209,11 +211,24 @@ city.traverse((o) => {
   o.castShadow = false;
   const mt = o.material;
   if (mt?.name?.startsWith("Lake_Water")) {
-    // Göl: sığ açıda ufku yansıtıp karaya benzemesin, mavi kalsın
-    mt.color.set("#0b3550");
-    mt.roughness = 0.12;
-    mt.envMapIntensity = 0.45;
+    // Göl: mavi-yeşil, dalgalı (dünya konumundan normal sapması), gökyüzünü yansıtır
+    mt.color.set("#16506a");
+    mt.roughness = 0.07;
+    mt.metalness = 0;
+    mt.envMapIntensity = 1.0;
     mt.fog = true;
+    mt.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = waterTime;
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP;")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP;\nuniform float uTime;")
+        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+          vec2 q = vWP.xz;
+          float t = uTime;
+          float dx = 0.035 * cos(q.x * 0.21 + t * 1.1) + 0.035 * cos((q.x + q.y) * 0.37 - t * 1.6) + 0.02 * cos(q.x * 0.9 - q.y * 0.4 + t * 2.3);
+          float dz = 0.035 * cos(q.y * 0.18 - t * 0.9) + 0.035 * cos((q.x - q.y) * 0.33 + t * 1.3) + 0.02 * cos(q.y * 1.1 + q.x * 0.3 - t * 2.0);
+          normal = normalize((viewMatrix * vec4(normalize(vec3(dx, 1.0, dz)), 0.0)).xyz);`);
+    };
   }
   if (mt?.name?.startsWith("Terrain_")) mt.envMapIntensity = 0.6;
 });
@@ -232,6 +247,7 @@ const sfx = new Sfx(engine);
 // Reklam panoları, yayalar, Lülülü
 new Billboards(scene, renderer, billboardSpots(cityData));
 teaSigns(scene, cityData.views || []);
+statuePlaques(scene, cityData.pads || []);
 const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 30 : 56, shadows: !mobile, far: mobile ? 110 : 180 });
 crowd.camera = camera;
 const roachLot = (() => {
@@ -239,6 +255,8 @@ const roachLot = (() => {
   return cityData.lots.reduce((a, L) => (Math.hypot(L.center[0] - sp[0], L.center[1] - sp[2]) < Math.hypot(a.center[0] - sp[0], a.center[1] - sp[2]) ? L : a));
 })();
 const roach = new Roach(scene, roachLot.rect, sfx, crowd.bubbles);
+const animals = new Animals(scene, cityData, cityMap, sfx, crowd.bubbles,
+  { camera, scale: params.has("noanimals") ? 0 : mobile ? 0.6 : 1, shadows: !mobile, far: mobile ? 100 : 150 });
 let honk = false, hornCool = 0, hudFrame = 0;
 function playerHorn() {
   if (hornCool > 0 || (mode !== "ride" && mode !== "walk")) return;
@@ -254,6 +272,7 @@ function updateLife(dt) {
   const live = mode === "ride" || mode === "walk";
   crowd.update(dt, live ? who : null, honk);
   roach.update(dt, who, honk, live); // garajda da motordan kaçar, ama konuşmaz
+  animals.update(dt, live ? who : null, honk);
   honk = false;
   hornCool -= dt;
   const L = tmpListener.copy(camera.position);
@@ -283,7 +302,7 @@ for (const kind of ["wash", "view"]) {
 }
 const pins = POIS.map((P) => {
   const sp = new THREE.Sprite(pinMats[P.kind]);
-  sp.position.set(P.center[0], P.kind === "wash" ? 6.2 : 5, P.center[1]);
+  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : 5), P.center[1]);
   sp.scale.setScalar(0.045);
   sp.renderOrder = 5;
   scene.add(sp);
@@ -405,7 +424,8 @@ function setRider(on) {
 $("wash-prompt").addEventListener("click", startWash);
 
 // ---------- Kaza: sürücü ragdoll olur, kalkıp motora biner ----------
-const ragdoll = new Ragdoll(scene, (x, z, r, y) => cityMap.collide(x, z, r) || (y < 0.95 ? traffic.collide(x, z, r) : null));
+const ragdoll = new Ragdoll(scene, (x, z, r, y) => cityMap.collide(x, z, r) || (y < 0.95 ? traffic.collide(x, z, r) : null),
+  (x, z) => cityMap.groundAt(x, z));
 const CRASH_WALL = 8.5, CRASH_CAR = 6.5; // m/s, engele doğru kapanma hızı
 let crashAt = -10, getUpBusy = false;
 function crashRider(reason, vel) {
@@ -653,15 +673,16 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THR
 let camYaw = 0, shake = 0, kick = 0, wheelieCam = 0;
 function placeCamera(dt, snap = false) {
   const p = bike.object.position;
+  const gy = cityMap.groundAt(p.x, p.z); // yokuşta kamera zeminle yükselir
   if (mode === "garage") {
     orbit += dt * (orbitDrag ? 0 : 0.18);
     const r = mobile ? 3.9 : 4.4;
-    tmp.set(p.x + Math.sin(orbit + bike.yaw) * r, 1.25, p.z + Math.cos(orbit + bike.yaw) * r);
+    tmp.set(p.x + Math.sin(orbit + bike.yaw) * r, gy + 1.25, p.z + Math.cos(orbit + bike.yaw) * r);
     camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 4));
     camera.position.copy(camPos);
     // Motor ekranın sağ yarısında dursun: bakış noktası sola kaydırılır
     const right = new THREE.Vector3().subVectors(p, camPos).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP);
-    camera.lookAt(tmp.set(p.x, 0.75, p.z).addScaledVector(right, -1.25));
+    camera.lookAt(tmp.set(p.x, gy + 0.75, p.z).addScaledVector(right, -1.25));
     camera.fov = baseFov() - 8;
     camera.updateProjectionMatrix();
     return;
@@ -670,7 +691,8 @@ function placeCamera(dt, snap = false) {
     // Kaza: kamera düşen sürücüye döner, yavaşça çevresinde dolanır
     const h = ragdoll.hips;
     camYaw += dt * 0.25;
-    tmp.set(h.x + Math.sin(camYaw) * 5.5, Math.max(1.4, h.y + 2.2), h.z + Math.cos(camYaw) * 5.5);
+    const hg = cityMap.groundAt(h.x, h.z);
+    tmp.set(h.x + Math.sin(camYaw) * 5.5, Math.max(hg + 1.4, h.y + 2.2), h.z + Math.cos(camYaw) * 5.5);
     const kc = cityMap.clampCamera(h.x, h.z, tmp.x, tmp.z, tmp.y);
     if (kc < 1) { tmp.x = h.x + (tmp.x - h.x) * kc; tmp.z = h.z + (tmp.z - h.z) * kc; }
     camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 3));
@@ -693,13 +715,15 @@ function placeCamera(dt, snap = false) {
   // Ön kalkınca kamera alçalır ve yana kayar: siluet görünsün
   wheelieCam += ((bike.pitch > 0.08 ? 1 : 0) - wheelieCam) * (snap ? 1 : 1 - Math.exp(-dt * 2.5));
   const side = wheelieCam * 1.6;
-  tmp.set(p.x - fx * back * (1 - wheelieCam * 0.2) - fz * side, 1.7 + s01 * 0.35 - wheelieCam * 0.55,
+  const cx_ = p.x - fx * back, cz_ = p.z - fz * back;
+  const cg = Math.max(gy, cityMap.groundAt(cx_, cz_));
+  tmp.set(p.x - fx * back * (1 - wheelieCam * 0.2) - fz * side, cg + 1.7 + s01 * 0.35 - wheelieCam * 0.55,
     p.z - fz * back * (1 - wheelieCam * 0.2) + fx * side);
   camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 8));
-  tmp.set(p.x + fx * 6, 0.95 + lift, p.z + fz * 6);
+  tmp.set(p.x + fx * 6, cityMap.groundAt(p.x + fx * 6, p.z + fz * 6) + 0.95 + lift, p.z + fz * 6);
   camLook.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 10));
   // Kamera binaların içine girmesin: motordan kameraya ilk duvarda dur
-  const kc = cityMap.clampCamera(p.x, p.z, camPos.x, camPos.z, camPos.y);
+  const kc = cityMap.clampCamera(p.x, p.z, camPos.x, camPos.z, camPos.y - gy);
   if (kc < 1) {
     camPos.x = p.x + (camPos.x - p.x) * kc;
     camPos.z = p.z + (camPos.z - p.z) * kc;
@@ -763,6 +787,7 @@ function step(dt) {
   updateLife(dt);
   if (mode === "garage") {
     bike.update(dt, ZERO);
+    followGround(dt);
     return null;
   }
   if (AUTO) pilot.drive(bike, input, dt);
@@ -796,9 +821,11 @@ function step(dt) {
       } else bike.hitWall(-wall.nz, wall.nx);
     }
   }
+  followGround(dt);
   if (mode === "ride") {
     checkPois();
-    dirtOf().ride(dt, bike.speed);
+    // toprak yolda motor çok daha çabuk kirlenir
+    dirtOf().ride(dt, bike.speed * (surface === "dirt" ? 4 : 1));
   }
   const loc = track.locate(p.x, p.z);
   // Tur: rota üstündeyken başlangıç çizgisi ileri yönde geçilince
@@ -816,6 +843,39 @@ function step(dt) {
     lapStart = clock;
   }
   return loc;
+}
+
+// ---------- Zemin: yokuş, hız kesici, yüzey ----------
+let groundPitch = 0, onBump = false, bumpWarned = false, surface = "asphalt", plankAcc = 0;
+function followGround(dt) {
+  const p = bike.object.position;
+  const fx = -Math.sin(bike.yaw), fz = -Math.cos(bike.yaw);
+  const y = cityMap.groundAt(p.x, p.z);
+  surface = cityMap.ground.surf;
+  const yF = cityMap.groundAt(p.x + fx * 0.8, p.z + fz * 0.8), yB = cityMap.groundAt(p.x - fx * 0.8, p.z - fz * 0.8);
+  const g = Math.max(-0.4, Math.min(0.4, (yF - yB) / 1.6));
+  bike.grade = bike.crashed ? 0 : g;
+  p.y = Math.max(y, (yF + yB) / 2) + 0.02;
+  groundPitch += (Math.atan(g) - groundPitch) * Math.min(1, dt * 14);
+  bike.object.rotation.x = bike.crashed ? 0 : groundPitch;
+  if (mode !== "ride" || bike.crashed) return;
+  // Hız kesici: sarsıntı, tok ses; hızlıysan uyarı
+  const bh = cityMap.ground.bumpAt(p.x, p.z);
+  if (bh > 0.03 && !onBump && bike.speed > 4) {
+    onBump = true;
+    kick = Math.max(kick, 0.35 + bike.speed / 18);
+    engine.thump(Math.min(1, 0.3 + bike.speed / 25));
+    bike.susp = -0.07;
+    buzz(35);
+    if (bike.speed > 16 && !bumpWarned) { bumpWarned = true; toast("Hız kesici!", "Maganda olma, yavaşla"); }
+  } else if (bh < 0.01) onBump = false;
+  // Yüzey: parke taşı titretir, iskele tahtaları tıkırdar
+  if (surface === "cobble" && bike.speed > 3) kick = Math.max(kick, 0.12 + bike.speed / 70);
+  if (surface === "dirt" && bike.speed > 3) kick = Math.max(kick, 0.06 + bike.speed / 120);
+  if (surface === "wood" && bike.speed > 2) {
+    plankAcc += bike.speed * dt;
+    if (plankAcc > 1.4) { plankAcc = 0; engine.thump(0.12); kick = Math.max(kick, 0.12); }
+  }
 }
 
 // ---------- Gösterge ----------
@@ -868,6 +928,7 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const loc = step(dt);
+  waterTime.value = now / 1000;
   if (mode === "ride") drawHud();
   if (toastTimer > 0 && (toastTimer -= dt) <= 0) $("toast").classList.remove("show");
   engine.update(bike.rpm, mode === "garage" ? 0 : bike.throttle, bike.speed);
@@ -921,7 +982,9 @@ function simulate(sec) {
 
 window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
-  startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
+  tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
+  animals, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },

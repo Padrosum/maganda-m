@@ -20,7 +20,8 @@ const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 
 export class Ragdoll {
   /** collide(x, z, r) → {x, z} | null : şehir bordürleri/binalar */
-  constructor(scene, collide) {
+  constructor(scene, collide, ground = () => 0) {
+    this.ground = ground;
     this.scene = scene;
     this.collide = collide;
     this.active = false;
@@ -146,15 +147,16 @@ export class Ragdoll {
       }
       for (const pt of this.P) {
         const { p, o, r } = pt;
-        if (p.y < r) {
-          p.y = r;
+        const gy = this.ground(p.x, p.z);
+        if (p.y < gy + r) {
+          p.y = gy + r;
           // Zemin sürtünmesi: yatay kayma sönümlenir
           o.x = p.x - (p.x - o.x) * 0.9;
           o.z = p.z - (p.z - o.z) * 0.9;
           if (o.y < p.y) o.y = p.y - (o.y - p.y) * 0; // sekme yok
         }
-        if (p.y < 1.6) {
-          const c = this.collide(p.x, p.z, r, p.y);
+        if (p.y < gy + 1.6) {
+          const c = this.collide(p.x, p.z, r, p.y - gy);
           if (c) { p.x = c.x; p.z = c.z; o.x = p.x - (p.x - o.x) * 0.3; o.z = p.z - (p.z - o.z) * 0.3; }
         }
       }
