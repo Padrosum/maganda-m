@@ -129,8 +129,16 @@ yatay kaydır; başparmak menzili aşılınca merkez onu izler), *Düğme* (iki 
 düğmesi), *Eğim* (telefonu direksiyon gibi çevir). Sağda Fren ve Gaz; Gaz'a
 basılıyken başparmağı yukarı kaydırmak ön kaldırır (ne kadar yukarı, o kadar).
 Titreşim: vites, yere iniş, çarpma, devrilme. Klavye: ← → / A D dön, ↑ / W
-gaz, ↓ / S fren, boşluk ön kaldır, R baştan, Esc duraklat; garajda ← → motor
+gaz, ↓ / S fren, boşluk ön kaldır, M harita, R baştan, Esc duraklat; garajda ← → motor
 değiştirir, Enter sürer.
+
+**Harita ve yıkama noktaları.** 8 boş arsa motor yıkama noktası olarak
+işaretli (mavi damla; yıkamanın kendisi henüz yok). Büyük harita M tuşuyla,
+üstteki harita düğmesiyle ya da küçük haritaya dokununca açılır; açıkken oyun
+durur. Haritada bir noktaya ya da listedeki satıra dokununca o nokta hedef
+olur (turuncu): küçük harita kenarında yön oku ve mesafe çıkar, şehirde
+noktaların üstünde damla işareti durur. Hedefe girince "Vardın" yazar.
+*En yakın yıkama* en yakını seçer. M ya da Esc kapatır.
 
 **Şehir.** Tur rotası zorunlu değil: bütün sokaklarda serbestçe sürülür.
 Tur, başlangıç çizgisi rota üstündeyken ileri geçilince sayılır. Sağ üstteki
