@@ -3,6 +3,7 @@
 // sık, Q ya da 1/2 araç değiştir, E motora bin. Dokunmatik: solda yürüme
 // çubuğu, sağ yarıda sürükleyerek bak, Sık / araç / Bin düğmeleri.
 import * as THREE from "three";
+import { pt } from "./orient.js";
 
 const EYE = 1.62;
 const SPEED = 3.0;
@@ -136,12 +137,13 @@ export class Walk {
     const stick = $("walk-stick");
     let sid = null, sx = 0, sy = 0;
     stick.addEventListener("pointerdown", (e) => {
-      sid = e.pointerId; sx = e.clientX; sy = e.clientY;
+      sid = e.pointerId; ({ x: sx, y: sy } = pt(e));
       try { stick.setPointerCapture(e.pointerId); } catch {}
     });
     stick.addEventListener("pointermove", (e) => {
       if (e.pointerId !== sid) return;
-      let dx = e.clientX - sx, dy = e.clientY - sy;
+      const q = pt(e);
+      let dx = q.x - sx, dy = q.y - sy;
       const l = Math.hypot(dx, dy), R = 50;
       if (l > R) { dx *= R / l; dy *= R / l; }
       this.move.x = dx / R;
@@ -159,13 +161,14 @@ export class Walk {
     const lookZone = $("walk-look");
     let lid = null, lx = 0, ly = 0;
     lookZone.addEventListener("pointerdown", (e) => {
-      lid = e.pointerId; lx = e.clientX; ly = e.clientY;
+      lid = e.pointerId; ({ x: lx, y: ly } = pt(e));
       try { lookZone.setPointerCapture(e.pointerId); } catch {}
     });
     lookZone.addEventListener("pointermove", (e) => {
       if (e.pointerId !== lid) return;
-      this.look((e.clientX - lx) * 0.006, (e.clientY - ly) * 0.006);
-      lx = e.clientX; ly = e.clientY;
+      const q = pt(e);
+      this.look((q.x - lx) * 0.006, (q.y - ly) * 0.006);
+      lx = q.x; ly = q.y;
     });
     const lend = (e) => { if (e.pointerId === lid) lid = null; };
     lookZone.addEventListener("pointerup", lend);

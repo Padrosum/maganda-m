@@ -1,3 +1,4 @@
+import { pt, rect, view } from "./orient.js";
 // Girdi. Çıkış değerleri: steer [-1 sağ .. +1 sol], gas, brake, lift [0..1].
 //
 // Dokunmatik direksiyon üç biçimde: "drag" (sol yarıda yatay kaydır),
@@ -42,16 +43,16 @@ export class Input {
     zone.addEventListener("pointerdown", (e) => {
       this.#gesture();
       capture(zone, e);
-      const r = zone.getBoundingClientRect();
-      this.drag = { id: e.pointerId, x0: e.clientX };
+      const r = rect(zone), p = pt(e);
+      this.drag = { id: e.pointerId, x0: p.x };
       zone.classList.add("active");
-      knob.style.left = `${e.clientX - r.left}px`;
-      knob.style.top = `${e.clientY - r.top}px`;
+      knob.style.left = `${p.x - r.left}px`;
+      knob.style.top = `${p.y - r.top}px`;
       knob.style.setProperty("--dx", "0px");
     });
     zone.addEventListener("pointermove", (e) => {
       if (!this.drag || e.pointerId !== this.drag.id) return;
-      let dx = e.clientX - this.drag.x0;
+      let dx = pt(e).x - this.drag.x0;
       // Başparmak menzili aşınca başlangıç noktası onu izler (yeniden ortalama gerekmez)
       if (Math.abs(dx) > RANGE) { this.drag.x0 += dx - Math.sign(dx) * RANGE; dx = Math.sign(dx) * RANGE; }
       this.dragValue = clamp(-dx / RANGE);
@@ -79,11 +80,11 @@ export class Input {
     hold($("steer-right"), () => (this.btn.right = true), () => (this.btn.right = false));
     hold($("brake"), () => (this.brakeHeld = true), () => (this.brakeHeld = false));
     const gasEl = $("gas");
-    hold(gasEl, (e) => { this.gasHeld = true; this.gasTouch = { id: e.pointerId, y0: e.clientY }; },
+    hold(gasEl, (e) => { this.gasHeld = true; this.gasTouch = { id: e.pointerId, y0: pt(e).y }; },
       () => { this.gasHeld = false; this.gasTouch = null; this.touchLift = 0; gasEl.style.setProperty("--lift", 0); });
     gasEl.addEventListener("pointermove", (e) => {
       if (!this.gasTouch || e.pointerId !== this.gasTouch.id) return;
-      const up = this.gasTouch.y0 - e.clientY;
+      const up = this.gasTouch.y0 - pt(e).y;
       this.touchLift = clamp((up - 10) / 60, 0, 1);
       gasEl.style.setProperty("--lift", this.touchLift.toFixed(2));
     });
@@ -122,7 +123,8 @@ export class Input {
     addEventListener("deviceorientation", (e) => {
       if (!this.tilt || e.beta == null) return;
       // Yatay tutuşta direksiyon gibi çevirmek beta'yı değiştirir; yön ekran açısına bağlı.
-      const ang = screen.orientation?.angle ?? window.orientation ?? 90;
+      // dik ekranda döndürülmüş oyun: telefon üstü sola tutulur (90°)
+      const ang = view.rot ? 90 : screen.orientation?.angle ?? window.orientation ?? 90;
       const sign = ang === 270 || ang === -90 ? 1 : -1;
       if (this.tilt.beta0 === null) this.tilt.beta0 = e.beta;
       const d = e.beta - this.tilt.beta0;
