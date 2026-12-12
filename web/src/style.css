@@ -24,6 +24,7 @@
   --pad-b: max(14px, env(safe-area-inset-bottom));
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #111214; overscroll-behavior: none; }
 body { font-family: "Barlow Condensed", "Roboto Condensed", system-ui, sans-serif; color: var(--chalk);
   font-weight: 500; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -200,6 +201,21 @@ body.rot #app { transform-origin: 0 0; transform: rotate(90deg) translateY(-100%
 /* Güvenli alanlar da döner: ekranın üstü (çentik) oyunun solu olur */
 body.rot { --pad-x: max(18px, env(safe-area-inset-top)); --pad-r: max(18px, env(safe-area-inset-bottom));
   --pad-t: max(14px, env(safe-area-inset-right)); --pad-b: max(14px, env(safe-area-inset-left)); }
+/* Ters tutuş (telefonun üstü sağda): oyunun üstü ekranın soluna */
+body.rot.flip #app { transform: rotate(-90deg) translateX(-100%); }
+body.rot.flip { --pad-x: max(18px, env(safe-area-inset-bottom)); --pad-r: max(18px, env(safe-area-inset-top));
+  --pad-t: max(14px, env(safe-area-inset-left)); --pad-b: max(14px, env(safe-area-inset-right)); }
+/* Görüntüyü çevir düğmesi: yalnız dönük ekranda, üst ortada */
+#flip { display: none; position: fixed; left: 50%; top: var(--pad-t); transform: translateX(-50%); z-index: 40;
+  width: 40px; height: 40px; padding: 9px; opacity: 0.75; }
+body.rot #flip { display: block; }
+/* sürüşte göstergelerle çakışmasın: yalnız garaj/harita/yürüyüşte */
+#hud:not([hidden]) ~ #flip, #hud:not([hidden]) ~ #a2hs { display: none; }
+#a2hs { position: fixed; left: 50%; top: calc(var(--pad-t) + 52px); transform: translateX(-50%); z-index: 41;
+  background: rgba(17, 18, 20, 0.92); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px 8px 14px;
+  font-size: 15px; white-space: nowrap; display: flex; gap: 10px; align-items: center; }
+#a2hs[hidden] { display: none; }
+#a2hs button { background: none; border: 0; color: inherit; font-size: 16px; padding: 4px 6px; }
 @media (prefers-reduced-motion: reduce) { #bike-name.swap { animation: none; } #toast { transition: none; } }
 
 /* Büyük harita: solda şehir, sağda yıkama noktaları listesi */

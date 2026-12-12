@@ -1,4 +1,4 @@
-import { pt, rect, view } from "./orient.js";
+import { pt, rect, screenAngle } from "./orient.js";
 // Girdi. Çıkış değerleri: steer [-1 sağ .. +1 sol], gas, brake, lift [0..1].
 //
 // Dokunmatik direksiyon üç biçimde: "drag" (sol yarıda yatay kaydır),
@@ -123,8 +123,7 @@ export class Input {
     addEventListener("deviceorientation", (e) => {
       if (!this.tilt || e.beta == null) return;
       // Yatay tutuşta direksiyon gibi çevirmek beta'yı değiştirir; yön ekran açısına bağlı.
-      // dik ekranda döndürülmüş oyun: telefon üstü sola tutulur (90°)
-      const ang = view.rot ? 90 : screen.orientation?.angle ?? window.orientation ?? 90;
+      const ang = screenAngle(); // döndürülmüş oyunda tutuş yönü dahil
       const sign = ang === 270 || ang === -90 ? 1 : -1;
       if (this.tilt.beta0 === null) this.tilt.beta0 = e.beta;
       const d = e.beta - this.tilt.beta0;

@@ -183,7 +183,15 @@ uygulama gibi açılır (PWA manifest + simgeler).
 CSS ile 90° döndürür (oyunun üstü ekranın sağına; telefon üstü sola
 çevrilince düz görünür), dokunma koordinatlarını (`pt`, `rect`), güvenli
 alanları ve `vw`/`vh` birimlerini (`--vw`/`--vh`) oyun düzlemine çevirir.
-Kullanıcı telefonu yan çevirince normal yataya geçilir. Android'de ilk
+Kullanıcı telefonu yan çevirince normal yataya geçilir.
+
+**iPhone 15.** Yön kilidi açıkken Safari telefonun hangi yana çevrildiğini
+bildirmez. "Sür"e basınca hareket izni istenir; izin verilirse tutuş yönü
+yerçekiminden bulunur ve görüntü kendiliğinden düz çevrilir. İzin yoksa
+garajdaki ⟲ düğmesi görüntüyü 180° çevirir (seçim hatırlanır). Safari'de
+bir kez "Paylaş → Ana Ekrana Ekle" ipucu çıkar (tam ekran için); sessiz
+anahtar açıkken de ses çalar (`navigator.audioSession`); yatayda yazı
+büyütme kapalı; adres çubuğu açılıp kapanınca boyut yeniden ölçülür. Android'de ilk
 dokunuşta tam ekran + yatay kilit de denenir (iOS Safari kilidi desteklemez).
 
 **Telefon (iPhone 15, Galaxy S25 hedefli).** 120 Hz ekranlarda kare hızı
