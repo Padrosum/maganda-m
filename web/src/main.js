@@ -24,7 +24,7 @@ import { Dirt } from "./dirt.js";
 import { Walk } from "./walk.js";
 import { Ragdoll } from "./ragdoll.js";
 import { Sfx } from "./sfx.js";
-import { view, pt, onView } from "./orient.js";
+import { view, pt, onView, setFlip, askMotion, isIOS } from "./orient.js";
 import { Billboards, billboardSpots, teaSigns } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
 
@@ -584,6 +584,7 @@ addEventListener("pointerup", () => (orbitDrag = null));
 function startRide() {
   // Android (S25): tam ekran + yatay kilit; iOS'ta yok sayılır
   goLandscape();
+  if (view.rot) askMotion(); // iPhone yön kilidi açık: tutuşu sensörden bul
   startAudio();
   mode = "ride";
   $("garage").hidden = true;
@@ -592,10 +593,6 @@ function startRide() {
   $("touch").hidden = !mobile;
   placeAtSpawn();
   placeCamera(0, true);
-  if (mobile) {
-    document.documentElement.requestFullscreen?.({ navigationUI: "hide" })
-      .then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
-  }
   report("start", { bike: currentId });
 }
 function toGarage() {
@@ -620,6 +617,16 @@ function pause(on) {
   engine.suspend(on);
 }
 $("start").addEventListener("click", startRide);
+// Dönük ekranda baş aşağı görünüyorsa 180° çevir (sensör izni yoksa)
+$("flip").addEventListener("click", () => { setFlip(!view.flip); toast(view.flip ? "Görüntü çevrildi" : "Görüntü düz"); });
+// iPhone Safari'de tam ekran yok: bir kez "Ana Ekrana Ekle" ipucu
+const standalone = navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+if (isIOS && !standalone && !store.get("a2hs", "")) {
+  $("a2hs").hidden = false;
+  $("a2hs-close").addEventListener("click", () => { $("a2hs").hidden = true; store.set("a2hs", 1); });
+}
+// iPhone sessiz anahtarı açıkken de oyun sesi çalsın (Safari 16.4+)
+if (navigator.audioSession) try { navigator.audioSession.type = "playback"; } catch {}
 $("pause").addEventListener("click", () => pause(true));
 $("resume").addEventListener("click", () => pause(false));
 $("restart").addEventListener("click", () => { pause(false); placeAtSpawn(); placeCamera(0, true); });

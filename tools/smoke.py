@@ -185,5 +185,12 @@ with Browser(393, 852, mobile=True, scale=3) as b:
     if not d["rot"] or d["canvas"] != [852, 393] or d["aspect"] < 2 or r["kmh"] < 15 or r["steer"] <= 0:
         print("HATA: dik telefonda yatay oyun"); ok = False
 
+# iPhone 15 (Safari UA): Ana Ekrana Ekle ipucu, ⟲ ile ters tutuş, sensörle otomatik yön
+import subprocess
+r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ip15.py")], capture_output=True, text=True)
+print(r.stdout.strip())
+if "SONUÇ True" not in r.stdout:
+    print("HATA: iPhone 15 denetimi", r.stderr[-400:]); ok = False
+
 print("SONUÇ:", "geçti" if ok else "KALDI")
 sys.exit(0 if ok else 1)
