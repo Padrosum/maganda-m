@@ -138,6 +138,25 @@ export class Ground {
       }
     });
     this.surf = "asphalt";
+    this.tg = data.tgrid || null;
+  }
+
+  /** Görünen arazinin yüksekliği (glb ağının düğümleri ve üçgenleri). */
+  terrainAt(x, z) {
+    const g = this.tg;
+    if (!g) return 0;
+    const find = (a, v) => {
+      if (v <= a[0]) return [0, 0];
+      const n = a.length - 1;
+      if (v >= a[n]) return [n - 1, 1];
+      let lo = 0, hi = n;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= v) lo = m; else hi = m; }
+      return [lo, (v - a[lo]) / (a[lo + 1] - a[lo])];
+    };
+    const [i, u] = find(g.x, x), [j, v] = find(g.z, z), W = g.x.length, h = g.h;
+    const h00 = h[j * W + i], h10 = h[j * W + i + 1], h01 = h[(j + 1) * W + i], h11 = h[(j + 1) * W + i + 1];
+    // glb ağı kareleri (i+1, j)-(i, j+1) köşegeninden üçgenler (ölçüldü)
+    return u + v < 1 ? h00 + (h10 - h00) * u + (h01 - h00) * v : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
   }
 
   inFlat(x, z) {
@@ -201,10 +220,13 @@ export class Ground {
       if (Math.hypot(x - p.c[0], z - p.c[1]) < p.r) { this.surf = p.kind === "pasture" ? "dirt" : "asphalt"; return p.y; }
     }
     const q = this.nearest(x, z);
-    if (!q) { this.surf = "asphalt"; return 0; }
+    // yol dışı: görünen arazi (eskiden 0'dı: dağda her şey dağın içine düşüyordu)
+    if (!q || q.out > 1.5) { this.surf = "dirt"; return this.terrainAt(x, z); }
     const P = q.r.pts, i = q.i;
     this.surf = q.r.surf[i];
-    return P[i][2] + (P[i + 1][2] - P[i][2]) * q.t;
+    const ry = P[i][2] + (P[i + 1][2] - P[i][2]) * q.t;
+    // kenar ile 1,5 m arası: yoldan araziye yumuşak geçiş, köprü/kıyı altına inmez
+    return q.out > 0 ? ry + (Math.max(this.terrainAt(x, z), ry - 3) - ry) * (q.out / 1.5) : ry;
   }
 
   /**

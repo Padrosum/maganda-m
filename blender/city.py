@@ -1997,6 +1997,10 @@ city = {
         "yaw": round(math.atan2(-TEKEL_SLOT["n"].x, TEKEL_SLOT["n"].y), 4),
         "rect": rect3(TEKEL_SLOT["rect"]),
     },
+    # Gerçek arazi ızgarası (glb'deki ağın düğümleri, three koordinatları):
+    # yol dışında yükseklik buradan okunur (motor/sürücü dağın içine düşmesin)
+    "tgrid": {"x": [round(x, 2) for x in AX], "z": [round(-y, 2) for y in reversed(AY)],
+              "h": [round(H[j][i], 2) for j in reversed(range(len(AY))) for i in range(len(AX))]},
     "lake": {"c": t3((LAKE[0], LAKE[1])), "rx": LAKE[2], "rz": LAKE[3]},
     "terrain": terrain_json,
     "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],

@@ -47,6 +47,7 @@ if __name__ == "__main__":
     lan = "--lan" in sys.argv
     host = "0.0.0.0" if lan else "127.0.0.1"
     port = 8080
+    http.server.ThreadingHTTPServer.request_queue_size = 128  # tarayıcı onlarca dosyayı aynı anda ister
     srv = http.server.ThreadingHTTPServer((host, port), partial(Handler, directory=ROOT))
     if lan:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
