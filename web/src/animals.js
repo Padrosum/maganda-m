@@ -5,7 +5,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-const CURB = 0.15;
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 const LINES = {
   cat: ["Miyav!", "Mırrr...", "Pıhh!", "Miyaaav"],
@@ -195,7 +194,7 @@ export class Animals {
   #ground(a) {
     if (a.swim) { a.y = this.water + 0.02; return; }
     let y = this.city.groundAt(a.x, a.z);
-    if (this.city.solids.inside(a.x, a.z)) y += CURB;
+    // groundAt kaldırım yüksekliğini zaten ekler
     a.y = y;
   }
 

@@ -140,7 +140,9 @@ if which in ("all", "mobile"):
         s2 = state(b)
         print("mobil sola:", json.dumps(s2))
         b.eval(f"{PTR}('steer-zone', 'pointerup', 130, 250, 2)")
-        b.eval("pmg.simulate(1.5)")
+        # ön kaldırma düşük hızdan denenir (eskiden bordüre çarpıp yavaşlamaya dayanıyordu;
+        # artık kaldırıma çıkılıyor, motor hızlı kalıyor)
+        b.eval("pmg.tp(-200, -17, -1.5708); pmg.simulate(0.5)")
         b.eval(f"{PTR}('gas', 'pointermove', null, 220, 1)")
         w = b.eval("pmg.simulate(1.4)")
         print("mobil ön kaldırma:", json.dumps(w))

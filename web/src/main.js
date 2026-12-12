@@ -393,7 +393,7 @@ function updateDirtMeter() {
   }
 }
 const walk = new Walk({
-  scene, camera, canvas, mobile, sfx,
+  scene, camera, canvas, mobile, sfx, city: cityMap,
   onExit: () => mountBike(),
   onClean: () => toast("Pırıl pırıl", "Motora binip yola çıkabilirsin"),
 });
@@ -416,6 +416,22 @@ function startWash() {
   $("wash-prompt").hidden = true;
   walk.enter(washLot, bike, dirtOf());
 }
+/** Motordan in, şehirde yürü (F ya da "İn" düğmesi) */
+function startWalk() {
+  if (mode !== "ride" || bike.crashed > 0 || clock - mountedAt < 0.8) return;
+  if (bike.speed > 1.5) { toast("Önce dur", "Motordan inmek için yavaşla"); return; }
+  mode = "walk";
+  input.release();
+  engine.mute(true);
+  bike.speed = 0;
+  bike.leanNode.rotation.z = 0.1; // yan sehpa
+  setRider(false);
+  $("hud").hidden = true;
+  $("touch").hidden = true;
+  $("wash-prompt").hidden = true;
+  walk.enter(null, bike, dirtOf());
+}
+$("walk-off").addEventListener("click", startWalk);
 function mountBike() {
   mode = "ride";
   mountedAt = clock;
@@ -438,9 +454,10 @@ function setRider(on) {
 $("wash-prompt").addEventListener("click", startWash);
 
 // ---------- Kaza: sürücü ragdoll olur, kalkıp motora biner ----------
-const ragdoll = new Ragdoll(scene, (x, z, r, y) => cityMap.collide(x, z, r) || (y < 0.95 ? traffic.collide(x, z, r) : null),
+const ragdoll = new Ragdoll(scene, (x, z, r, y) => cityMap.collideBike(x, z, r) || (y < 0.95 ? traffic.collide(x, z, r) : null),
   (x, z) => cityMap.groundAt(x, z));
-const CRASH_WALL = 8.5, CRASH_CAR = 6.5; // m/s, engele doğru kapanma hızı
+const CRASH_WALL = 8.5, CRASH_CAR = 6.5;
+const HIT_TEXT = { building: "Binaya çarptın", tree: "Ağaca çarptın", prop: "Çarptın" }; // m/s, engele doğru kapanma hızı
 let crashAt = -10, getUpBusy = false;
 function crashRider(reason, vel) {
   bike.crash(reason);
@@ -689,6 +706,7 @@ addEventListener("keydown", (e) => {
   else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
   else if (e.code === "KeyC" && mode === "ride") resetFreeCam(true);
+  else if (e.code === "KeyF" && mode === "ride") startWalk();
 });
 
 // ---------- Kamera ----------
@@ -908,8 +926,9 @@ function step(dt) {
     if (ready && AUTO && bike.crashed > 2.5) getUp();
   }
   const p = bike.object.position;
-  // Bordür (kaldırım, refüj) ve trafikteki araçlar: dışarı it, yana kaydır
-  const wall = cityMap.collide(p.x, p.z) || traffic.collide(p.x, p.z);
+  // Binalar, ağaçlar, katı eşyalar ve trafikteki araçlar: dışarı it, yana kaydır.
+  // Kaldırıma ve parka çıkılabilir; yol kenarı (kind "edge") yalnız kaydırır.
+  const wall = cityMap.collideBike(p.x, p.z) || traffic.collide(p.x, p.z);
   if (wall) {
     p.x = wall.x;
     p.z = wall.z;
@@ -918,10 +937,10 @@ function step(dt) {
       let rx = vx, rz = vz;
       if (wall.car) { rx -= wall.car[0]; rz -= wall.car[1]; }
       const close = -(rx * wall.nx + rz * wall.nz);
-      if (close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
+      if (wall.kind !== "edge" && close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
         crashRider(wall.car ? "car" : "wall", new THREE.Vector3(vx, 0, vz));
         engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
-        toast(wall.car ? "Araca çarptın" : "Bordüre çarptın", "Yavaşla, kalkıp motora bin");
+        toast(wall.car ? "Araca çarptın" : HIT_TEXT[wall.kind] || "Çarptın", "Yavaşla, kalkıp motora bin");
         report("crash", { bike: currentId, reason: wall.car ? "car" : "wall", v: +close.toFixed(1) });
         lastCrash = { reason: wall.car ? "car" : "wall", v: +close.toFixed(1), x: +p.x.toFixed(1), z: +p.z.toFixed(1), kmh: Math.round(bike.speed * 3.6 / 0.35), t: +clock.toFixed(1), nx: wall.nx, nz: wall.nz, car: wall.car };
       } else bike.hitWall(-wall.nz, wall.nx);
@@ -952,6 +971,7 @@ function step(dt) {
 }
 
 // ---------- Zemin: yokuş, hız kesici, yüzey ----------
+let wasCurb = false;
 let groundPitch = 0, onBump = false, bumpWarned = false, surface = "asphalt", plankAcc = 0;
 function followGround(dt) {
   const p = bike.object.position;
@@ -964,7 +984,17 @@ function followGround(dt) {
   p.y = Math.max(y, (yF + yB) / 2) + 0.02;
   groundPitch += (Math.atan(g) - groundPitch) * Math.min(1, dt * 14);
   bike.object.rotation.x = bike.crashed ? 0 : groundPitch;
-  if (mode !== "ride" || bike.crashed) return;
+  const onCurb = surface === "sidewalk" || surface === "grass";
+  if (mode !== "ride" || bike.crashed) { wasCurb = onCurb; return; }
+  if (onCurb !== wasCurb && bike.speed > 2) {
+    // bordürden çıkış/iniş: tok darbe ve yaylanma
+    kick = Math.max(kick, 0.3 + bike.speed / 25);
+    engine.thump(Math.min(0.8, 0.25 + bike.speed / 30));
+    bike.susp = onCurb ? -0.06 : 0.04;
+    buzz(25);
+  }
+  wasCurb = onCurb;
+  if (surface === "grass" && bike.speed > 3) kick = Math.max(kick, 0.05 + bike.speed / 140);
   // Hız kesici: sarsıntı, tok ses; hızlıysan uyarı
   const bh = cityMap.ground.bumpAt(p.x, p.z);
   if (bh > 0.03 && !onBump && bike.speed > 4) {
@@ -1094,7 +1124,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, startWalk, walk, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },

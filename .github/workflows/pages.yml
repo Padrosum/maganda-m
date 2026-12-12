@@ -25,6 +25,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # Cloudflare JS/CSS'yi tarayıcıda 4 saat tutuyor: her yayında adresleri
+      # değiştir ki yeni sürüm hemen gelsin (HTML zaten 10 dakika)
+      - name: Sürüm damgası
+        run: |
+          v=${GITHUB_SHA::8}
+          sed -i -E "s#(from \"\./[A-Za-z0-9_]+\.js)\"#\1?v=$v\"#g" web/src/*.js
+          sed -i -E "s#src=\"\./src/main\.js\"#src=\"./src/main.js?v=$v\"#; s#href=\"\./src/style\.css\"#href=\"./src/style.css?v=$v\"#" web/index.html
+          grep -c "?v=$v" web/index.html web/src/main.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

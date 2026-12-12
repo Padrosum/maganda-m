@@ -2,6 +2,52 @@
 // city.json three.js koordinatlarında: dikdörtgenler [x0, z0, x1, z1].
 
 const CELL = 24;
+const CURB = 0.15; // kaldırım yüksekliği (city.py CURB)
+
+/** Yuvarlatılmış köşeli dikdörtgenin (rect[4..7] köşe yarıçapları) içinde mi */
+function inRounded(r, x, z) {
+  if (!(x > r[0] && x < r[2] && z > r[1] && z < r[3])) return false;
+  const cs = [[r[0], r[1], 1, 1], [r[2], r[1], -1, 1], [r[2], r[3], -1, -1], [r[0], r[3], 1, -1]];
+  for (let k = 0; k < 4; k++) {
+    const rc = r[4 + k] || 0;
+    if (rc <= 0) continue;
+    const [cx, cz, sx, sz] = cs[k];
+    const ox = cx + sx * rc, oz = cz + sz * rc;
+    if ((x - ox) * sx < 0 && (z - oz) * sz < 0) return Math.hypot(x - ox, z - oz) < rc;
+  }
+  return true;
+}
+
+/** r yarıçaplı noktayı dikdörtgenden (köşeleri yuvarlatılmış olabilir) dışarı iter */
+function pushOut(rect, x, z, r) {
+  const [x0, z0, x1, z1] = rect;
+  let corner = null;
+  const cs = [[x0, z0, 1, 1], [x1, z0, -1, 1], [x1, z1, -1, -1], [x0, z1, 1, -1]];
+  for (let k = 0; k < 4; k++) {
+    const rc = rect[4 + k] || 0;
+    if (rc <= 0) continue;
+    const [cx, cz, sx, sz] = cs[k];
+    const ox = cx + sx * rc, oz = cz + sz * rc;
+    if ((x - ox) * sx < 0 && (z - oz) * sz < 0) { corner = [ox, oz, rc]; break; }
+  }
+  let nx = 0, nz = 0;
+  if (corner) {
+    const [ox, oz, rc] = corner;
+    const dx = x - ox, dz = z - oz, d = Math.hypot(dx, dz) || 1e-6;
+    if (d >= rc + r) return null; // köşenin dışındaki boşluk
+    nx = dx / d; nz = dz / d;
+    x = ox + nx * (rc + r);
+    z = oz + nz * (rc + r);
+  } else {
+    const dl = x - (x0 - r), dr = x1 + r - x, dt = z - (z0 - r), db = z1 + r - z;
+    const m = Math.min(dl, dr, dt, db);
+    if (m === dl) { x = x0 - r; nx = -1; }
+    else if (m === dr) { x = x1 + r; nx = 1; }
+    else if (m === dt) { z = z0 - r; nz = -1; }
+    else { z = z1 + r; nz = 1; }
+  }
+  return { x, z, nx, nz };
+}
 
 class RectGrid {
   constructor(rects) {
@@ -35,13 +81,64 @@ export class City {
     this.data = data;
     this.solids = new RectGrid(data.solids);
     this.walls = new RectGrid(data.walls);
+    // Kaldırım ve refüjler motorla çıkılabilir; kioska, bank, saman gibi eşyalar katı
+    const cf = data.solid_curb || [];
+    this.curbs = new RectGrid(data.solids.filter((_, i) => cf[i]));
+    this.hard = new RectGrid(data.solids.filter((_, i) => !cf[i]));
+    this.parks = new RectGrid(data.parks || []);
+    this.trees = new RectGrid((data.trees || []).map(([x, z, r]) => [x - r, z - r, x + r, z + r, x, z, r]));
     this.lots = data.lots;
     this.bounds = data.bounds;
     this.ground = new Ground(data);
   }
 
   /** Zemin yüksekliği (m) */
-  groundAt(x, z) { return this.ground.at(x, z); }
+  groundAt(x, z) {
+    const y = this.ground.at(x, z);
+    if (!this.curbAt(x, z)) return y;
+    this.ground.surf = this.parks.inside(x, z) ? "grass" : "sidewalk";
+    return y + CURB;
+  }
+
+  /** Kaldırım / refüj / park üstü mü */
+  curbAt(x, z) {
+    for (const i of this.curbs.near(x, z)) if (inRounded(this.curbs.rects[i], x, z)) return true;
+    return false;
+  }
+
+  /**
+   * Motor ve düşen sürücü için: kaldırıma çıkılır; binalar, katı eşyalar ve
+   * ağaçlar engeldir. Dönüş: null ya da {x, z, nx, nz, kind}.
+   */
+  collideBike(x, z, r = 0.45) {
+    let hit = null;
+    for (let pass = 0; pass < 2; pass++) {
+      let h = null, kind = null;
+      const w = this.walls.inside(x, z, r);
+      if (w) { h = pushOut(w, x, z, r); kind = "building"; }
+      if (!h) {
+        const s = this.hard.inside(x, z, r);
+        if (s) { h = pushOut(s, x, z, r); kind = "prop"; }
+      }
+      if (!h) {
+        for (const i of this.trees.near(x, z)) {
+          const t = this.trees.rects[i], dx = x - t[4], dz = z - t[5], d = Math.hypot(dx, dz), rr = t[6] + r;
+          if (d < rr) {
+            const nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0;
+            h = { x: t[4] + nx * rr, z: t[5] + nz * rr, nx, nz };
+            kind = "tree";
+            break;
+          }
+        }
+      }
+      if (!h) break;
+      x = h.x; z = h.z;
+      hit = { ...h, kind };
+    }
+    if (hit) return hit;
+    const e = this.ground.contain(x, z, r);
+    return e ? { ...e, kind: "edge" } : null;
+  }
 
   /**
    * r yarıçaplı nokta bordürlü bir alana girdiyse en kısa yoldan dışarı
@@ -52,35 +149,10 @@ export class City {
     for (let pass = 0; pass < 2; pass++) {
       const rect = this.solids.inside(x, z, r);
       if (!rect) break;
-      const [x0, z0, x1, z1] = rect;
-      // Yuvarlatılmış köşe bölgesi: köşe merkezinden radyal it
-      let corner = null;
-      const rad = [rect[4] || 0, rect[5] || 0, rect[6] || 0, rect[7] || 0];
-      const cs = [[x0, z0, 1, 1], [x1, z0, -1, 1], [x1, z1, -1, -1], [x0, z1, 1, -1]];
-      for (let k = 0; k < 4; k++) {
-        const rc = rad[k];
-        if (rc <= 0) continue;
-        const [cx, cz, sx, sz] = cs[k];
-        const ox = cx + sx * rc, oz = cz + sz * rc;
-        if ((x - ox) * sx < 0 && (z - oz) * sz < 0) { corner = [ox, oz, rc]; break; }
-      }
-      let nx = 0, nz = 0;
-      if (corner) {
-        const [ox, oz, rc] = corner;
-        const dx = x - ox, dz = z - oz, d = Math.hypot(dx, dz) || 1e-6;
-        if (d >= rc + r) break; // köşenin dışındaki boşluk
-        nx = dx / d; nz = dz / d;
-        x = ox + nx * (rc + r);
-        z = oz + nz * (rc + r);
-      } else {
-        const dl = x - (x0 - r), dr = x1 + r - x, dt = z - (z0 - r), db = z1 + r - z;
-        const m = Math.min(dl, dr, dt, db);
-        if (m === dl) { x = x0 - r; nx = -1; }
-        else if (m === dr) { x = x1 + r; nx = 1; }
-        else if (m === dt) { z = z0 - r; nz = -1; }
-        else { z = z1 + r; nz = 1; }
-      }
-      hit = { x, z, nx, nz };
+      const h = pushOut(rect, x, z, r);
+      if (!h) break;
+      x = h.x; z = h.z;
+      hit = h;
     }
     if (hit) return hit;
     return this.ground.contain(x, z, r);

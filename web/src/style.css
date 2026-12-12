@@ -304,3 +304,8 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
   #walk .touch-only { display: inline-block; }
   #walk-hint { bottom: auto; top: calc(var(--pad-t) + 70px); }
 }
+
+/* serbest yürüyüş: yıkama araçları gizli */
+#walk[data-free="1"] .crosshair, #walk[data-free="1"] .walk-top, #walk[data-free="1"] #walk-toolbtn,
+#walk[data-free="1"] #walk-spray { display: none !important; }
+#walk-exit.near { border-color: var(--sodium); background: rgba(255, 212, 0, 0.28); }
