@@ -46,7 +46,7 @@ export const BIKES = [
     phys: { top: 63, accel: 7.8, brake: 12, agility: 6.0, maxLean: 44, cgB: 0.74, cgH: 0.66, redline: 9000, idle: 1000, engine: "twin" },
   },
   {
-    id: "impala", name: "İmpala", kind: "Klasik (1960'lar)", color: "#1b3f7a", cc: 5700, hp: 250, kg: 1650, quad: true, car: true, code: true,
+    id: "impala", name: "İmpala '67", kind: "Klasik (1967)", color: "#a8b2c2", cc: 5700, hp: 250, kg: 1650, quad: true, car: true, code: true,
     phys: { top: 50, accel: 5.6, brake: 9, agility: 5, maxLean: 30, cgB: 1.5, cgH: 0.55, redline: 5200, idle: 650, engine: "vtwin" },
   },
   {
