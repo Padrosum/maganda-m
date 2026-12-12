@@ -245,7 +245,7 @@ export class Fx {
       // Arka teker teması
       const wr = bike.wheelR ? bike.wheelR.getWorldPosition(this.w) : this.w.set(p.x + sy * 0.7, p.y, p.z + cy * 0.7);
       const gx = wr.x, gz = wr.z, gy = this.groundAt(gx, gz) + 0.03;
-      const hard = surface === "asphalt" || surface === "cobble";
+      const hard = surface === "asphalt" || surface === "cobble" || surface === "sidewalk";
       const braking = !bike.crashed && brake > 0.5 && bike.speed > 5 && bike.pitch < 0.03;
       const launch = !bike.crashed && gas > 0.9 && bike.speed > 0.3 && bike.speed < 7 && bike.gear === 1 && bike.pitch < 0.05;
       if ((braking || launch) && hard) {

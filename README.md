@@ -15,6 +15,12 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   takip, sert kalkış; sarıda (hızlı ve çizgiye yakınsa) basıp geçer, yeşil
   yanınca kornaya asılır, bası uzaktan duyulur. Motor önünü kesen her araç
   bir süre sonra korna çalar.
+- **Yürüme**: dururken F ya da üstteki yürüyen adam düğmesi: motordan inip
+  şehirde birinci şahıs gez (WASD, Shift koş; telefonda çubuğu sonuna kadar
+  itmek koşturur). Motorun 3 m yakınında E ya da "Motora bin".
+- **Kaldırım ve park**: bordüre çarpınca kaza yok, motor kaldırıma çıkar (tok
+  darbe); parkın çiminde de gezilir. Kaza yalnız binaya, ağaca, büfe/bank gibi
+  katı eşyaya ya da araca hızlı çarpınca olur. Şehir dışı yol kenarı kaydırır.
 - **Efektler** (`web/src/fx.js`, `?nofx=1` kapatır): yüksek devirde gaz aniden
   kesilince ya da gazsız vites küçülünce egzozdan alev ve "pat pat"; rölantide
   ve kalkışta egzoz dumanı. Sert frende ve birinci viteste tam gaz kalkışta

@@ -445,6 +445,9 @@ trees = Builder()
 neon = Builder()
 lamps = Builder()
 SOLIDS, WALLS, LOTS = [], [], []
+CURB_IDS = set()  # üstüne çıkılabilen bordürlü alanlar (ada kaldırımı, refüj): SOLIDS sırası
+TREES = []  # (x, y, gövde yarıçapı): motor ağaca çarpar
+PARKS = []  # park çimi dikdörtgenleri (zemin: çim)
 
 
 CORNER_R = 5.0
@@ -524,6 +527,7 @@ def building(x0, y0, x1, y1, h, fm, z0=CURB):
 def tree(x, y, s=1.0, z=CURB, r_=None):
     r_ = r_ or rng  # yeni bölgeler rngX verir; eski şehrin rng dizisi (ışık zamanlamaları) kaymasın
     trees.cyl((x, y, z), (x, y, z + 2.4 * s), 0.14 * s, 0.1 * s, m=TRUNK, seg=6)
+    TREES.append((x, y, 0.14 * s))
     for dz, r in ((3.0, 1.6), (4.1, 1.15)):
         res = bmesh.ops.create_icosphere(trees.bm, subdivisions=1, radius=r * s)
         trees._fin(res["verts"], LEAF, False, Matrix.Translation((x + r_.uniform(-0.2, 0.2), y, z + dz * s)))
@@ -565,6 +569,7 @@ for x0, y0, x1, y1, kind in BLOCKS:
     for r in pieces:
         rad = corner_radii(r, pieces + (OUTER_RECTS if outer else []))
         slab_box(slab, r, PAVE, radii=rad)
+        CURB_IDS.add(len(SOLIDS))
         SOLIDS.append((r, rad))
     if lot:
         lx0, ly0, lx1, ly1 = lot
@@ -603,6 +608,7 @@ for x0, y0, x1, y1, kind in BLOCKS:
         lotb.box(sp_ + V((0, 0, 3.4)), (0.12, 1.6, 0.7), WASH_SIGN, rot=rot)
         LOTS.append({"rect": lot, "entry": entry, "dir": ydir, "machine": mpos})
     if (not outer) and not lot and rng.random() < 0.12:  # park
+        PARKS.append(inner)
         grass.box(((inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2, CURB + 0.03),
                   (inner[2] - inner[0], inner[3] - inner[1], 0.06), GRASS)
         for _ in range(int(W * H / 260)):
@@ -696,6 +702,7 @@ for e in EDGES:
     rad = [min(MEDIAN - 0.01, CORNER_R)] * 4
     slab_box(slab, r, PAVE, radii=rad)
     grass.box(((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, CURB + 0.03), (r[2] - r[0] - 0.4, r[3] - r[1] - 0.4, 0.06), GRASS)
+    CURB_IDS.add(len(SOLIDS))
     SOLIDS.append((r, rad))
     nt = int((p1 - p0).length / 14)
     for k in range(nt):
@@ -1957,6 +1964,9 @@ city = {
     # [x0, z0, x1, z1, r00, r10, r11, r01]: köşe yarıçapları three köşe sırasıyla
     "solids": [rect3(r) + [round(rad[3], 2), round(rad[2], 2), round(rad[1], 2), round(rad[0], 2)]
                for r, rad in SOLIDS],
+    "solid_curb": [1 if i in CURB_IDS else 0 for i in range(len(SOLIDS))],
+    "parks": [rect3(r) for r in PARKS],
+    "trees": [[round(x, 2), round(-y, 2), round(r, 2)] for x, y, r in TREES],
     "walls": [rect3(r) for r in WALLS],
     "roads": [{"a": t3(edge_nodes(e)[0]), "b": t3(edge_nodes(e)[1]),
                "hw": BV_HW if is_blvd(e[0], e[1]) else ST_HW, "boulevard": is_blvd(e[0], e[1])} for e in EDGES],

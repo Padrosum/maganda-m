@@ -1,3 +1,5 @@
+// Yürüme: F (ya da "İn") ile motordan inip şehirde serbest gez; E motorun
+// yanında tekrar bindirir. Shift / çubuğu sonuna kadar itmek koşturur.
 // Yıkama: sürücü motordan iner, birinci şahıs (FPS) yürür, köpük ve su
 // sıkar. Masaüstü: WASD yürü, fare bak (tıklayınca imleç kilitlenir), sol tık
 // sık, Q ya da 1/2 araç değiştir, E motora bin. Dokunmatik: solda yürüme
@@ -6,7 +8,7 @@ import * as THREE from "three";
 import { pt } from "./orient.js";
 
 const EYE = 1.62;
-const SPEED = 3.0;
+const SPEED = 3.0, RUN = 6.5, MOUNT_R = 3.0;
 const RANGE = 4.2;
 const TOOLS = { foam: { name: "Köpük", color: "#f3f6fa" }, water: { name: "Su", color: "#9fd4ff" } };
 
@@ -26,8 +28,10 @@ function dotTexture() {
 }
 
 export class Walk {
-  constructor({ scene, camera, canvas, mobile, onExit, onClean, sfx }) {
+  constructor({ scene, camera, canvas, mobile, onExit, onClean, sfx, city }) {
     this.sfx = sfx;
+    this.city = city;
+    this.free = false;
     this.scene = scene;
     this.camera = camera;
     this.canvas = canvas;
@@ -106,6 +110,7 @@ export class Walk {
     this.elHint = $("walk-hint");
     this.elStick = $("walk-stick");
     this.elKnob = $("walk-knob");
+    this.elExit = $("walk-exit");
   }
 
   #events() {
@@ -113,6 +118,10 @@ export class Walk {
     addEventListener("keydown", (e) => {
       if (!this.active) return;
       this.keys.add(e.code);
+      if (this.free) {
+        if (e.code === "KeyE" || e.code === "KeyF") { e.stopImmediatePropagation(); if (!e.repeat) this.tryExit(); }
+        return;
+      }
       if (e.code === "KeyQ") this.setTool(this.tool === "foam" ? "water" : "foam");
       if (e.code === "Digit1") this.setTool("foam");
       if (e.code === "Digit2") this.setTool("water");
@@ -124,14 +133,14 @@ export class Walk {
     this.canvas.addEventListener("pointerdown", (e) => {
       if (!this.active || e.pointerType === "touch") return;
       if (document.pointerLockElement !== this.canvas) this.canvas.requestPointerLock?.();
-      if (e.button === 0) this.spraying = true;
+      if (e.button === 0 && !this.free) this.spraying = true;
     });
     addEventListener("pointerup", (e) => { if (e.pointerType !== "touch" && e.button === 0) this.spraying = false; });
     addEventListener("mousemove", (e) => {
       if (!this.active || document.pointerLockElement !== this.canvas) return;
       this.look(e.movementX * 0.0024, e.movementY * 0.0024);
     });
-    addEventListener("wheel", (e) => { if (this.active) this.setTool(this.tool === "foam" ? "water" : "foam"); }, { passive: true });
+    addEventListener("wheel", (e) => { if (this.active && !this.free) this.setTool(this.tool === "foam" ? "water" : "foam"); }, { passive: true });
 
     // Dokunmatik: yürüme çubuğu
     const stick = $("walk-stick");
@@ -195,9 +204,12 @@ export class Walk {
   }
 
   // ---------- Giriş / çıkış ----------
-  /** lot: arsa, bike: Bike, dirt: Dirt */
+  /** lot: arsa (null: serbest yürüyüş), bike: Bike, dirt: Dirt */
   enter(lot, bike, dirt) {
     this.lot = lot;
+    this.free = !lot;
+    this.gy = undefined;
+    this.el.dataset.free = this.free ? "1" : "";
     this.bike = bike;
     this.dirt = dirt;
     bike.object.updateMatrixWorld(true); // motor park hâlinde: ışın testi için güncel olsun
@@ -211,10 +223,20 @@ export class Walk {
     this.yaw = Math.atan2(-(p.x - this.pos.x), -(p.z - this.pos.z));
     this.pitch = -0.32;
     this.setTool("foam");
-    this.wandGroup.visible = true;
-    this.points.visible = true;
+    this.wandGroup.visible = !this.free;
+    this.points.visible = !this.free;
     this.el.hidden = false;
-    this.elHint.textContent = this.mobile
+    this.elExit.textContent = "";
+    this.elExit.append("Motora bin ");
+    if (!this.mobile) this.elExit.append(Object.assign(document.createElement("kbd"), { textContent: "E" }));
+    if (this.free) {
+      // motorun yanında, motorun baktığı yöne bakarak
+      this.yaw = bike.yaw;
+      this.pitch = -0.05;
+      this.elHint.textContent = this.mobile
+        ? "Solda yürü (sonuna kadar it: koş), sağda bak · motorun yanında Bin"
+        : "WASD yürü · Shift koş · fare bak · motorun yanında E bin";
+    } else this.elHint.textContent = this.mobile
       ? "Önce köpükle, sonra suyla durula"
       : "WASD yürü · fare bak · sol tık sık · Q köpük/su · E motora bin";
     this.camera.fov = 72;
@@ -224,6 +246,10 @@ export class Walk {
   tryExit() {
     if (!this.active) return;
     const p = this.bike.object.position;
+    if (this.free) {
+      const d = Math.hypot(this.pos.x - p.x, this.pos.z - p.z);
+      if (d > MOUNT_R) { this.flash(`Motor ${Math.round(d)} m uzakta, yanına git`); return; }
+    }
     this.leave();
     this.onExit();
   }
@@ -261,18 +287,34 @@ export class Walk {
     const l = Math.hypot(mx, my);
     if (l > 1) { mx /= l; my /= l; }
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-    this.pos.x += (fx * my + -fz * mx) * SPEED * dt;
-    this.pos.z += (fz * my + fx * mx) * SPEED * dt;
-    // Arsadan (yola doğru 3 m pay) çıkma; motorun ve makinenin içine girme
-    const r = this.lot.rect;
-    this.pos.x = Math.max(r[0] - 3, Math.min(r[2] + 3, this.pos.x));
-    this.pos.z = Math.max(r[1] - 3, Math.min(r[3] + 3, this.pos.z));
-    this.#pushOut();
+    const run = this.free && (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || Math.hypot(this.move.x, this.move.y) > 0.92);
+    const sp = run ? RUN : SPEED;
+    this.pos.x += (fx * my + -fz * mx) * sp * dt;
+    this.pos.z += (fz * my + fx * mx) * sp * dt;
+    if (this.free) {
+      // binalar, ağaçlar, eşyalar; şehir dışında yol kenarı
+      const c = this.city.collideBike(this.pos.x, this.pos.z, 0.3);
+      if (c) { this.pos.x = c.x; this.pos.z = c.z; }
+    } else {
+      // Arsadan (yola doğru 3 m pay) çıkma
+      const r = this.lot.rect;
+      this.pos.x = Math.max(r[0] - 3, Math.min(r[2] + 3, this.pos.x));
+      this.pos.z = Math.max(r[1] - 3, Math.min(r[3] + 3, this.pos.z));
+    }
+    this.#pushOut(); // motorun ve makinenin içine girme
     // Kamera
-    const bob = l > 0.1 ? Math.sin(performance.now() / 140) * 0.025 : 0;
-    this.camera.position.set(this.pos.x, EYE + bob, this.pos.z);
+    const gy = this.city ? this.city.groundAt(this.pos.x, this.pos.z) : 0;
+    this.gy = this.gy === undefined || Math.abs(gy - this.gy) > 2 ? gy : this.gy + (gy - this.gy) * Math.min(1, dt * 12);
+    const bob = l > 0.1 ? Math.sin(performance.now() / (run ? 95 : 140)) * (run ? 0.045 : 0.025) : 0;
+    this.camera.position.set(this.pos.x, this.gy + EYE + bob, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, "YXZ");
     this.camera.updateMatrixWorld();
+    if (this.free) {
+      // motorun yanındayken "Bin" düğmesi parlar
+      const b = this.bike.object.position;
+      this.elExit.classList.toggle("near", Math.hypot(this.pos.x - b.x, this.pos.z - b.z) <= MOUNT_R);
+      return;
+    }
     // Sıkma
     if (this.spraying) this.#spray(dt);
     this.sfx?.wash(this.tool, this.spraying, this.spraying && (this.lastHit ?? RANGE) < RANGE ? 1 : 0);
@@ -302,7 +344,7 @@ export class Walk {
       if (pw < pl) { const s = Math.sign(lx) || 1; this.pos.x += -fz * s * pw; this.pos.z += fx * s * pw; }
       else { const s = Math.sign(lz) || 1; this.pos.x += fx * s * pl; this.pos.z += fz * s * pl; }
     }
-    const m = this.lot.machine;
+    const m = this.lot?.machine;
     if (m) {
       const ex = this.pos.x - m[0], ez = this.pos.z - m[1], d = Math.hypot(ex, ez);
       if (d < 0.9) { this.pos.x = m[0] + (ex / (d || 1)) * 0.9; this.pos.z = m[1] + (ez / (d || 1)) * 0.9; }
