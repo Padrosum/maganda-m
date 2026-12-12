@@ -5,7 +5,17 @@ import { pt, rect } from "./orient.js";
 
 export const WASH = "#3fa9ff";
 export const VIEW = "#5fcf72";
+export const SHOP = "#f2ae2e";
 export const TARGET = "#ff8a2a";
+
+const shopLogo = new Image();
+const logoListeners = [];
+shopLogo.onload = () => { for (const fn of logoListeners) fn(); };
+shopLogo.src = "./assets/kara-panter.png";
+export function onShopLogo(fn) {
+  if (shopLogo.complete && shopLogo.naturalWidth > 0) fn();
+  else logoListeners.push(fn);
+}
 
 function badge(g, x, y, r, color) {
   g.fillStyle = color;
@@ -65,20 +75,56 @@ export function viewIcon(g, x, y, r, color = VIEW, text = "") {
   label(g, x, y, r, text);
 }
 
+/** Kara Panter Tekel rozeti: logo hazırsa PNG, değilse yedek simge. */
+export function shopIcon(g, x, y, r, color = SHOP, text = "") {
+  badge(g, x, y, r, color);
+  if (shopLogo.complete && shopLogo.naturalWidth > 0) {
+    const d = r * 0.9;
+    g.save();
+    g.beginPath();
+    g.arc(x, y, d, 0, Math.PI * 2);
+    g.clip();
+    g.drawImage(shopLogo, x - d, y - d, d * 2, d * 2);
+    g.restore();
+  } else {
+    g.save();
+    g.translate(x, y);
+    g.fillStyle = "#111";
+    g.beginPath();
+    g.arc(0, r * 0.06, r * 0.56, 0, Math.PI * 2);
+    g.arc(-r * 0.34, -r * 0.34, r * 0.2, 0, Math.PI * 2);
+    g.arc(r * 0.34, -r * 0.34, r * 0.2, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#32e832";
+    g.beginPath();
+    g.arc(-r * 0.2, 0, r * 0.1, 0, Math.PI * 2);
+    g.arc(r * 0.2, 0, r * 0.1, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  label(g, x, y, r, text);
+}
+
 export function poiIcon(g, p, x, y, r, target = false, text = "") {
-  (p.kind === "wash" ? washIcon : viewIcon)(g, x, y, r, target ? TARGET : p.kind === "wash" ? WASH : VIEW, text);
+  if (p.kind === "wash") washIcon(g, x, y, r, target ? TARGET : WASH, text);
+  else if (p.kind === "shop") shopIcon(g, x, y, r, target ? TARGET : SHOP, text);
+  else viewIcon(g, x, y, r, target ? TARGET : VIEW, text);
 }
 
 export const washName = (lot) => `Yıkama ${lot.id + 1}`;
 
-/** Arsalar ve teraslar tek listede. */
+/** Arsalar, teraslar ve Kara Panter Tekel tek listede. */
 export function makePois(city) {
-  return [
+  const list = [
     ...city.lots.map((L) => ({ kind: "wash", id: L.id, name: washName(L), sub: "Motor yıkama", short: String(L.id + 1),
       center: L.center, rect: L.rect, src: L })),
     ...(city.data.views || []).map((v) => ({ kind: "view", id: v.id, name: v.name, sub: "Seyir terası",
       short: "", center: v.center, rect: v.rect, y: v.y || 0, src: v })),
   ];
+  const T = city.data.tekel;
+  if (T) list.push({ kind: "shop", id: 0, name: "Kara Panter Tekel", sub: "Tekel bayii · 7/24",
+    short: "KP", center: [T.p[0], T.p[1]], rect: T.rect, src: T });
+  return list;
 }
 
 export function fmtDist(m) {
@@ -170,6 +216,12 @@ export function drawCityBase(g, city, track, m, s, { solids = false } = {}) {
     g.fillStyle = "rgba(63,169,255,.25)";
     g.fillRect(a, b, c - a, d - b);
   }
+  const TK = city.data.tekel;
+  if (TK) {
+    const [a, b] = m(TK.p[0] - 6, TK.p[1]), [c, d] = m(TK.p[0] + 6, TK.p[1] + 9);
+    g.fillStyle = "rgba(242,174,46,.35)";
+    g.fillRect(a, b, c - a, d - b);
+  }
   // Tur rotası
   g.beginPath();
   track.pts.forEach((p, i) => (i ? g.lineTo(...m(p[0], p[1])) : g.moveTo(...m(p[0], p[1]))));
@@ -194,6 +246,7 @@ export class BigMap {
     this.bike = { x: 0, z: 0, yaw: 0 };
     this.canvas.addEventListener("pointerdown", (e) => this.#tap(e));
     addEventListener("resize", () => { if (!root.hidden) this.draw(); });
+    onShopLogo(() => { if (!root.hidden) this.draw(); });
   }
 
   open(x, z, yaw) {
@@ -267,7 +320,7 @@ export class BigMap {
     for (const P of pois) {
       const b = document.createElement("button");
       b.className = `wash-item ${P.kind}` + (P === this.target ? " on" : "");
-      const dot = P.kind === "wash" ? P.short : "▲";
+      const dot = P.kind === "wash" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : "▲";
       b.innerHTML = `<span class="dot">${dot}</span><span class="nm">${P.name}<small>${P.sub}</small></span><span class="ds">${fmtDist(this.#dist(P, x, z))}</span>`;
       b.addEventListener("click", () => this.setTarget(P === this.target ? null : P));
       this.list.append(b);

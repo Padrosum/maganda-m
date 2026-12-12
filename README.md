@@ -48,11 +48,18 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   (yaklaşınca ya da kornada havalanıp tur atar, sonra konar), gölde
   ördekler, yaylada koyun sürüsü ve Kangal. Sesleri sentezlenir. Tür başına
   tek InstancedMesh. `?noanimals=1` kapatır.
+- **Kara Panter Tekel** (`blender/tekel.py`, `web/src/tekel.js`): başlangıç
+  bulvarı kenarında 7/24 açık köşe tekel bayii; Blender'da üretilen 3B ışıklı
+  tabela ve Kara Panter logosu (`web/assets/kara-panter.png`), raflar,
+  buzdolapları, dışarıda plastik masa-sandalyeler ve bira kasaları. Tezgâh
+  arkasındaki satıcı Kara Panter (tespihli, kasketli, altın zincirli)
+  yaklaşınca başıyla takip eder, el sallar, hırlar ve laf atar (*"Hoş geldin
+  abi!"*, *"Buz gibi bira var!"*, ayrılırken *"İçtiysen sürme abi!"*).
 - **Teraslar**: banklar ve dürbüne ek olarak tenteli çay ocağı (tabelalı),
   çay masaları ve tabureler, piknik masaları, çiçeklikler, ağaçlar.
 - **Sesler** (`web/src/sfx.js`, hepsi WebAudio sentezi): yıkamada köpük
   tıslaması ve su şırıltısı (isabet edince tok), kornalar, maganda bası,
-  "lülülü", yaya mırıltısı.
+  "lülülü", yaya mırıltısı, hayvan sesleri ve panter hırlaması.
 
 ## Motorlar
 
@@ -82,6 +89,7 @@ yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
 | `blender/rider.py` | Ortak sürücü: iskelet, gövde, pozlar (motora göre uyarlanır) |
 | `blender/city.py` | Şehir: yol ağı, bulvarlar, kavşak ışıkları, bordürlü adalar, binalar, boş arsalar, kordon, iskele, tepe ve yayla yolları → `assets/city.glb`, `city.json`, `track.json` |
 | `blender/cars.py` | Trafik araçları (sedan, hatchback, SUV, taksi, dolmuş) → `assets/cars.glb` |
+| `blender/tekel.py` | Kara Panter Tekel bayii, satıcı Kara Panter ve rozet logo → `assets/tekel.glb`, `web/assets/kara-panter.png` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |
 | `blender/scene.py` | Vitrin sahnesi (`blender/pmg_sahne.blend`), kapak ve simge görselleri |
@@ -231,8 +239,9 @@ Titreşim: vites, yere iniş, çarpma, devrilme. Klavye: ← → / A D dön, ↑
 gaz, ↓ / S fren, boşluk ön kaldır, M harita, E yıkamada in, R baştan, Esc duraklat; garajda ← → motor
 değiştirir, Enter sürer.
 
-**Harita.** 8 motor yıkama yeri (mavi damla) ve 3 seyir terası (yeşil dağ:
-Göl Terası, Doğu Yamacı, Dağ Terası) işaretli. Büyük harita M tuşuyla,
+**Harita.** 8 motor yıkama yeri (mavi damla), 4 seyir noktası (yeşil dağ:
+Göl Terası, Doğu Yamacı, Dağ Terası, Tepe Meydanı) ve **Kara Panter Tekel**
+(altın çerçeveli Kara Panter logosu) işaretli. Büyük harita M tuşuyla,
 üstteki harita düğmesiyle ya da küçük haritaya dokununca açılır; açıkken oyun
 durur. Haritada bir noktaya ya da listedeki satıra dokununca o nokta hedef
 olur (turuncu): küçük harita kenarında yön oku ve mesafe çıkar, şehirde

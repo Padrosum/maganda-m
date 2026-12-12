@@ -418,6 +418,11 @@ def corr_hit(x0, y0, x1, y1, m=1.0):
 class _Null(Builder):
     pass
 
+
+# Kara Panter Tekel: başlangıç bulvarının (y=20) güney adasında, oyuncunun sağında
+TEKEL_AT = (-170.0, BLVD_Y - BV_HW - SW - 5.0)
+TEKEL_SLOT = None
+
 OUTER_RECTS = [tuple(bk[:4]) for bk in BLOCKS if bk[4] != "inner"]
 
 
@@ -630,13 +635,24 @@ for x0, y0, x1, y1, kind in BLOCKS:
             cx, cy = (px0 + px1) / 2, (py0 + py1) / 2
             h = max(6.4, round(height_at(cx, cy) * (0.6 if outer else 1.0) / 3.2) * 3.2)
             fm = rng.choice(FACADES) if h < 40 else (FACADES[0] if rng.random() < 0.7 else FACADES[2])
-            skip = outer and corr_hit(px0, py0, px1, py1)
-            if skip:  # koridora düşen bina: çekilişler aynı, geometri çöpe
+            tekel_hit = (not outer) and TEKEL_SLOT is None and px0 <= TEKEL_AT[0] <= px1 and py0 <= TEKEL_AT[1] <= py1
+            skip = (outer and corr_hit(px0, py0, px1, py1)) or tekel_hit
+            if skip:  # koridora veya tekel parseline düşen bina: çekilişler aynı, geometri çöpe
                 _keep = (bld, buv, neon)
                 bld = _Null()
                 buv = bld.bm.loops.layers.uv.verify()
                 neon = _Null()
             building(px0, py0, px1, py1, h, fm)
+            if tekel_hit:
+                tx = (px0 + px1) / 2 - 1.5
+                ty = iy1
+                TEKEL_SLOT = {
+                    "p": V((tx, ty, 0)),
+                    "n": V((0, 1, 0)),
+                    "wall": (tx - 6.0, ty - 9.0, tx + 6.0, ty),
+                    "rect": (tx - 9.0, ty - 9.0, tx + 11.0, y1 + 10.0),
+                }
+                WALLS.append(TEKEL_SLOT["wall"])
             if not skip:
                 WALLS.append((px0, py0, px1, py1))
             if not skip and not outer and 9 < h < 32:  # çatı panosu adayı: caddeye bakan bina
@@ -1920,6 +1936,11 @@ city = {
     # Panolar: yaw = panonun baktığı yön (three), s = ölçek
     "boards": [{"p": t3((x, y)), "y": round(z, 2), "yaw": round(math.atan2(n.x, -n.y), 4), "s": sc}
                for x, y, z, n, sc in BOARDS],
+    "tekel": None if not TEKEL_SLOT else {
+        "p": t3(TEKEL_SLOT["p"]),
+        "yaw": round(math.atan2(-TEKEL_SLOT["n"].x, TEKEL_SLOT["n"].y), 4),
+        "rect": rect3(TEKEL_SLOT["rect"]),
+    },
     "lake": {"c": t3((LAKE[0], LAKE[1])), "rx": LAKE[2], "rz": LAKE[3]},
     "terrain": terrain_json,
     "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],
