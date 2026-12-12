@@ -121,6 +121,12 @@ export class EngineSound {
     s.stop(t + 0.8);
   }
 
+  /** Motor ve rüzgârı kıs (yıkamada); efekt veri yolu çalmaya devam eder */
+  mute(on) {
+    if (!this.ctx) return;
+    this.master.gain.setTargetAtTime(on ? 0 : 0.9, this.ctx.currentTime, 0.08);
+  }
+
   suspend(on) {
     if (!this.ctx) return;
     if (on) this.ctx.suspend();

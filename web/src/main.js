@@ -1,4 +1,4 @@
-// PMG: Padros' Motor Game.
+// Maganda Motoriçe (eski adı PMG).
 // Gün batımında şehir pisti, motor seçme garajı, takip kamerası; mobil öncelikli.
 // URL: ?log=1 hata/durum raporunu sunucuya yollar (tools/serve.py),
 //      ?auto=1 otopilot sürer (test), ?nomenu=1 garajı atlar, ?bike=<id> motor.
@@ -23,6 +23,9 @@ import { BigMap, poiIcon, makePois } from "./washmap.js";
 import { Dirt } from "./dirt.js";
 import { Walk } from "./walk.js";
 import { Ragdoll } from "./ragdoll.js";
+import { Sfx } from "./sfx.js";
+import { Billboards, billboardSpots, teaSigns } from "./billboards.js";
+import { Crowd, Roach } from "./npcs.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -224,6 +227,40 @@ const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT,
   { shadows: !mobile, camera, lodDist: mobile ? 45 : 90, farDist: mobile ? 420 : 900 });
 const input = new Input();
 const engine = new EngineSound();
+const sfx = new Sfx(engine);
+// Reklam panoları, yayalar, Lülülü
+new Billboards(scene, renderer, billboardSpots(cityData));
+teaSigns(scene, cityData.views || []);
+const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 30 : 56, shadows: !mobile, far: mobile ? 110 : 180 });
+crowd.camera = camera;
+const roachLot = (() => {
+  const sp = trackData.spawn.position;
+  return cityData.lots.reduce((a, L) => (Math.hypot(L.center[0] - sp[0], L.center[1] - sp[2]) < Math.hypot(a.center[0] - sp[0], a.center[1] - sp[2]) ? L : a));
+})();
+const roach = new Roach(scene, roachLot.rect, sfx, crowd.bubbles);
+let honk = false, hornCool = 0, hudFrame = 0;
+function playerHorn() {
+  if (hornCool > 0 || (mode !== "ride" && mode !== "walk")) return;
+  hornCool = 0.5;
+  honk = true;
+  sfx.horn(0, { player: true });
+}
+const tmpListener = new THREE.Vector3();
+/** Yayalar, böcek, korna ve bas: oyuncu (motor ya da yürüyen) konumuna göre */
+function updateLife(dt) {
+  const who = mode === "walk" ? { x: walk.pos.x, z: walk.pos.z, speed: 0 }
+    : { x: bike.object.position.x, z: bike.object.position.z, speed: bike.speed };
+  const live = mode === "ride" || mode === "walk";
+  crowd.update(dt, live ? who : null, honk);
+  roach.update(dt, who, honk, live); // garajda da motordan kaçar, ama konuşmaz
+  honk = false;
+  hornCool -= dt;
+  const L = tmpListener.copy(camera.position);
+  for (const e of traffic.events) if (live) sfx.horn(Math.hypot(e.x - L.x, e.z - L.z), { maganda: e.maganda });
+  let dm = Infinity;
+  if (live) for (const c of traffic.cars) if (c.maganda) dm = Math.min(dm, Math.hypot(c.x - L.x, c.z - L.z));
+  sfx.bass(dm);
+}
 const pilot = new Autopilot(track, traffic);
 const minimap = new Minimap($("minimap"), track, cityMap);
 
@@ -322,12 +359,12 @@ function updateDirtMeter() {
   }
 }
 const walk = new Walk({
-  scene, camera, canvas, mobile,
+  scene, camera, canvas, mobile, sfx,
   onExit: () => mountBike(),
   onClean: () => toast("Pırıl pırıl", "Motora binip yola çıkabilirsin"),
 });
 let washLot = null;
-let mountedAt = -10;
+let mountedAt = -10, lastCrash = null;
 function startWash() {
   if (mode !== "ride" || bike.crashed > 0 || clock - mountedAt < 0.8) return;
   const P = checkPois();
@@ -335,7 +372,7 @@ function startWash() {
   washLot = P.src;
   mode = "walk";
   input.release();
-  engine.suspend(true);
+  engine.mute(true);
   // Motoru tentenin altına, yola bakar biçimde park et; sürücü iner, motor yan sehpada
   bike.place(washLot.center[0], washLot.center[1], washLot.yaw + Math.PI);
   bike.leanNode.rotation.z = 0.1;
@@ -352,7 +389,7 @@ function mountBike() {
   bike.leanNode.rotation.z = 0;
   $("hud").hidden = false;
   $("touch").hidden = !mobile;
-  engine.suspend(false);
+  engine.mute(false);
   dirtOf().recompute();
   dirtWarned = dirtOf().visible > 0.45;
   updateDirtMeter();
@@ -403,9 +440,14 @@ function getUp() {
   }, 280);
 }
 $("crash-prompt").addEventListener("click", getUp);
+$("horn").addEventListener("pointerdown", (e) => { e.stopPropagation(); playerHorn(); });
 const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
+addEventListener("touchend", startAudio, { once: true }); // iOS Safari sesi dokunma bitince açar
+// iOS: iki parmakla yakınlaştırma ve çift dokunma yakınlaştırması oyunu kaydırmasın
+for (const ev of ["gesturestart", "gesturechange", "dblclick"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); toast("Grafik sıfırlandı", "Yeniden yükleniyor"); setTimeout(() => location.reload(), 1200); });
 
 // ---------- Durum ----------
 let bike = null;
@@ -528,6 +570,11 @@ addEventListener("pointermove", (e) => { if (orbitDrag) orbit = orbitDrag.o - (e
 addEventListener("pointerup", () => (orbitDrag = null));
 
 function startRide() {
+  // Android (S25): tam ekran + yatay kilit; iOS'ta yok sayılır
+  if (mobile && document.fullscreenEnabled && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen({ navigationUI: "hide" })
+      .then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
+  }
   startAudio();
   mode = "ride";
   $("garage").hidden = true;
@@ -577,8 +624,9 @@ addEventListener("keydown", (e) => {
   } else if (mode === "map") {
     if (e.code === "Escape" || e.code === "KeyM") closeMap();
   } else if (mode === "walk") {
-    // yürüme tuşlarını Walk işler
+    if (e.code === "KeyH") playerHorn(); // diğer yürüme tuşlarını Walk işler
   } else if (e.code === "KeyM") openMap();
+  else if (e.code === "KeyH") playerHorn();
   else if (e.code === "KeyE" && mode === "ride") { if (bike.crashed) getUp(); else startWash(); }
   else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
@@ -691,10 +739,12 @@ function step(dt) {
   if (mode === "walk") {
     traffic.update(dt, bike, false);
     walk.update(dt);
+    updateLife(dt);
     return null;
   }
   clock += dt;
   traffic.update(dt, bike, mode === "ride");
+  updateLife(dt);
   if (mode === "garage") {
     bike.update(dt, ZERO);
     return null;
@@ -726,6 +776,7 @@ function step(dt) {
         engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
         toast(wall.car ? "Araca çarptın" : "Bordüre çarptın", "Yavaşla, kalkıp motora bin");
         report("crash", { bike: currentId, reason: wall.car ? "car" : "wall", v: +close.toFixed(1) });
+        lastCrash = { reason: wall.car ? "car" : "wall", v: +close.toFixed(1), x: +p.x.toFixed(1), z: +p.z.toFixed(1), kmh: Math.round(bike.speed * 3.6 / 0.35), t: +clock.toFixed(1), nx: wall.nx, nz: wall.nz, car: wall.car };
       } else bike.hitWall(-wall.nz, wall.nx);
     }
   }
@@ -770,7 +821,8 @@ function drawHud() {
   $("time").textContent = fmt(clock - lapStart);
   const bl = bestLap(currentId);
   $("best").textContent = isFinite(bl) ? `En iyi ${fmt(bl)}` : "";
-  minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw);
+  // küçük harita telefonda iki karede bir (2B canvas çizimi ucuz değil)
+  if (!mobile || (hudFrame++ & 1) === 0) minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw);
   updateDirtMeter();
 
   const w = $("wheelie");
@@ -795,6 +847,8 @@ else renderGarage();
 let last = performance.now();
 let frames = 0, frameTime = 0, statAt = 0, lowFpsFor = 0;
 renderer.setAnimationLoop((now) => {
+  // 120 Hz ekranlarda (iPhone 15 Pro, S25) telefonda 60 fps yeter: GPU ve pil yarı yarıya
+  if (mobile && now - last < 15.5) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const loc = step(dt);
@@ -852,7 +906,7 @@ function simulate(sec) {
 window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
-  startWash, walk, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
+  get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };

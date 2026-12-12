@@ -201,6 +201,12 @@ MACHINE = mat("Wash_Machine", (0.05, 0.25, 0.6), metal=0.2, rough=0.45, coat=0.6
 HOSE = mat("Wash_Hose", (0.03, 0.03, 0.03), rough=0.6)
 BENCH = mat("Bench_Wood", (0.25, 0.14, 0.07), rough=0.8)
 RAIL = mat("Railing", (0.12, 0.13, 0.14), metal=0.8, rough=0.35)
+KIOSK = mat("Kiosk_Wall", (0.62, 0.48, 0.3), rough=0.7)
+AWN_R = mat("Awning_Red", (0.6, 0.06, 0.05), rough=0.6)
+AWN_W = mat("Awning_White", (0.8, 0.78, 0.74), rough=0.6)
+SOIL = mat("Planter_Soil", (0.09, 0.05, 0.03), rough=0.95)
+FLOWERS = [mat("Flower_Red", (0.7, 0.05, 0.08), rough=0.6), mat("Flower_Yellow", (0.85, 0.65, 0.05), rough=0.6),
+           mat("Flower_Pink", (0.8, 0.25, 0.5), rough=0.6), mat("Flower_White", (0.85, 0.85, 0.82), rough=0.6)]
 T_GRASS = mat("Terrain_Grass", (0.075, 0.13, 0.045), rough=0.95)
 T_DRY = mat("Terrain_Dry", (0.19, 0.17, 0.09), rough=0.95)
 T_ROCK = mat("Terrain_Rock", (0.17, 0.155, 0.14), rough=0.9)
@@ -880,6 +886,54 @@ for v in VIEWS:
         lamps.cyl(lp, lp + V((0, 0, 4.5)), 0.08, 0.06, m=POLE, seg=8)
         lamps.sphere(lp + V((0, 0, 4.7)), 0.25, LAMP, seg=10, rings=6)
         tree(lp.x - d.x * 4, lp.y - d.y * 4, 1.1, 0.0)
+    # Çay ocağı: girişin yanında, tenteli kulübe
+    kc = c - d * (PD / 2 - 4.5) + side * (PW / 2 - 5)
+    krot = Matrix.Rotation(math.atan2(d.y, d.x), 4, "Z")
+    vprop.box(kc + V((0, 0, 1.3)), (3.2, 3.6, 2.6), KIOSK, rot=krot)
+    vprop.box(kc + V((0, 0, 2.7)), (3.8, 4.2, 0.18), CURB_M, rot=krot)
+    vprop.box(kc + d * 1.7 + V((0, 0, 0.55)), (0.3, 3.0, 1.1), BENCH, rot=krot)  # tezgâh
+    for k in range(8):  # kırmızı-beyaz tente, plazaya doğru
+        o = (k - 3.5) * 0.45
+        vprop.box(kc + d * 2.25 + side * o + V((0, 0, 2.35)), (1.0, 0.45, 0.06), AWN_R if k % 2 else AWN_W,
+                  rot=krot @ Matrix.Rotation(-0.35, 4, "Y"))
+    ka, kb = kc - V((2.0, 2.0, 0)), kc + V((2.0, 2.0, 0))
+    SOLIDS.append(((ka.x, ka.y, kb.x, kb.y), [0, 0, 0, 0]))
+    v["kiosk"] = kc + d * 1.0
+    v["kiosk_yaw_dir"] = d
+    # çay masaları: tabure + küçük masa
+    for k in (-1, 1):
+        tp = kc + d * 4.5 + side * (k * 2.2)
+        vprop.cyl(tp, tp + V((0, 0, 0.7)), 0.05, m=RAIL, seg=6)
+        vprop.cyl(tp + V((0, 0, 0.7)), tp + V((0, 0, 0.74)), 0.4, m=BENCH, seg=12)
+        for e in (0, 2.1, 4.2):
+            sp = tp + V((math.cos(e) * 0.75, math.sin(e) * 0.75, 0))
+            vprop.cyl(sp, sp + V((0, 0, 0.42)), 0.17, 0.15, m=AWN_R, seg=8)
+    # piknik masaları, karşı tarafta
+    for k in (0, 1):
+        pp = c - side * (PW / 2 - 6) + d * (k * 8 - 6)
+        vprop.box(pp + V((0, 0, 0.74)), (0.85, 1.9, 0.06), BENCH, rot=krot)
+        for e in (-0.75, 0.75):
+            vprop.box(pp + side * 0 + d * e + V((0, 0, 0.44)), (0.3, 1.9, 0.05), BENCH, rot=krot)
+            vprop.box(pp + d * e * 0.5 + V((0, 0, 0.36)), (0.06, 1.6, 0.72), RAIL, rot=krot)
+        pa, pb = pp - V((1.3, 1.3, 0)), pp + V((1.3, 1.3, 0))
+        SOLIDS.append(((pa.x, pa.y, pb.x, pb.y), [0, 0, 0, 0]))
+    # çiçeklikler: yan kenarlar boyunca
+    for k in (-1, 1):
+        for j in range(3):
+            fp = c + side * (k * (PW / 2 - 1.4)) + d * (j * 7 - 4)
+            frot = Matrix.Rotation(math.atan2(side.y, side.x), 4, "Z")
+            vprop.box(fp + V((0, 0, 0.25)), (0.9, 2.6, 0.5), CURB_M, rot=frot)
+            vprop.box(fp + V((0, 0, 0.51)), (0.75, 2.45, 0.04), SOIL, rot=frot)
+            for f in range(7):
+                q = fp + d * ((f - 3) * 0.33) + side * (0.18 if f % 2 else -0.18) + V((0, 0, 0.62))
+                vprop.sphere(q, 0.13, FLOWERS[(f + j + (k > 0)) % 4], seg=6, rings=4)
+            fa, fb = fp - V((1.4, 1.4, 0)), fp + V((1.4, 1.4, 0))
+            SOLIDS.append(((min(fa.x, fb.x), min(fa.y, fb.y), max(fa.x, fb.x), max(fa.y, fb.y)), [0, 0, 0, 0]))
+    # daha çok ağaç: plazanın iki yanında
+    for k in (-1, 1):
+        for j in (0.25, 0.6):
+            tp = c + side * (k * (PW / 2 + 3)) + d * (PD * (j - 0.5))
+            tree(tp.x, tp.y, 1.25, 0.0)
     v["center"] = c
 print("TERAS", len(VIEWS))
 vroad.build("ViewRoads", parent=root, weighted=False)
@@ -1111,7 +1165,8 @@ city = {
     # Seyir terasları: yaw = manzaraya bakış yönü (three)
     "views": [{"id": i, "name": v["name"], "rect": rect3(v["plaza"]), "center": t3(v["center"]),
                "yaw": round(math.atan2(-v["dir"].x, v["dir"].y), 4),
-               "road": {"a": t3(v["node"]), "b": t3(v["center"])}} for i, v in enumerate(VIEWS)],
+               "road": {"a": t3(v["node"]), "b": t3(v["center"])},
+               "kiosk": t3(v["kiosk"])} for i, v in enumerate(VIEWS)],
     "lake": {"c": t3((LAKE[0], LAKE[1])), "rx": LAKE[2], "rz": LAKE[3]},
     "terrain": terrain_json,
     "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],

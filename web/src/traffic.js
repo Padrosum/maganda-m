@@ -10,6 +10,9 @@ const PAINTS = ["#e9e9e6", "#b9bcc0", "#151618", "#3b3f45", "#6e0f14", "#14284f"
 const PAINT_OF = { taxi: ["#f2b705"], van: ["#e9e9e6", "#d8d2c2", "#b9bcc0"] };
 const GREEN = 8, YELLOW = 2.5, ALLRED = 1.5, PHASE = GREEN + YELLOW + ALLRED;
 const IDM = { a: 1.8, b: 3.0, s0: 2.2, T: 1.25 };
+// Maganda: sert kalkış, yakın takip, sarıda geçer, hız sınırının üstünde
+const IDM_M = { a: 3.0, b: 4.0, s0: 1.2, T: 0.6 };
+const GLOW = ["#b026ff", "#00e5ff", "#39ff14", "#ff2bd6"];
 const LOOK = 55;
 
 function pick(rng, list) { return list[Math.floor(rng() * list.length)]; }
@@ -40,6 +43,24 @@ export class Traffic {
     this.t = 0;
     this.rng = mulberry(42);
     this.#buildMeshes(carsGltf, scene, count);
+    this.events = [];
+    // Maganda alt neonu: aracın altında yere düşen renkli ışık
+    const gc = document.createElement("canvas");
+    gc.width = gc.height = 64;
+    const gg = gc.getContext("2d");
+    const rg = gg.createRadialGradient(32, 32, 4, 32, 32, 32);
+    rg.addColorStop(0, "rgba(255,255,255,1)");
+    rg.addColorStop(1, "rgba(255,255,255,0)");
+    gg.fillStyle = rg;
+    gg.fillRect(0, 0, 64, 64);
+    this.glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 6.2).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, opacity: 0.75,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), Math.max(1, count));
+    this.glow.count = 0;
+    this.glow.frustumCulled = false;
+    this.glow.renderOrder = 2;
+    for (let i = 0; i < Math.max(1, count); i++) this.glow.setColorAt(i, new THREE.Color());
+    scene.add(this.glow);
     this.#buildSignals(data.signals, scene);
     this.cars = [];
     this.spawnAll(count);
@@ -154,8 +175,12 @@ export class Traffic {
       for (const [n, w] of TYPES) { if ((r -= w) <= 0) { type = n; break; } }
       const kind = this.kinds[type];
       const color = new THREE.Color(pick(this.rng, PAINT_OF[type] || PAINTS));
+      const maganda = type !== "van" && this.rng() < 0.2;
+      if (maganda) color.set(pick(this.rng, ["#0d0d0f", "#f2f2f2", "#b30000", "#101830"]));
       const car = { type, slot: kind.n++, seg: si, s, v: seg.speed * (0.5 + this.rng() * 0.4), next: -1,
-        len: kind.length, width: kind.width, x, z, yaw: 0, brake: false, color, cautious: 0.85 + this.rng() * 0.3 };
+        len: kind.length, width: kind.width, x, z, yaw: 0, brake: false, color,
+        cautious: maganda ? 1.25 + this.rng() * 0.2 : 0.85 + this.rng() * 0.3,
+        maganda, glow: new THREE.Color(pick(this.rng, GLOW)), hornCool: this.rng() * 4, blocked: 0 };
       car.next = this.chooseNext(si);
       this.cars.push(car);
     }
@@ -184,6 +209,7 @@ export class Traffic {
   // ---------- Benzetim ----------
   update(dt, bike, rideActive) {
     this.t += dt;
+    this.events.length = 0;
     this.#updateSignals();
     const bySeg = new Map();
     for (const c of this.cars) {
@@ -194,7 +220,7 @@ export class Traffic {
     for (const c of this.cars) {
       const seg = this.segs[c.seg];
       // Önündeki en yakın engel (yol boyu mesafe) ve hızı
-      let gap = Infinity, lv = 0;
+      let gap = Infinity, lv = 0, byBike = false;
       const consider = (list, offset) => {
         for (const o of list) {
           if (o === c) continue;
@@ -210,11 +236,14 @@ export class Traffic {
         const n2 = this.segs[c.next].next;
         if (n2.length === 1) consider(bySeg.get(n2[0]) || [], seg.len + this.segs[c.next].len);
       }
-      // Kırmızı ışık: kavşağa varan şeritte dur çizgisi
+      // Kırmızı ışık: kavşağa varan şeritte dur çizgisi (maganda sarıda durmaz)
+      let st = 2;
       if (seg.node !== undefined) {
-        const st = this.light(seg.node, seg.approach);
+        st = this.light(seg.node, seg.approach);
         const toLine = rest - c.len / 2 - 0.3;
-        if (st === 0 || (st === 1 && c.v * c.v / (2 * 3.5) < toLine + 1)) {
+        // maganda sarıda gaza basar ama yalnız hızlıysa ve çizgiye yakınsa (kavşağı boşaltabilecekse)
+        const rush = c.maganda && c.v > 8 && toLine < c.v * 1.2;
+        if (st === 0 || (st === 1 && !rush && c.v * c.v / (2 * 3.5) < toLine + 1)) {
           if (toLine < gap) { gap = Math.max(0.01, toLine); lv = 0; }
         }
       }
@@ -229,6 +258,7 @@ export class Traffic {
         if (d < gap) {
           gap = d;
           lv = Math.max(0, bike.speed * Math.cos(bike.yaw - c.yaw));
+          byBike = d < 14;
         }
       }
       // İstenen hız: şerit sınırı; dönüşe yaklaşırken bağlantının sınırı
@@ -237,9 +267,18 @@ export class Traffic {
         const vn = this.segs[c.next].speed * c.cautious;
         v0 = Math.min(v0, Math.sqrt(vn * vn + 2 * 2.2 * Math.max(0, rest - 2)));
       }
-      const sStar = IDM.s0 + Math.max(0, c.v * IDM.T + (c.v * (c.v - lv)) / (2 * Math.sqrt(IDM.a * IDM.b)));
-      let acc = IDM.a * (1 - (c.v / Math.max(v0, 0.1)) ** 4 - (gap < 200 ? (sStar / Math.max(gap, 0.1)) ** 2 : 0));
-      acc = Math.max(-9, Math.min(IDM.a, acc));
+      const P = c.maganda ? IDM_M : IDM;
+      const sStar = P.s0 + Math.max(0, c.v * P.T + (c.v * (c.v - lv)) / (2 * Math.sqrt(P.a * P.b)));
+      let acc = P.a * (1 - (c.v / Math.max(v0, 0.1)) ** 4 - (gap < 200 ? (sStar / Math.max(gap, 0.1)) ** 2 : 0));
+      acc = Math.max(-9, Math.min(P.a, acc));
+      // Korna: motor önünü kesiyorsa sabırsızlanır; maganda yeşilde de çalar
+      c.hornCool -= dt;
+      c.blocked = byBike && c.v < 3 ? c.blocked + dt : 0;
+      if (c.hornCool <= 0 && (c.blocked > (c.maganda ? 0.7 : 2.2) ||
+          (c.maganda && st === 2 && c.v < 1 && Math.random() < dt * 0.5))) {
+        this.events.push({ x: c.x, z: c.z, maganda: c.maganda });
+        c.hornCool = c.maganda ? 2.5 : 5;
+      }
       c.brake = acc < -0.6 || c.v < 0.3;
       c.v = Math.max(0, c.v + acc * dt);
       c.s += c.v * dt;
@@ -286,6 +325,7 @@ export class Traffic {
     if (cam) this.#frustum.setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const lod2 = this.lodDist ** 2, far2 = this.farDist ** 2;
     for (const k of Object.values(this.kinds)) { k.nHi = 0; k.nLo = 0; }
+    let ng = 0;
     for (const c of this.cars) {
       const k = this.kinds[c.type];
       let set = k.hi, idx;
@@ -299,6 +339,12 @@ export class Traffic {
       idx = set === k.hi ? k.nHi++ : k.nLo++;
       q.setFromAxisAngle(up, c.yaw);
       p.set(c.x, 0, c.z);
+      if (c.maganda) {
+        m.compose(p.set(c.x, 0.04, c.z), q, one);
+        this.glow.setMatrixAt(ng, m);
+        this.glow.setColorAt(ng++, c.glow);
+        p.set(c.x, 0, c.z);
+      }
       m.compose(p, q, one);
       for (const mm of set) {
         mm.im.setMatrixAt(idx, m);
@@ -306,6 +352,9 @@ export class Traffic {
         else if (mm.role === "tail") mm.im.setColorAt(idx, c.brake ? TAIL_ON : TAIL_OFF);
       }
     }
+    this.glow.count = ng;
+    this.glow.instanceMatrix.needsUpdate = true;
+    this.glow.instanceColor.needsUpdate = true;
     for (const k of Object.values(this.kinds)) {
       for (const [set, n] of [[k.hi, k.nHi], [k.lo, k.nLo]]) {
         if (!set) continue;

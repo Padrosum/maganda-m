@@ -1,18 +1,48 @@
-# PMG: Padros' Motor Game
+# Maganda Motoriçe
 
-Web tabanlı, mobil öncelikli 3D motosiklet sürüş oyunu: dağlar ve göl
-arasındaki vadide akan trafikli bir şehir, seyir terasları, garajdan seçilen
-altı motor, ön kaldırma, yolda kirlenen motoru inip köpük ve suyla yıkama.
+Tarayıcıda (telefonda da) oynanan 3D motosiklet oyunu: dağlar ve göl
+arasındaki vadide maganda trafiğiyle dolu bir şehir, çay ocaklı seyir
+terasları, garajdan seçilen altı motor, ön kaldırma, kaza ve ragdoll, yolda
+kirlenen motoru inip köpük ve suyla yıkama, Lülülü diyen hamam böceği,
+"Ben divayım" diyen yayalar, Şovelye Kedi ve Başkan Adrian Padros panoları.
+
+Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
+
+## Şehir hayatı
+
+- **Maganda trafiği** (`web/src/traffic.js`): araçların %20'si maganda;
+  koyu/beyaz/kırmızı boya, altta renkli neon, hız sınırının ~%35 üstü, yakın
+  takip, sert kalkış; sarıda (hızlı ve çizgiye yakınsa) basıp geçer, yeşil
+  yanınca kornaya asılır, bası uzaktan duyulur. Motor önünü kesen her araç
+  bir süre sonra korna çalar.
+- **Korna**: H tuşu ya da göstergedeki korna düğmesi. Yakındaki yayalar laf
+  atar, hamam böceği "Lülülü" diye cevap verir.
+- **Yayalar** (`web/src/npcs.js`): kaldırımlarda blok çevresinde yürüyen
+  kadın ve erkekler (masaüstünde 56, telefonda 30; her gövde parçası tek
+  InstancedMesh, bütün kalabalık 7 çizim çağrısı). Kadınların bir kısmı
+  "Ben divayım" der; motor hızlı geçerse erkekler "Abi yavaş!" diye seslenir.
+  `?nonpc=1` kapatır.
+- **Lülülü**: garajın olduğu arsada dolaşan çizgi film hamam böceği; ara ara
+  konuşma balonuyla ve sentezlenmiş "lülülü" sesiyle öter, motor yaklaşınca
+  kaçar.
+- **Reklam panoları** (`web/src/billboards.js`, canvas'ta çizilir): Şovelye
+  Kedi "Motoriçe'ye selam olsun!", Belediye Başkanı Adrian Padros (üç
+  slogan), oyunun kendi reklamı. Yıkama arsalarının arkasında ve teraslarda.
+- **Teraslar**: banklar ve dürbüne ek olarak tenteli çay ocağı (tabelalı),
+  çay masaları ve tabureler, piknik masaları, çiçeklikler, ağaçlar.
+- **Sesler** (`web/src/sfx.js`, hepsi WebAudio sentezi): yıkamada köpük
+  tıslaması ve su şırıltısı (isabet edince tok), kornalar, maganda bası,
+  "lülülü", yaya mırıltısı.
 
 ## Motorlar
 
 | Motor | Tür | Fizik karakteri |
 |---|---|---|
-| ZX-6R | Supersport | dengeli, yüksek devir (i4) |
-| ZX-4RR | Supersport | hafif, en çevik spor; daha az güç |
-| MT-25 | Naked | dik oturuş, düşük güç; ön kaldırmak için tam kaldırma gerekir |
-| Panigale V4 | Superbike | en güçlü ve hızlı; kendiliğinden kalkmaya hazır (V4) |
-| Hayabusa | Hyperbike | uzun ve ağır: düzde çok hızlı, virajda tembel |
+| Z*-6R | Supersport | dengeli, yüksek devir (i4) |
+| Z*-4RR | Supersport | hafif, en çevik spor; daha az güç |
+| M*-25 | Naked | dik oturuş, düşük güç; ön kaldırmak için tam kaldırma gerekir |
+| Pan*gale V4 | Superbike | en güçlü ve hızlı; kendiliğinden kalkmaya hazır (V4) |
+| Hay*busa | Hyperbike | uzun ve ağır: düzde çok hızlı, virajda tembel |
 | Chopper | Cruiser | ağır, az yatar, V-twin |
 
 Modeller ve kaplamalar özgün, düşük poligonlu yorumlardır; logo ya da marka
@@ -148,7 +178,11 @@ python3 tools/serve.py --lan    # telefondan: aynı Wi-Fi'de yazdığı adresi a
 Telefonda tarayıcıdan açıp "Ana ekrana ekle" denirse tam ekran, yatay
 uygulama gibi açılır (PWA manifest + simgeler).
 
-**Telefon.** Son işlem (bloom, HDR hedefi) kapalı, doğrudan çizim ve donanım
+**Telefon (iPhone 15, Galaxy S25 hedefli).** 120 Hz ekranlarda kare hızı
+60'ta tutulur (GPU ve pil); Android'de Sür'e basınca tam ekran ve yatay kilit;
+iOS'ta kıstırma/çift dokunma yakınlaştırması engelli, ses dokunma bitince
+açılır; grafik bağlamı kaybolursa sayfa kendini yeniler; küçük harita iki
+karede bir çizilir; arayüzde bulanıklık (backdrop-filter) yok. Son işlem (bloom, HDR hedefi) kapalı, doğrudan çizim ve donanım
 MSAA; gölge haritası 1024; çözünürlük çarpanı 1,5'ten başlar, kare hızı 45'in
 altına düşünce 0,75'e kadar iner. `?post=1` son işlemi telefonda açar,
 `?nopost=1` masaüstünde kapatır.
@@ -207,11 +241,13 @@ saklanır.
 ```sh
 python3 tools/serve.py &
 python3 tools/smoke.py          # garaj, altı motorda destekli ön kaldırma,
-                                # Panigale otopilot: trafiksiz 3 tur (bordüre
+                                # Pan*gale otopilot: trafiksiz 3 tur (bordüre
                                 # sıfır çarpma), trafikte 2 tur (ışığa uyar,
                                 # öndeki araca göre yavaşlar), mobil (844×390):
                                 # motor seç, Gaz, sola kaydır, Gaz'da yukarı kaydır
 python3 tools/smoke.py all      # + harita, yıkama (in, köpükle, durula, E ile bin),
+                                # (trafikli otopilot testi ?nocrash=1 ile koşar: bot
+                                # sola dönerken karşıdan gelene yol vermez)
                                 # kaza (bordüre 80 km/s, ragdoll, kalk, bin)
 ```
 
@@ -229,3 +265,10 @@ blender -b -P blender/scene.py   # vitrin: altı motor başlangıç ızgarasınd
 python3 tools/icons.py           # renderlardan web simgeleri ve kapak
 blender blender/pmg_sahne.blend  # sahneyi Blender'da açmak için
 ```
+
+## Lisans
+
+Oyun kodu ve Blender betikleri MIT (`LICENSE`). Üçüncü taraf: three.js (MIT),
+Draco çözücüsü (Apache 2.0), Barlow Condensed yazı tipi (SIL OFL 1.1).
+Motor adları yayın için hafif sansürlüdür; modeller esinlenmedir, marka
+logosu içermez.
