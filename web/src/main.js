@@ -623,7 +623,13 @@ function startRide() {
   $("hud").hidden = false;
   $("touch").hidden = !mobile;
   placeAtSpawn();
+  resetFreeCam();
   placeCamera(0, true);
+  if (!store.get("freecam")) {
+    store.set("freecam", 1);
+    setTimeout(() => toast("Serbest kamera", mobile ? "Boş yere dokunup sürükle, iki parmakla yakınlaş"
+      : "Fareyle sürükle, tekerlekle yakınlaş · C sıfırlar"), 1500);
+  }
   report("start", { bike: currentId });
 }
 function toGarage() {
@@ -677,11 +683,80 @@ addEventListener("keydown", (e) => {
   else if (e.code === "KeyE" && mode === "ride") { if (bike.crashed) getUp(); else startWash(); }
   else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
+  else if (e.code === "KeyC" && mode === "ride") resetFreeCam(true);
 });
 
 // ---------- Kamera ----------
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THREE.Vector3();
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 let camYaw = 0, shake = 0, kick = 0, wheelieCam = 0;
+// ---------- Serbest kamera ----------
+// Sürerken ekranın boş yerini sürükle (fare ya da parmak): kamera motorun
+// çevresinde döner/eğilir. Tekerlek ya da iki parmak: yakınlaş. Bırakıp
+// sürünce 2,5 sn sonra arkaya döner (motor dururken açı kalır). Çift
+// tıklama / çift dokunma ya da C: sıfırla.
+const freeCam = { yaw: 0, pitch: 0, zoom: 1, idle: 99, ptrs: new Map(), pinch: 0, tapEnd: 0, down: null };
+const FC_PITCH = [-0.3, 1.15], FC_ZOOM = [0.55, 2.4];
+function resetFreeCam(zoom = false) {
+  freeCam.yaw = 0;
+  freeCam.pitch = 0;
+  if (zoom) freeCam.zoom = 1;
+}
+{
+  const cv = $("view");
+  const clamp = (v, [a, b]) => Math.min(b, Math.max(a, v));
+  const pinchDist = () => {
+    const [a, b] = [...freeCam.ptrs.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  cv.addEventListener("pointerdown", (e) => {
+    if (mode !== "ride" || ragdoll.active) return;
+    const now = performance.now();
+    // çift dokunma: iki kısa, kıpırdamayan dokunuş art arda
+    if (freeCam.ptrs.size === 0 && e.pointerType !== "mouse" && now - freeCam.tapEnd < 300) resetFreeCam(true);
+    if (freeCam.ptrs.size === 0) freeCam.down = { t: now, ...pt(e) };
+    else freeCam.down = null; // ikinci parmak: dokunuş sayılmaz
+    freeCam.ptrs.set(e.pointerId, pt(e));
+    try { cv.setPointerCapture(e.pointerId); } catch { /* yoksay */ }
+    if (freeCam.ptrs.size === 2) freeCam.pinch = pinchDist();
+    freeCam.idle = 0;
+  });
+  cv.addEventListener("pointermove", (e) => {
+    const prev = freeCam.ptrs.get(e.pointerId);
+    if (!prev) return;
+    const cur = pt(e);
+    freeCam.ptrs.set(e.pointerId, cur);
+    freeCam.idle = 0;
+    if (freeCam.ptrs.size === 1) {
+      const k = e.pointerType === "mouse" ? 0.006 : 0.009;
+      freeCam.yaw -= (cur.x - prev.x) * k;
+      freeCam.yaw = Math.atan2(Math.sin(freeCam.yaw), Math.cos(freeCam.yaw));
+      freeCam.pitch = clamp(freeCam.pitch + (cur.y - prev.y) * k * 0.8, FC_PITCH);
+    } else if (freeCam.ptrs.size === 2) {
+      const d = pinchDist();
+      if (freeCam.pinch > 0 && d > 0) freeCam.zoom = clamp(freeCam.zoom * (freeCam.pinch / d), FC_ZOOM);
+      freeCam.pinch = d;
+    }
+  });
+  const up = (e) => {
+    if (!freeCam.ptrs.has(e.pointerId)) return;
+    const d = freeCam.down, q = pt(e);
+    freeCam.tapEnd = d && freeCam.ptrs.size === 1 && performance.now() - d.t < 250 && Math.hypot(q.x - d.x, q.y - d.y) < 12
+      ? performance.now() : 0;
+    freeCam.ptrs.delete(e.pointerId);
+    freeCam.pinch = freeCam.ptrs.size === 2 ? pinchDist() : 0;
+  };
+  cv.addEventListener("pointerup", up);
+  cv.addEventListener("pointercancel", up);
+  cv.addEventListener("dblclick", () => { if (mode === "ride") resetFreeCam(true); });
+  cv.addEventListener("wheel", (e) => {
+    if (mode !== "ride") return;
+    e.preventDefault();
+    freeCam.zoom = clamp(freeCam.zoom * Math.exp(e.deltaY * 0.0012), FC_ZOOM);
+    freeCam.idle = 0;
+  }, { passive: false });
+  cv.style.touchAction = "none";
+}
+
 function placeCamera(dt, snap = false) {
   const p = bike.object.position;
   const gy = cityMap.groundAt(p.x, p.z); // yokuşta kamera zeminle yükselir
@@ -721,17 +796,29 @@ function placeCamera(dt, snap = false) {
   camYaw = snap ? bike.yaw : camYaw + d * (1 - Math.exp(-dt * 5.5));
   const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
   const s01 = Math.min(1, bike.speed / 45);
-  const back = 4.6 + s01 * 1.6;
+  // serbest kamera: bırakılınca, motor gidiyorsa arkaya döner
+  freeCam.idle += dt;
+  if (freeCam.ptrs.size === 0 && freeCam.idle > 2.5 && bike.speed > 2) {
+    const k = 1 - Math.exp(-dt * 1.8);
+    freeCam.yaw -= freeCam.yaw * k;
+    freeCam.pitch -= freeCam.pitch * k;
+  }
+  const fcw = Math.min(1, (Math.abs(freeCam.yaw) + Math.abs(freeCam.pitch)) * 2.5); // serbest bakış ağırlığı
+  const oy = camYaw + freeCam.yaw, ofx = -Math.sin(oy), ofz = -Math.cos(oy);
+  const cpi = Math.cos(freeCam.pitch), spi = Math.sin(freeCam.pitch);
+  const back = (4.6 + s01 * 1.6) * freeCam.zoom;
   const lift = bike.pitch * 0.9;
   // Ön kalkınca kamera alçalır ve yana kayar: siluet görünsün
   wheelieCam += ((bike.pitch > 0.08 ? 1 : 0) - wheelieCam) * (snap ? 1 : 1 - Math.exp(-dt * 2.5));
   const side = wheelieCam * 1.6;
-  const cx_ = p.x - fx * back, cz_ = p.z - fz * back;
-  const cg = Math.max(gy, cityMap.groundAt(cx_, cz_));
-  tmp.set(p.x - fx * back * (1 - wheelieCam * 0.2) - fz * side, cg + 1.7 + s01 * 0.35 - wheelieCam * 0.55,
-    p.z - fz * back * (1 - wheelieCam * 0.2) + fx * side);
-  camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 8));
+  const hb = back * cpi * (1 - wheelieCam * 0.2);
+  const cx_ = p.x - ofx * hb - ofz * side, cz_ = p.z - ofz * hb + ofx * side;
+  const cgc = cityMap.groundAt(cx_, cz_);
+  const cg = Math.max(gy, cgc);
+  tmp.set(cx_, Math.max(cg + 1.7 + s01 * 0.35 - wheelieCam * 0.55 + spi * back, cgc + 0.45), cz_);
+  camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * (freeCam.ptrs.size ? 14 : 8)));
   tmp.set(p.x + fx * 6, cityMap.groundAt(p.x + fx * 6, p.z + fz * 6) + 0.95 + lift, p.z + fz * 6);
+  if (fcw > 0) tmp.lerp(tmp2.set(p.x, gy + 0.9, p.z), fcw); // döndürünce motora bak
   camLook.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 10));
   // Kamera binaların içine girmesin: motordan kameraya ilk duvarda dur
   const kc = cityMap.clampCamera(p.x, p.z, camPos.x, camPos.z, camPos.y - gy);
@@ -995,7 +1082,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },

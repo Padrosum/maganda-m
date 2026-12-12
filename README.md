@@ -15,6 +15,10 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   takip, sert kalkış; sarıda (hızlı ve çizgiye yakınsa) basıp geçer, yeşil
   yanınca kornaya asılır, bası uzaktan duyulur. Motor önünü kesen her araç
   bir süre sonra korna çalar.
+- **Serbest kamera**: sürerken ekranın boş bir yerini fareyle ya da parmakla
+  sürükle: kamera motorun çevresinde döner ve eğilir; fare tekerleği ya da iki
+  parmak yakınlaştırır. Bırakıp sürünce 2,5 sn sonra arkaya döner, motor
+  dururken açı kalır. Çift tıklama / çift dokunma ya da C sıfırlar.
 - **Korna**: H tuşu ya da göstergedeki korna düğmesi. Yakındaki yayalar laf
   atar, hamam böceği "Lülülü" diye cevap verir.
 - **Yayalar** (`web/src/npcs.js`): kaldırımlarda blok çevresinde yürüyen
