@@ -77,7 +77,7 @@ export function makePois(city) {
     ...city.lots.map((L) => ({ kind: "wash", id: L.id, name: washName(L), sub: "Motor yıkama", short: String(L.id + 1),
       center: L.center, rect: L.rect, src: L })),
     ...(city.data.views || []).map((v) => ({ kind: "view", id: v.id, name: v.name, sub: "Seyir terası",
-      short: "", center: v.center, rect: v.rect, src: v })),
+      short: "", center: v.center, rect: v.rect, y: v.y || 0, src: v })),
   ];
 }
 
@@ -137,6 +137,28 @@ export function drawCityBase(g, city, track, m, s, { solids = false } = {}) {
     g.stroke();
   };
   for (const r of city.data.roads) road(r.a, r.b, r.hw, r.boulevard ? "rgba(226,218,210,.62)" : "rgba(200,192,186,.42)");
+  // Dış yollar (kordon, tepe yolu, iskele, toprak yol) ve meydanlar
+  const SC = { asphalt: "rgba(200,192,186,.42)", bridge: "rgba(200,192,186,.5)", cobble: "rgba(214,186,140,.5)",
+    dirt: "rgba(170,130,85,.5)", wood: "rgba(190,140,90,.6)" };
+  for (const r of city.data.ribbons || []) {
+    g.lineWidth = Math.max(2, r.hw * 2 * s);
+    g.lineCap = "round";
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      g.strokeStyle = SC[r.surf[i]] || SC.asphalt;
+      g.beginPath();
+      g.moveTo(...m(r.pts[i][0], r.pts[i][1]));
+      g.lineTo(...m(r.pts[i + 1][0], r.pts[i + 1][1]));
+      g.stroke();
+    }
+    g.lineCap = "square";
+  }
+  for (const p of city.data.pads || []) {
+    const [cx, cy] = m(p.c[0], p.c[1]);
+    g.fillStyle = p.kind === "pasture" ? "rgba(120,170,80,.45)" : "rgba(200,192,186,.45)";
+    g.beginPath();
+    g.arc(cx, cy, Math.max(3, p.r * s), 0, Math.PI * 2);
+    g.fill();
+  }
   for (const v of city.data.views || []) {
     road(v.road.a, v.road.b, 5, "rgba(200,192,186,.42)");
     const [a, b] = m(v.rect[0], v.rect[1]), [c, d] = m(v.rect[2], v.rect[3]);

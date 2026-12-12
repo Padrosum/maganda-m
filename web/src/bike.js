@@ -105,12 +105,14 @@ export class Bike {
     this.wheelie = { time: 0, dist: 0 };
     this.events = [];
     this.thB = this.balanceAngle;
+    this.grade = 0;
   }
 
   place(x, z, yaw) {
     this.reset();
     this.object.position.set(x, 0.02, z);
     this.yaw = yaw;
+    this.object.rotation.order = "YXZ"; // önce yön, sonra yokuş eğimi (rotation.x)
     this.object.rotation.set(0, yaw, 0);
     this.leanNode.rotation.set(0, 0, 0);
     this.pitchNode.rotation.set(0, 0, 0);
@@ -195,7 +197,8 @@ export class Bike {
 
     const engineBrake = gas < 0.05 && v > 1 ? 0.5 + 1.4 * Math.min(1, r) : 0;
     const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake;
-    this.accel = drive - resist - brakeA;
+    // yokuş: yerçekiminin yol boyu payı (grade = eğim, + yokuş yukarı)
+    this.accel = drive - resist - brakeA - G * this.grade;
     this.speed = Math.max(0, v + this.accel * dt);
     if (this.speed < 0.05 && gas < 0.05) this.speed = 0;
 

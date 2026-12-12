@@ -27,7 +27,27 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   kaçar.
 - **Reklam panoları** (`web/src/billboards.js`, canvas'ta çizilir): Şovelye
   Kedi "Motoriçe'ye selam olsun!", Belediye Başkanı Adrian Padros (üç
-  slogan), oyunun kendi reklamı. Yıkama arsalarının arkasında ve teraslarda.
+  slogan), oyunun kendi reklamı. Yıkama arsalarının arkasında, teraslarda,
+  kordon boyunca, tepe yolunun virajlarında, Tepe Meydanı'nda, yaylada ve
+  şehirdeki çatılarda (kedi ve başkan ağırlıklı).
+- **Göl kenarı (Kordon)**: şehrin kuzeyinden çıkan, kıyıyı izleyen sahil yolu;
+  göl tarafında korkuluk ve fenerler, taş rıhtım duvarı, Göl Terası önünde
+  taş köprü ve göle uzanan tahta iskele. Göl yüzeyi dalgalanır (shader).
+- **Yokuşlar**: güneyden çıkan virajlı Tepe Yolu (%8–9 eğim, bariyerler, orta
+  bölümü parke taşı, kenarında gecekondular) ~46 m yükseklikteki Tepe
+  Meydanı'na çıkar: göbekte bronz Başkan Adrian Padros heykeli (plaketli),
+  bayrak, çay ocağı ve şehir manzarası. Oradan toprak Yayla Yolu otlağa iner.
+  Yokuşta motor yavaşlar, inişte hızlanır, gövde eğime göre yatar.
+- **Yol çeşitleri**: asfalt, parke taşı (titretir; batıdaki bazı sokaklar
+  da parke), toprak (titretir, motoru 4 kat hızlı kirletir), iskele
+  tahtaları (tıkırdar), taş köprü ve çizgili hız kesiciler (hızlı geçince
+  sarsar, "Hız kesici!" uyarısı).
+- **Hayvanlar** (`web/src/animals.js`): sokak kedileri (motordan kaçar,
+  "Miyav!", "Pıhh!"), sokak köpekleri (hızlı geçen motoru havlayarak
+  kovalar, yetişemeyince evine döner), teraslarda güvercin sürüleri
+  (yaklaşınca ya da kornada havalanıp tur atar, sonra konar), gölde
+  ördekler, yaylada koyun sürüsü ve Kangal. Sesleri sentezlenir. Tür başına
+  tek InstancedMesh. `?noanimals=1` kapatır.
 - **Teraslar**: banklar ve dürbüne ek olarak tenteli çay ocağı (tabelalı),
   çay masaları ve tabureler, piknik masaları, çiçeklikler, ağaçlar.
 - **Sesler** (`web/src/sfx.js`, hepsi WebAudio sentezi): yıkamada köpük
@@ -60,7 +80,7 @@ yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
 | `blender/chopper.py` | Chopper → `assets/chopper.glb` |
 | `blender/sport.py` | Beş spor motor (kesit istasyonlarıyla kaporta) → `assets/<id>.glb` |
 | `blender/rider.py` | Ortak sürücü: iskelet, gövde, pozlar (motora göre uyarlanır) |
-| `blender/city.py` | Şehir: yol ağı, bulvarlar, kavşak ışıkları, bordürlü adalar, binalar, boş arsalar → `assets/city.glb`, `city.json`, `track.json` |
+| `blender/city.py` | Şehir: yol ağı, bulvarlar, kavşak ışıkları, bordürlü adalar, binalar, boş arsalar, kordon, iskele, tepe ve yayla yolları → `assets/city.glb`, `city.json`, `track.json` |
 | `blender/cars.py` | Trafik araçları (sedan, hatchback, SUV, taksi, dolmuş) → `assets/cars.glb` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |
