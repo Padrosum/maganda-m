@@ -11,6 +11,11 @@
     <link rel="icon" href="./icon-192.png" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <title>PMG: Padros' Motor Game</title>
+    <meta name="description" content="Tarayıcıda, telefonda da oynanan 3D motosiklet oyunu: trafikli şehir, dağ manzaralı seyir terasları, ön kaldırma, motor yıkama." />
+    <meta property="og:title" content="PMG: Padros' Motor Game" />
+    <meta property="og:description" content="Tarayıcıda 3D motosiklet: trafikli şehir, seyir terasları, ön kaldırma, motor yıkama." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./cover.jpg" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body data-steer="drag">
@@ -36,6 +41,7 @@
       <canvas id="minimap" width="160" height="160"></canvas>
       <div id="dirt-meter" title="Motorun kiri"><i></i><span>Kir %0</span></div>
       <button id="wash-prompt" hidden>Motordan in, yıka <kbd>E</kbd></button>
+      <button id="crash-prompt" hidden>Kalk, motora bin <kbd>E</kbd></button>
       <div id="wheelie" hidden>
         <svg viewBox="0 0 200 110" aria-hidden="true">
           <path class="track" d="M20 100 A80 80 0 0 1 180 100" />
@@ -133,6 +139,7 @@
 
     <div id="loading"><span class="wordmark">PMG</span><div id="load-text">Yükleniyor</div></div>
     <div id="rotate">Telefonu yan çevir</div>
+    <div id="fade"></div>
     <script type="importmap">
       { "imports": { "three": "./vendor/three/build/three.module.js",
                      "three/addons/": "./vendor/three/addons/" } }

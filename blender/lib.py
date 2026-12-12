@@ -593,7 +593,7 @@ def descendants(ob):
     return out
 
 
-def export_glb(root, path, animations=False):
+def export_glb(root, path, animations=False, draco=False):
     bpy.ops.object.select_all(action="DESELECT")
     for o in descendants(root):
         o.select_set(True)
@@ -615,5 +615,12 @@ def export_glb(root, path, animations=False):
         export_anim_slide_to_zero=True,
         export_force_sampling=True,
         export_image_format="AUTO",
+        export_draco_mesh_compression_enable=draco,
+        export_draco_mesh_compression_level=7,
+        export_draco_position_quantization=14,
+        export_draco_normal_quantization=10,
+        export_draco_texcoord_quantization=12,
+        export_draco_color_quantization=10,
+        export_draco_generic_quantization=12,
     )
     print("YAZILDI", path, os.path.getsize(path) // 1024, "KB")

@@ -127,6 +127,19 @@ for i, (name, S) in enumerate(TYPES.items()):
     car["length"] = S["L"]
     car["width"] = 1.9 if name not in ("suv", "van") else 2.0
     tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
-    print("ARAC", name, tris)
-lib.export_glb(root, os.path.join(lib.ASSETS, "cars.glb"))
+    # Uzak görünüm (LOD): aynı malzemelerle ~%14 üçgen
+    lodr = empty(f"CarLOD_{name}", (i * 3.0, 0, 0), parent=root, size=0.5)
+    lod = ob.copy()
+    lod.data = ob.data.copy()
+    lod.name = f"LOD_{name}"
+    bpy.context.collection.objects.link(lod)
+    lod.parent = lodr
+    md = lod.modifiers.new("dec", "DECIMATE")
+    md.ratio = 0.14
+    md.use_collapse_triangulate = True
+    with bpy.context.temp_override(object=lod, active_object=lod, selected_objects=[lod]):
+        bpy.ops.object.modifier_apply(modifier=md.name)
+    ltris = sum(len(p.vertices) - 2 for p in lod.data.polygons)
+    print("ARAC", name, tris, "LOD", ltris)
+lib.export_glb(root, os.path.join(lib.ASSETS, "cars.glb"), draco=True)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(lib.ROOT, "blender", "cars.blend"))

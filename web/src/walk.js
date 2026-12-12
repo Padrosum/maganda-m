@@ -114,7 +114,7 @@ export class Walk {
       if (e.code === "KeyQ") this.setTool(this.tool === "foam" ? "water" : "foam");
       if (e.code === "Digit1") this.setTool("foam");
       if (e.code === "Digit2") this.setTool("water");
-      if (e.code === "KeyE") this.tryExit();
+      if (e.code === "KeyE") { e.stopImmediatePropagation(); if (!e.repeat) this.tryExit(); }
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => { this.keys.clear(); this.spraying = false; });
@@ -220,10 +220,6 @@ export class Walk {
   tryExit() {
     if (!this.active) return;
     const p = this.bike.object.position;
-    if (Math.hypot(p.x - this.pos.x, p.z - this.pos.z) > 3.2) {
-      this.flash("Motora yaklaş");
-      return;
-    }
     this.leave();
     this.onExit();
   }
