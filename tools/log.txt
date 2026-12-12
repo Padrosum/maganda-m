@@ -1,3 +1,0 @@
-{"t":1011,"kind":"start"}
-{"t":20563,"kind":"warn","msg":"THREE.WebGLShadowMap: PCFSoftShadowMap has been removed. Using PCFShadowMap instead."}
-{"t":20563,"kind":"stat","fps":20,"kmh":2,"lap":0,"idx":682,"lateral":0.04,"calls":71,"tris":79594,"pr":1,"playing":true}

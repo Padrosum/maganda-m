@@ -82,7 +82,7 @@ Eklemeli klipler `AnimationUtils.makeClipAdditive(clip, 0, Ride)` ile
 `Ride`'ın ilk karesine göre farka çevrilir. Kollar her pozda IK ile elciklere
 oturtulup kareye yazıldı (çalışma anında IK gerekmez).
 
-**city.glb** (~5 MB, ~106 bin üçgen, 37 malzeme): şehrin çevresinde arazi
+**city.glb** (Draco ile ~0,8 MB, ~106 bin üçgen, 37 malzeme): şehrin çevresinde arazi
 (sığ vadi, kuzeyde göl, kaya ve karlı dağlar, 300 ağaç; yakında 12 m, uzakta
 seyrekleşen ızgara), kenar kavşaklardan dış halkayı kesip uçurum üstü
 teraslara (korkuluk, bank, dürbün, lamba) varan üç seyir yolu, arsalarda
@@ -101,26 +101,44 @@ kayması), `signals` (ışık başları), `lots` (`rect`, `center`, `entry`, `ya
 `bounds`, `map_bounds`, `views` (teraslar), `lake`, `terrain` (harita için
 72×72 yükselti ızgarası); `lots` öğelerinde `machine`.
 
-**cars.glb** (~0,6 MB, araç başına ~5-6 bin üçgen): `Car_<tür>` kökleri;
+**cars.glb** (Draco ile ~160 KB, araç başına ~5-6 bin üçgen): `Car_<tür>` kökleri ve ~800 üçgenli `CarLOD_<tür>` uzak görünümleri;
 `Car_Paint` örnek başına renklenir, far/stop/taksi lambası malzemeleri oyunda
 ışıyan renkle değişir (frende stop parlar).
 
 **track.json**: bulvardan başlayıp sokaklardan dönen 1,44 km tur rotası
 (2 m aralıklı `[x, z]`), `length`, `spawn {position, yaw}`.
 
-**Trafik** (`web/src/traffic.js`): masaüstünde 42, telefonda 26 araç şerit
+**Trafik** (`web/src/traffic.js`): masaüstünde 85, telefonda 55 araç (`?traffic=N` ile değişir) şerit
 grafiğinde ilerler, kavşakta rastgele yön seçer (düz gitme daha olası). Takip
 akıllı sürücü modeliyle (IDM): öndeki araç, kırmızı ışık ve önündeki motor
 engel sayılır. Işıklar her kavşakta kolları sırayla yeşile alır (8 s yeşil,
-2,5 s sarı, 1,5 s hepsi kırmızı). Her tür ve malzeme için tek InstancedMesh.
-Motor araca ya da bordüre çarpınca yana itilir (`web/src/city.js`); kamera
-binaya girmez. `?notraffic=1` trafiği kapatır.
+2,5 s sarı, 1,5 s hepsi kırmızı). Her tür ve malzeme için InstancedMesh; her
+karede örnekler yeniden dizilir: kameranın görmediği ve çok uzaktaki araçlar
+çizilmez, uzaktakiler (masaüstünde 90 m, telefonda 45 m ötesi) Blender'da
+üretilen %14 üçgenli LOD ile çizilir.
+Motor araca ya da bordüre sıyırarak değince yana itilir (`web/src/city.js`); kamera
+binaya girmez.
+
+**Kaza.** Bordüre dik hız 8,5 m/s'yi (~31 km/s), araca göre bağıl hız 6,5
+m/s'yi geçerse ya da ön kaldırırken motor devrilirse sürücü motordan kopar
+(`web/src/ragdoll.js`): iskeletin her kemiği bir Verlet parçacığı, gövde katı,
+diz/dirsek katlanma sınırlı; yerçekimi, zemin sürtünmesi, bordür ve araç
+gövdesiyle çarpışma. Kemik yönleri her karede parçacıklardan kurulur. Kamera
+düşen sürücüye döner; sürücü durunca *Kalk, motora bin* (E) çıkar, motor önü
+açık yöne çevrilip yola devam edilir. `?nocrash=1` kazayı kapatır. `?notraffic=1` trafiği kapatır.
 
 ## Çalıştırma
 
-Derleme adımı ve npm gerekmez: three.js r187 `web/vendor/three` altında
-gömülü, modüller importmap ile yüklenir. `web/` klasörü olduğu gibi herhangi
-bir statik sunucuya (GitHub Pages, itch.io HTML5) konabilir.
+Derleme adımı ve npm gerekmez: three.js r187 (ve Draco çözücüsü) `web/vendor/three`
+altında gömülü, modüller importmap ile yüklenir. Bütün yollar göreli: `web/`
+klasörü olduğu gibi herhangi bir statik sunucuya, alt klasöre de konabilir.
+
+**GitHub Pages.** `.github/workflows/pages.yml`, `main`e her push'ta `web/`
+klasörünü yayınlar. Depoyu GitHub'a gönderdikten sonra bir kez Settings →
+Pages → Source: **GitHub Actions** seçilir; adres
+`https://<kullanıcı>.github.io/<depo>/` olur. İlk yükleme ~3 MB (şehir ve
+araçlar Draco ile sıkıştırılmış, motor modeli seçilince gelir). Eğim
+direksiyonu iOS'ta HTTPS ister; Pages bunu sağlar.
 
 ```sh
 python3 tools/serve.py          # http://localhost:8080
@@ -129,6 +147,11 @@ python3 tools/serve.py --lan    # telefondan: aynı Wi-Fi'de yazdığı adresi a
 
 Telefonda tarayıcıdan açıp "Ana ekrana ekle" denirse tam ekran, yatay
 uygulama gibi açılır (PWA manifest + simgeler).
+
+**Telefon.** Son işlem (bloom, HDR hedefi) kapalı, doğrudan çizim ve donanım
+MSAA; gölge haritası 1024; çözünürlük çarpanı 1,5'ten başlar, kare hızı 45'in
+altına düşünce 0,75'e kadar iner. `?post=1` son işlemi telefonda açar,
+`?nopost=1` masaüstünde kapatır.
 
 **Kontroller.** Dokunmatik direksiyon garajda seçilir: *Kaydır* (sol yarıda
 yatay kaydır; başparmak menzili aşılınca merkez onu izler), *Düğme* (iki yön
@@ -188,6 +211,8 @@ python3 tools/smoke.py          # garaj, altı motorda destekli ön kaldırma,
                                 # sıfır çarpma), trafikte 2 tur (ışığa uyar,
                                 # öndeki araca göre yavaşlar), mobil (844×390):
                                 # motor seç, Gaz, sola kaydır, Gaz'da yukarı kaydır
+python3 tools/smoke.py all      # + harita, yıkama (in, köpükle, durula, E ile bin),
+                                # kaza (bordüre 80 km/s, ragdoll, kalk, bin)
 ```
 
 `tools/cdp.py` başsız Chrome'u DevTools protokolüyle sürer (yalnız standart

@@ -22,8 +22,13 @@ function mulberry(seed) {
   };
 }
 
+const TAIL_ON = new THREE.Color(2.4, 0.1, 0.05), TAIL_OFF = new THREE.Color(0.8, 0.03, 0.02);
+
 export class Traffic {
-  constructor(data, carsGltf, scene, count, { shadows = true } = {}) {
+  constructor(data, carsGltf, scene, count, { shadows = true, camera = null, lodDist = 90, farDist = 900 } = {}) {
+    this.camera = camera;
+    this.lodDist = lodDist;
+    this.farDist = farDist;
     this.shadows = shadows;
     this.segs = data.segs.map((s) => {
       const cum = [0];
@@ -89,35 +94,47 @@ export class Traffic {
   // ---------- Araç ağları ----------
   #buildMeshes(gltf, scene, count) {
     this.kinds = {};
-    const inv = new THREE.Matrix4();
     for (const [name] of TYPES) {
       const root = gltf.scene.getObjectByName(`Car_${name}`);
-      root.updateMatrixWorld(true);
-      inv.copy(root.matrixWorld).invert();
-      const meshes = [];
-      root.traverse((o) => {
-        if (!o.isMesh) return;
-        const g = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
-        let material = o.material;
-        let role = "plain";
-        const mn = material.name || "";
-        if (mn.startsWith("Car_Paint")) role = "paint";
-        else if (mn.startsWith("Car_Head")) role = "head";
-        else if (mn.startsWith("Car_Tail")) role = "tail";
-        else if (mn.startsWith("Taxi_Sign")) role = "sign";
-        if (role !== "plain" && role !== "paint") material = new THREE.MeshBasicMaterial({ color: "#fff" });
-        const im = new THREE.InstancedMesh(g, material, count);
-        im.count = 0;
-        im.castShadow = this.shadows && (role === "paint" || role === "plain");
-        im.receiveShadow = role === "paint";
-        im.frustumCulled = false;
-        if (role !== "plain") im.setColorAt(0, new THREE.Color(1, 1, 1));
-        scene.add(im);
-        meshes.push({ im, role });
-      });
+      const lod = gltf.scene.getObjectByName(`CarLOD_${name}`);
       const ud = root.userData || {};
-      this.kinds[name] = { meshes, n: 0, length: ud.length ?? 4.5, width: ud.width ?? 1.9 };
+      this.kinds[name] = {
+        hi: this.#buildSet(root, scene, count, this.shadows),
+        lo: lod ? this.#buildSet(lod, scene, count, false) : null,
+        n: 0, length: ud.length ?? 4.5, width: ud.width ?? 1.9,
+      };
     }
+  }
+
+  #buildSet(root, scene, count, shadows) {
+    root.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const meshes = [];
+    const head = new THREE.Color(1.5, 1.4, 1.2), sign = new THREE.Color(1.4, 1.1, 0.5), white = new THREE.Color(1, 1, 1);
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+      let material = o.material;
+      let role = "plain";
+      const mn = material.name || "";
+      if (mn.startsWith("Car_Paint")) role = "paint";
+      else if (mn.startsWith("Car_Head")) role = "head";
+      else if (mn.startsWith("Car_Tail")) role = "tail";
+      else if (mn.startsWith("Taxi_Sign")) role = "sign";
+      if (role !== "plain" && role !== "paint") material = new THREE.MeshBasicMaterial({ color: "#fff" });
+      const im = new THREE.InstancedMesh(g, material, Math.max(1, count));
+      im.count = 0;
+      im.castShadow = shadows && (role === "paint" || role === "plain");
+      im.receiveShadow = role === "paint";
+      im.frustumCulled = false;
+      if (role !== "plain") {
+        const c0 = role === "head" ? head : role === "sign" ? sign : white;
+        for (let k = 0; k < Math.max(1, count); k++) im.setColorAt(k, c0);
+      }
+      scene.add(im);
+      meshes.push({ im, role });
+    });
+    return meshes;
   }
 
   // ---------- Yerleştirme ----------
@@ -141,19 +158,6 @@ export class Traffic {
         len: kind.length, width: kind.width, x, z, yaw: 0, brake: false, color, cautious: 0.85 + this.rng() * 0.3 };
       car.next = this.chooseNext(si);
       this.cars.push(car);
-    }
-    for (const k of Object.values(this.kinds)) {
-      for (const m of k.meshes) m.im.count = k.n;
-    }
-    for (const c of this.cars) {
-      const k = this.kinds[c.type];
-      for (const m of k.meshes) {
-        if (m.role === "paint") m.im.setColorAt(c.slot, c.color);
-        else if (m.role === "head") m.im.setColorAt(c.slot, new THREE.Color(1.5, 1.4, 1.2));
-        else if (m.role === "sign") m.im.setColorAt(c.slot, new THREE.Color(1.4, 1.1, 0.5));
-        else if (m.role === "tail") m.im.setColorAt(c.slot, new THREE.Color(0.8, 0.03, 0.02));
-        if (m.im.instanceColor) m.im.instanceColor.needsUpdate = true;
-      }
     }
   }
 
@@ -275,28 +279,51 @@ export class Traffic {
     return Infinity;
   }
 
+  /** Örnekleri yeniden diz: görüş dışı ve çok uzak araçlar çizilmez, uzaktakiler LOD. */
   #draw() {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-    const up = new THREE.Vector3(0, 1, 0);
-    const tailOn = new THREE.Color(2.4, 0.1, 0.05), tailOff = new THREE.Color(0.8, 0.03, 0.02);
-    const dirty = new Set();
+    const m = this.#m, q = this.#q, p = this.#p, one = this.#one, up = this.#up;
+    const cam = this.camera;
+    if (cam) this.#frustum.setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const lod2 = this.lodDist ** 2, far2 = this.farDist ** 2;
+    for (const k of Object.values(this.kinds)) { k.nHi = 0; k.nLo = 0; }
     for (const c of this.cars) {
+      const k = this.kinds[c.type];
+      let set = k.hi, idx;
+      if (cam) {
+        const d2 = (c.x - cam.position.x) ** 2 + (c.z - cam.position.z) ** 2;
+        if (d2 > far2) continue;
+        this.#sphere.center.set(c.x, 0.8, c.z);
+        if (d2 > 36 && !this.#frustum.intersectsSphere(this.#sphere)) continue;
+        if (d2 > lod2 && k.lo) set = k.lo;
+      }
+      idx = set === k.hi ? k.nHi++ : k.nLo++;
       q.setFromAxisAngle(up, c.yaw);
       p.set(c.x, 0, c.z);
       m.compose(p, q, one);
-      for (const mm of this.kinds[c.type].meshes) {
-        mm.im.setMatrixAt(c.slot, m);
-        if (mm.role === "tail" && c.brake !== c.brakeShown) {
-          mm.im.setColorAt(c.slot, c.brake ? tailOn : tailOff);
-          dirty.add(mm.im);
+      for (const mm of set) {
+        mm.im.setMatrixAt(idx, m);
+        if (mm.role === "paint") mm.im.setColorAt(idx, c.color);
+        else if (mm.role === "tail") mm.im.setColorAt(idx, c.brake ? TAIL_ON : TAIL_OFF);
+      }
+    }
+    for (const k of Object.values(this.kinds)) {
+      for (const [set, n] of [[k.hi, k.nHi], [k.lo, k.nLo]]) {
+        if (!set) continue;
+        for (const mm of set) {
+          mm.im.count = n;
+          mm.im.instanceMatrix.needsUpdate = true;
+          if (mm.im.instanceColor && (mm.role === "paint" || mm.role === "tail")) mm.im.instanceColor.needsUpdate = true;
         }
       }
-      c.brakeShown = c.brake;
     }
-    for (const k of Object.values(this.kinds))
-      for (const mm of k.meshes) mm.im.instanceMatrix.needsUpdate = true;
-    for (const im of dirty) im.instanceColor.needsUpdate = true;
   }
+  #m = new THREE.Matrix4();
+  #q = new THREE.Quaternion();
+  #p = new THREE.Vector3();
+  #one = new THREE.Vector3(1, 1, 1);
+  #up = new THREE.Vector3(0, 1, 0);
+  #frustum = new THREE.Frustum();
+  #sphere = new THREE.Sphere(new THREE.Vector3(), 3.2);
 
   // ---------- Motorla etkileşim ----------
   /** Motorun (x, z) önünde, yönü boyunca en yakın araca uzaklık (otopilot). */
@@ -359,7 +386,7 @@ export class Traffic {
         nx = fx * s; nz = fz * s;
         x += nx * pl; z += nz * pl;
       }
-      return { x, z, nx, nz, carSpeed: c.v };
+      return { x, z, nx, nz, car: [fx * c.v, fz * c.v] };
     }
     return null;
   }

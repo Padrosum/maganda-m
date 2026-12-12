@@ -273,6 +273,14 @@ export class Bike {
     this.mixer.update(dt * (0.6 + Math.min(1, this.speed / 30)));
   }
 
+  /** Dış çarpma (bordür, araç): motor yere yatar, kayarak durur. */
+  crash(reason) {
+    if (this.crashed > 0) return;
+    this.#crash(reason);
+    this.speed *= 0.35;
+    this.yawRate = 0;
+  }
+
   #crash(reason) {
     this.crashed = 1e-3;
     this.crashReason = reason;

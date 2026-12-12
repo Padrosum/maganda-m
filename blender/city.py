@@ -1058,7 +1058,7 @@ for face_dir in (-1, 1):
     tb.build(f"Sign_{'Front' if face_dir > 0 else 'Back'}", parent=gantry, weighted=False)
 
 # ---------------- Dışa aktar ----------------
-lib.export_glb(root, os.path.join(lib.ASSETS, "city.glb"))
+lib.export_glb(root, os.path.join(lib.ASSETS, "city.glb"), draco=True)
 
 
 def t3(v):

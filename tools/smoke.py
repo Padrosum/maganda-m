@@ -67,11 +67,24 @@ if which in ("all", "desktop"):
             const m1=pmg.mode, w=pmg.walk, p=pmg.bike.object.position;
             const aim=(dy,pt,t,tool)=>{w.setTool(tool); w.yaw=Math.atan2(-(p.x-w.pos.x),-(p.z-w.pos.z))+dy; w.pitch=pt; w.spraying=true; pmg.simulate(t); w.spraying=false;};
             for (const tool of ["foam","water"]) for (const pt of [-0.3,-0.45,-0.6]) for (const dy of [-0.2,0,0.2]) aim(dy,pt,0.3,tool);
-            d.recompute(); const k1=d.level; w.tryExit();
+            d.recompute(); const k1=d.level;
+            dispatchEvent(new KeyboardEvent("keydown", {code:"KeyE"}));
             return {kir0:+k0.toFixed(3), kir1:+k1.toFixed(3), yurume:m1, sonra:pmg.mode}})()""")
         print("yıkama:", json.dumps(w))
         if w["yurume"] != "walk" or w["sonra"] != "ride" or not (w["kir1"] < w["kir0"] - 0.08):
             print("HATA: yıkama"); ok = False
+        # Kaza: en yakın bordüre 80 km/s sür, ragdoll düşsün, kalkıp bin
+        k = b.eval("""(()=>{const bk=pmg.bike, p=bk.object.position; let y=0, d=999;
+            for (let i=0;i<8;i++){ const yy=i*Math.PI/4, gx=-Math.sin(yy), gz=-Math.cos(yy); let e=10; while(e<120 && !pmg.city.collide(p.x+gx*e, p.z+gz*e)) e+=0.5; if(e<d){d=e;y=yy;} }
+            bk.place(p.x-Math.sin(y)*(d-8), p.z-Math.cos(y)*(d-8), y); bk.speed=22; bk.gearIdx=3;
+            for (let i=0;i<60 && !pmg.ragdoll.active;i++) pmg.simulate(1/30);
+            const r0=pmg.ragdoll.active; pmg.simulate(4);
+            return {ragdoll:r0, yatti:pmg.ragdoll.settled, dugme:!document.getElementById("crash-prompt").hidden}})()""")
+        b.eval("pmg.getUp()"); b.sleep(1.2)
+        k.update(b.eval("({sonra: pmg.mode, devrik: pmg.bike.crashed > 0, ragdoll2: pmg.ragdoll.active})"))
+        print("kaza:", json.dumps(k))
+        if not (k["ragdoll"] and k["yatti"] and k["dugme"]) or k["devrik"] or k["ragdoll2"] or k["sonra"] != "ride":
+            print("HATA: kaza"); ok = False
         if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 11 or m["hedef"] is None:
             print("HATA: harita"); ok = False
         print("konsol hataları:", errors(b) or "yok")

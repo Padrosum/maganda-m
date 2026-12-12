@@ -4,6 +4,7 @@
 //      ?auto=1 otopilot sürer (test), ?nomenu=1 garajı atlar, ?bike=<id> motor.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -21,6 +22,7 @@ import { Traffic } from "./traffic.js";
 import { BigMap, poiIcon, makePois } from "./washmap.js";
 import { Dirt } from "./dirt.js";
 import { Walk } from "./walk.js";
+import { Ragdoll } from "./ragdoll.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -49,14 +51,16 @@ if (LOG) {
 
 // ---------- Çizici ve sahne ----------
 const canvas = $("view");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: "high-performance" });
+// Telefonda son işlem yok (bloom/HDR hedefi bant genişliği yer): doğrudan çizim + donanım MSAA
+const POST = params.has("post") || (!mobile && !params.has("nopost"));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !POST, powerPreference: "high-performance" });
 const MAX_PR = Math.min(devicePixelRatio, mobile ? 1.5 : 2);
 let pixelRatio = MAX_PR;
 renderer.setPixelRatio(pixelRatio);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.25;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = false; // son işlem geçişleri dahil kare başına sayılır
 
 const scene = new THREE.Scene();
@@ -117,7 +121,7 @@ scene.add(sky);
 scene.add(new THREE.HemisphereLight("#a0a8e6", "#3a2520", 0.7));
 const sun = new THREE.DirectionalLight("#ffb27c", 2.6);
 sun.castShadow = true;
-const SM = mobile ? 2048 : 4096;
+const SM = mobile ? 1024 : 4096;
 sun.shadow.mapSize.set(SM, SM);
 Object.assign(sun.shadow.camera, { left: -8, bottom: -8, right: 8, top: 8, near: 1, far: 120 });
 sun.shadow.radius = 3;
@@ -136,7 +140,7 @@ const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, sample
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
 let gtao = null;
-if (!mobile && !params.has("noao")) {
+if (POST && !mobile && !params.has("noao")) {
   gtao = new GTAOPass(scene, camera, 1, 1);
   gtao.output = GTAOPass.OUTPUT.Default;
   gtao.blendIntensity = 0.85;
@@ -147,12 +151,12 @@ if (!mobile && !params.has("noao")) {
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.45, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-const setPR = (pr) => { renderer.setPixelRatio(pr); composer.setPixelRatio(pr); };
+const setPR = (pr) => { renderer.setPixelRatio(pr); if (POST) composer.setPixelRatio(pr); };
 setPR(pixelRatio);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
-  composer.setSize(innerWidth, innerHeight);
+  if (POST) composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -161,6 +165,9 @@ resize();
 
 // ---------- Yükleme ----------
 const loader = new GLTFLoader();
+// Şehir ve araçlar Draco ile sıkıştırılmış (5,7 MB -> 0,9 MB)
+const draco = new DRACOLoader().setDecoderPath("./vendor/three/addons/libs/draco/");
+loader.setDRACOLoader(draco);
 const progress = {};
 const showProgress = () => {
   const v = Object.values(progress);
@@ -212,8 +219,9 @@ scene.add(city);
 
 const track = new Track(trackData);
 const cityMap = new City(cityData);
-const CAR_COUNT = params.has("notraffic") ? 0 : mobile ? 26 : 42;
-const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT, { shadows: !mobile });
+const CAR_COUNT = params.has("notraffic") ? 0 : +params.get("traffic") || (mobile ? 55 : 85);
+const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT,
+  { shadows: !mobile, camera, lodDist: mobile ? 45 : 90, farDist: mobile ? 420 : 900 });
 const input = new Input();
 const engine = new EngineSound();
 const pilot = new Autopilot(track, traffic);
@@ -319,8 +327,9 @@ const walk = new Walk({
   onClean: () => toast("Pırıl pırıl", "Motora binip yola çıkabilirsin"),
 });
 let washLot = null;
+let mountedAt = -10;
 function startWash() {
-  if (mode !== "ride") return;
+  if (mode !== "ride" || bike.crashed > 0 || clock - mountedAt < 0.8) return;
   const P = checkPois();
   if (!P) return;
   washLot = P.src;
@@ -338,6 +347,7 @@ function startWash() {
 }
 function mountBike() {
   mode = "ride";
+  mountedAt = clock;
   setRider(true);
   bike.leanNode.rotation.z = 0;
   $("hud").hidden = false;
@@ -355,6 +365,44 @@ function setRider(on) {
   }
 }
 $("wash-prompt").addEventListener("click", startWash);
+
+// ---------- Kaza: sürücü ragdoll olur, kalkıp motora biner ----------
+const ragdoll = new Ragdoll(scene, (x, z, r, y) => cityMap.collide(x, z, r) || (y < 0.95 ? traffic.collide(x, z, r) : null));
+const CRASH_WALL = 8.5, CRASH_CAR = 6.5; // m/s, engele doğru kapanma hızı
+let crashAt = -10, getUpBusy = false;
+function crashRider(reason, vel) {
+  bike.crash(reason);
+  const spin = reason === "loop" ? -0.6 : 1;
+  ragdoll.start(bike.model, vel, spin);
+}
+function getUp() {
+  if (getUpBusy || !bike.crashed) return;
+  getUpBusy = true;
+  $("crash-prompt").hidden = true;
+  $("fade").classList.add("on");
+  setTimeout(() => {
+    ragdoll.stop();
+    const p = bike.object.position;
+    const c = cityMap.collide(p.x, p.z, 0.6);
+    const x = c ? c.x : p.x, z = c ? c.z : p.z;
+    // Önü en açık yöne çevir (duvara bakarak kalkmasın), mümkünse eski yöne yakın
+    let yaw = bike.yaw, best = -1;
+    for (let k = 0; k < 16; k++) {
+      const yy = bike.yaw + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8;
+      const fx = -Math.sin(yy), fz = -Math.cos(yy);
+      let d = 1;
+      while (d < 30 && !cityMap.collide(x + fx * d, z + fz * d, 0.6)) d += 1;
+      const score = d - Math.ceil(k / 2) * 0.8;
+      if (score > best) { best = score; yaw = yy; }
+    }
+    bike.place(x, z, yaw);
+    input.release();
+    placeCamera(0, true);
+    $("fade").classList.remove("on");
+    getUpBusy = false;
+  }, 280);
+}
+$("crash-prompt").addEventListener("click", getUp);
 const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
@@ -391,6 +439,8 @@ async function selectBike(id) {
 }
 
 function placeAtSpawn() {
+  ragdoll.stop();
+  $("crash-prompt").hidden = true;
   const sp = trackData.spawn;
   bike.place(sp.position[0], sp.position[2], sp.yaw);
   track.reset(sp.position[0], sp.position[2]);
@@ -493,6 +543,8 @@ function startRide() {
   report("start", { bike: currentId });
 }
 function toGarage() {
+  ragdoll.stop();
+  $("crash-prompt").hidden = true;
   mode = "garage";
   $("garage").hidden = false;
   $("hud").hidden = true;
@@ -527,7 +579,7 @@ addEventListener("keydown", (e) => {
   } else if (mode === "walk") {
     // yürüme tuşlarını Walk işler
   } else if (e.code === "KeyM") openMap();
-  else if (e.code === "KeyE" && mode === "ride") startWash();
+  else if (e.code === "KeyE" && mode === "ride") { if (bike.crashed) getUp(); else startWash(); }
   else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
 });
@@ -547,6 +599,23 @@ function placeCamera(dt, snap = false) {
     const right = new THREE.Vector3().subVectors(p, camPos).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP);
     camera.lookAt(tmp.set(p.x, 0.75, p.z).addScaledVector(right, -1.25));
     camera.fov = baseFov() - 8;
+    camera.updateProjectionMatrix();
+    return;
+  }
+  if (ragdoll.active) {
+    // Kaza: kamera düşen sürücüye döner, yavaşça çevresinde dolanır
+    const h = ragdoll.hips;
+    camYaw += dt * 0.25;
+    tmp.set(h.x + Math.sin(camYaw) * 5.5, Math.max(1.4, h.y + 2.2), h.z + Math.cos(camYaw) * 5.5);
+    const kc = cityMap.clampCamera(h.x, h.z, tmp.x, tmp.z, tmp.y);
+    if (kc < 1) { tmp.x = h.x + (tmp.x - h.x) * kc; tmp.z = h.z + (tmp.z - h.z) * kc; }
+    camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 3));
+    camLook.lerp(tmp.set(h.x, h.y + 0.2, h.z), snap ? 1 : 1 - Math.exp(-dt * 6));
+    kick *= Math.exp(-dt * 6);
+    camera.position.copy(camPos);
+    camera.position.y += Math.sin((shake += dt * 30) * 1.3) * kick * 0.08;
+    camera.lookAt(camLook);
+    camera.fov += (baseFov() - camera.fov) * Math.min(1, dt * 3);
     camera.updateProjectionMatrix();
     return;
   }
@@ -598,6 +667,11 @@ function handleEvents() {
     else if (e === "land") { engine.thump(0.5); buzz(20); kick = 1; }
     else if (e === "hit") { engine.thump(0.3); buzz(30); kick = 0.6; }
     else if (e === "crash") {
+      if (bike.crashReason === "loop") {
+        const f = -Math.sin(bike.yaw) * bike.speed, g = -Math.cos(bike.yaw) * bike.speed;
+        ragdoll.start(bike.model, new THREE.Vector3(f * 0.6, 0.5, g * 0.6), -0.6);
+      }
+      if (bike.crashReason !== "loop") continue;
       engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
       toast("Devrildin", "Ön fazla kalktı, gazı erken kes");
       report("crash", { bike: currentId });
@@ -629,14 +703,31 @@ function step(dt) {
   else input.update(dt);
   bike.update(dt, input);
   handleEvents();
-  if (bike.crashed > 1.6) respawnHere();
+  if (bike.crashed > 0 && !ragdoll.active && bike.crashed > 1.6) respawnHere();
+  ragdoll.update(dt);
+  if (ragdoll.active) {
+    const ready = bike.crashed > 1.2 && ragdoll.settled;
+    if (ready && $("crash-prompt").hidden && !getUpBusy) $("crash-prompt").hidden = false;
+    if (ready && AUTO && bike.crashed > 2.5) getUp();
+  }
   const p = bike.object.position;
   // Bordür (kaldırım, refüj) ve trafikteki araçlar: dışarı it, yana kaydır
   const wall = cityMap.collide(p.x, p.z) || traffic.collide(p.x, p.z);
   if (wall) {
     p.x = wall.x;
     p.z = wall.z;
-    if (bike.speed > 2 && !bike.crashed) bike.hitWall(-wall.nz, wall.nx);
+    if (bike.speed > 2 && !bike.crashed) {
+      const vx = -Math.sin(bike.yaw) * bike.speed, vz = -Math.cos(bike.yaw) * bike.speed;
+      let rx = vx, rz = vz;
+      if (wall.car) { rx -= wall.car[0]; rz -= wall.car[1]; }
+      const close = -(rx * wall.nx + rz * wall.nz);
+      if (close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
+        crashRider(wall.car ? "car" : "wall", new THREE.Vector3(vx, 0, vz));
+        engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
+        toast(wall.car ? "Araca çarptın" : "Bordüre çarptın", "Yavaşla, kalkıp motora bin");
+        report("crash", { bike: currentId, reason: wall.car ? "car" : "wall", v: +close.toFixed(1) });
+      } else bike.hitWall(-wall.nz, wall.nx);
+    }
   }
   if (mode === "ride") {
     checkPois();
@@ -717,7 +808,8 @@ renderer.setAnimationLoop((now) => {
   sky.position.copy(camera.position);
   if (mode !== "paused" && mode !== "map" && mode !== "walk") placeCamera(dt);
   renderer.info.reset();
-  composer.render(dt);
+  if (POST) composer.render(dt);
+  else renderer.render(scene, camera);
 
   frames++;
   frameTime += dt;
@@ -761,5 +853,6 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   startWash, walk, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
+  ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };
