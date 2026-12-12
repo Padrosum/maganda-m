@@ -1211,7 +1211,43 @@ AX = axis(CR[0] - 90, CR[2] + 90, 10.0, 2600)
 AY = axis(CR[1] - 330, CR[3] + 150, 10.0, 2600)
 terr = Builder()
 tb = terr.bm
-H = [[terrain_h(x, y) for x in AX] for y in AY]
+# Yol örtme sınırı: ızgara 10 m; düğümler arası üçgen yol kenarının üstüne
+# taşmasın diye yola yakın düğümler yol yüzeyinin altında tutulur. Sınır
+# yoldan uzaklaştıkça gevşer (eğimli yarma), virajın üst kolunun altı açılmaz.
+_CAPS = []  # (xs, ys, zs, hw) her yol için; meydanlar tek noktalı
+for R in RIBBONS:
+    if R["kind"] == "pier":
+        continue  # köprü dahil: köprü başlarındaki kıyı da altta kalsın
+    _CAPS.append(tuple(np.array(a, np.float64) for a in
+                       ([p.x for p in R["pts"]], [p.y for p in R["pts"]], [p.z for p in R["pts"]], [R["hw"]] * len(R["pts"]))))
+for P in PADS:
+    _CAPS.append(tuple(np.array([a], np.float64) for a in (P["c"].x, P["c"].y, P["c"].z, P["r"])))
+CAP_R, CAP_DROP, CAP_SLOPE = 16.0, 0.35, 0.12
+
+
+def road_cap(x, y, z):
+    """Her yol kolunda yalnız en yakın noktanın yüksekliği sınır olur (yokuşta
+    gerideki alçak örnekler kenarı çökertmesin); virajın iki kolu ayrı yerel
+    en yakın noktalardır."""
+    for xs, ys, zs, ws in _CAPS:
+        d = np.hypot(xs - x, ys - y) - ws
+        if d.min() >= CAP_R:
+            continue
+        if len(d) == 1:
+            idx = [0]
+        else:
+            dl = np.concatenate(([np.inf], d[:-1]))
+            dr = np.concatenate((d[1:], [np.inf]))
+            idx = np.nonzero((d <= dl) & (d <= dr) & (d < CAP_R))[0]
+        for k in idx:
+            dm = d[k]
+            # ilk 4 m sıkı, 10 m'ye kadar yumuşak, sonra hızla gevşer
+            slack = CAP_SLOPE * min(max(dm - 4.0, 0), 6.0) + 0.6 * max(dm - 10.0, 0)
+            z = min(z, zs[k] - CAP_DROP + slack)
+    return z
+
+
+H = [[road_cap(x, y, terrain_h(x, y)) for x in AX] for y in AY]
 VG = [[tb.verts.new((x, y, H[j][i])) for i, x in enumerate(AX)] for j, y in enumerate(AY)]
 tree_spots = []
 for j in range(len(AY) - 1):
@@ -1378,6 +1414,26 @@ def ribbon_mesh(R):
             k = i if v in (Lv[i], Rv[i]) else i + 1
             u = 0.0 if v in (Lv[i], Lv[i + 1]) else 2 * hw
             loop[uv].uv = (u / sc, s[k] / sc)
+    # kenar şevi: yol kenarından 2,5 m aşağı inen yüz; arazi yolun altında
+    # alçaldığında (viraj kolları, yarma) yol havada asılı görünmesin
+    for i in range(i0, len(pts) - 1):
+        if R["surf"][i] in ("bridge", "wood"):
+            continue
+        sm = DIRT_R if R["surf"][i] == "dirt" else CONC
+        for Ev, sg in ((Lv, -1), (Rv, 1)):
+            a0, a1 = Ev[i].co, Ev[i + 1].co
+            b0 = bm.verts.new((a0.x, a0.y, a0.z - 2.5))
+            b1 = bm.verts.new((a1.x, a1.y, a1.z - 2.5))
+            t0 = bm.verts.new(a0)
+            t1 = bm.verts.new(a1)
+            f = bm.faces.new((t0, t1, b1, b0))
+            f.normal_update()
+            sd = F[i][1] * sg
+            if f.normal.x * sd.x + f.normal.y * sd.y < 0:
+                f.normal_flip()
+            f.material_index = xroad._mi(sm)
+            for loop in f.loops:
+                loop[uv].uv = (loop.vert.co.x / 4 + loop.vert.co.y / 4, loop.vert.co.z / 4)
     # orta kesik çizgi (asfaltta)
     for i in range(i0, len(pts) - 2, 4):
         if R["surf"][i] not in ("asphalt", "bridge") or R["hw"] < 4:
