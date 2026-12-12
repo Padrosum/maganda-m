@@ -390,13 +390,15 @@ export class BigMap {
   #areaLabels() {
     const d = this.city.data, out = [];
     const [bx0, bz0, bx1, bz1] = this.city.bounds;
-    out.push({ t: "MOTORİÇE", x: (bx0 + bx1) / 2, z: (bz0 + bz1) / 2, big: true });
+    out.push({ t: "ALTAY", x: (bx0 + bx1) / 2, z: (bz0 + bz1) / 2, big: true });
     if (d.lake) out.push({ t: "Göl", x: d.lake.c[0], z: d.lake.c[1], water: true });
     for (const p of d.pads || []) out.push({ t: p.name, x: p.c[0], z: p.c[1] - p.r - 8 });
     for (const r of this.city.ground?.offroad || []) out.push({ t: "AÇIK ARAZİ", x: (r[0] + r[2]) / 2 - 150, z: (r[1] + r[3]) / 2 + 20, off: true });
     // Tepe mahallesi: şehir dışındaki binaların ortası
     const fl = d.flat || [-1e9, -1e9, 1e9, 1e9];
-    const hs = d.walls.filter((w) => w[0] < fl[0] || w[2] > fl[2] || w[1] < fl[1] || w[3] > fl[3]);
+    const vil = d.villages || [];
+    const hs = d.walls.filter((w) => (w[0] < fl[0] || w[2] > fl[2] || w[1] < fl[1] || w[3] > fl[3])
+      && vil.every((v) => Math.hypot((w[0] + w[2]) / 2 - v.c[0], (w[1] + w[3]) / 2 - v.c[1]) > 70));
     if (hs.length > 4) {
       const cx = hs.reduce((a, w) => a + w[0] + w[2], 0) / (2 * hs.length), cz = hs.reduce((a, w) => a + w[1] + w[3], 0) / (2 * hs.length);
       out.push({ t: "Tepe Mahallesi", x: cx + 30, z: cz });

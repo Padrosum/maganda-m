@@ -25,13 +25,14 @@ import { Walk } from "./walk.js";
 import { Ragdoll } from "./ragdoll.js";
 import { Sfx } from "./sfx.js";
 import { view, pt, onView, setFlip, askMotion, isIOS } from "./orient.js";
-import { Billboards, billboardSpots, teaSigns, statuePlaques, offroadSigns } from "./billboards.js";
+import { Billboards, billboardSpots, teaSigns, statuePlaques, offroadSigns, townSigns, turkFlag, goldPlaques } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
 import { Animals } from "./animals.js";
 import { detailCity } from "./textures.js";
 import { Grass } from "./grass.js";
 import { Tekel } from "./tekel.js";
 import { Fx } from "./fx.js";
+import { speak, hush } from "./voice.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -264,10 +265,17 @@ const sfx = new Sfx(engine);
 new Billboards(scene, renderer, billboardSpots(cityData));
 teaSigns(scene, cityData.views || []);
 statuePlaques(scene, cityData.pads || []);
+const flagWave = turkFlag(scene, cityData.pads || []);
+// Şehrin adı Altay: giriş tabelaları (tepe yolu ve kordonun iki ucu, gelene bakar)
+townSigns(scene, [[158, 336, 0], [249, -376, Math.PI], [-311, -376, Math.PI]]
+  .map(([x, z, yaw]) => ({ x, z, yaw, y: cityMap.groundAt(x, z) })), "ALTAY", "Hoş geldiniz · Nüfus 120.000");
+// Köy giriş tabelaları ve şehir merkezindeki altın motor heykelinin plaketi
+for (const v of cityData.villages || []) if (v.sign) townSigns(scene, [{ x: v.sign[0], z: v.sign[1], y: v.sign[2], yaw: v.sign[3] }], v.name.toLocaleUpperCase("tr"), "Köyü · Altay");
+goldPlaques(scene, cityData.gold_statue);
 // Açık arazi girişleri: tepe yolunun başı ve Dağ Terası'nın yanı (şehre bakar)
 offroadSigns(scene, cityMap.ground.offroad.flatMap((r) => [[r[0] + 520, r[1] + 9], [r[0] + 270, r[1] + 32]])
   .map(([x, z]) => ({ x, z, y: cityMap.ground.terrainAt(x, z) - 0.1, yaw: Math.PI })));
-const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 30 : 56, shadows: !mobile, far: mobile ? 110 : 180 });
+const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 48 : 120, shadows: !mobile, far: mobile ? 110 : 180 });
 crowd.camera = camera;
 const roachLot = (() => {
   const sp = trackData.spawn.position;
@@ -537,8 +545,16 @@ const ragdoll = new Ragdoll(scene, (x, z, r, y) => cityMap.collideBike(x, z, r) 
 const CRASH_WALL = 8.5, CRASH_CAR = 6.5;
 const HIT_TEXT = { building: "Binaya çarptın", tree: "Ağaca çarptın", prop: "Çarptın" }; // m/s, engele doğru kapanma hızı
 let crashAt = -10, getUpBusy = false;
+/** Kazada üçte bir ihtimalle sürücü sızlanır */
+function ouch() {
+  if (Math.random() >= 1 / 3) return;
+  const p = bike.object.position;
+  crowd.bubbles.say("Ayy Ayy dönemiyorumm!", p, 2.2, "#ff4fa3", 2.8);
+  speak("Ayy ayy, dönemiyorummm!", { force: true, rate: 1.1 });
+}
 function crashRider(reason, vel) {
   bike.crash(reason);
+  ouch();
   const spin = reason === "loop" ? -0.6 : 1;
   ragdoll.start(bike.model, vel, spin);
 }
@@ -961,6 +977,7 @@ function handleEvents() {
     else if (e === "hit") { engine.thump(0.3); buzz(30); kick = 0.6; }
     else if (e === "crash") {
       if (bike.crashReason === "loop") {
+        ouch();
         const f = -Math.sin(bike.yaw) * bike.speed, g = -Math.cos(bike.yaw) * bike.speed;
         ragdoll.start(bike.model, new THREE.Vector3(f * 0.6, 0.5, g * 0.6), -0.6);
       }
@@ -1150,6 +1167,7 @@ renderer.setAnimationLoop((now) => {
   last = now;
   const loc = step(dt);
   waterTime.value = now / 1000;
+  if (camera.position.y > 20) flagWave(now / 1000); // yalnız tepeye yakınken dalgalandır
   if (grass) {
     if (mode === "walk") grassPush.set(walk.pos.x, walk.gy ?? 0, walk.pos.z);
     else grassPush.copy(bike.object.position);
