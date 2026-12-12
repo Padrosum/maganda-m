@@ -430,6 +430,43 @@ export class Sfx {
     }
   }
 
+  /** Araba kazası: sac ezilmesi (alçak gürültü), metal çınlaması, cam kırılması */
+  carCrash(strength = 1) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.value = Math.min(1, 0.35 + strength * 0.4);
+    out.connect(this.bus);
+    const burst = (s, dur, type, f, q, peak) => {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noise;
+      const bf = ctx.createBiquadFilter();
+      bf.type = type;
+      bf.frequency.value = f;
+      bf.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(peak, s);
+      g.gain.exponentialRampToValueAtTime(0.001, s + dur);
+      n.connect(bf).connect(g).connect(out);
+      n.start(s, Math.random() * 1.5);
+      n.stop(s + dur + 0.02);
+    };
+    burst(t, 0.45, "lowpass", 260, 0.7, 1.4); // gümm
+    burst(t + 0.02, 0.3, "bandpass", 900, 1.2, 0.9); // sac
+    for (const f of [430, 610, 1170]) { // metal çınlaması
+      const o = ctx.createOscillator();
+      o.type = "triangle";
+      o.frequency.value = f * (0.95 + Math.random() * 0.1);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.12, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+      o.connect(g).connect(out);
+      o.start(t + 0.02);
+      o.stop(t + 0.95);
+    }
+    if (strength > 0.6) for (let i = 0; i < 9; i++) burst(t + 0.05 + Math.random() * 0.35, 0.08, "highpass", 5000 + Math.random() * 3000, 1, 0.5); // cam
+  }
+
   /** Kara Panter hırlaması: alçak, titrek büyük kedi homurtusu */
   panther(d = 0) {
     if (!this.#init()) return;

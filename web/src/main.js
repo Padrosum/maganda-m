@@ -684,6 +684,74 @@ $("wash-prompt").addEventListener("click", startWash);
 const ragdoll = new Ragdoll(scene, (x, z, r, y) => cityMap.collideBike(x, z, r) || (y < 0.95 ? traffic.collide(x, z, r) : null),
   (x, z) => cityMap.groundAt(x, z));
 const CRASH_WALL = 8.5, CRASH_CAR = 6.5;
+// ---------- Araba kazası: göçük, hasar, duman, stop ----------
+// Adrian Padros, Ablası için canını bile verir.
+const CAR_HIT = 3; // m/s: bundan sert çarpma hasar verir
+let carHitAt = -1; // art arda sürtünme tek kaza sayılsın
+function renderDamage(hit = false) {
+  const m = $("dmg-meter");
+  m.hidden = !bike.car || mode !== "ride";
+  if (m.hidden) return;
+  const d = Math.round(bike.damage);
+  m.style.setProperty("--dmg", `${d}%`);
+  m.querySelector("span").textContent = bike.wrecked ? "Hurda! %100" : `Hasar %${d}`;
+  if (hit) { m.classList.remove("hit"); void m.offsetWidth; m.classList.add("hit"); }
+}
+function carCrash(close, wall, vx, vz) {
+  const p = bike.object.position;
+  const sev = Math.min(1, (close - CAR_HIT) / 14);
+  bike.damage = Math.min(100, bike.damage + 6 + close * 3.2);
+  // temas noktası: araç merkezinden duvara doğru, gövde yüksekliğinde
+  const hit = new THREE.Vector3(p.x - wall.nx * 1.0, p.y + 0.6, p.z - wall.nz * 1.0);
+  const fx_ = -Math.sin(bike.yaw), fz_ = -Math.cos(bike.yaw);
+  const ahead = (-wall.nx) * fx_ + (-wall.nz) * fz_; // önden mi yandan mı
+  hit.x += fx_ * ahead * 1.6;
+  hit.z += fz_ * ahead * 1.6;
+  bike.dent(hit, new THREE.Vector3(wall.nx, 0, wall.nz), 0.06 + sev * 0.28);
+  // savrulma: sert darbede araç döner ve geri seker
+  bike.yaw += (Math.random() < 0.5 ? -1 : 1) * sev * 0.5;
+  bike.speed *= 0.15 + (1 - sev) * 0.25;
+  fx?.sparks(hit.x, hit.y, hit.z, 20 + Math.round(sev * 40), wall.nx * 2, wall.nz * 2);
+  sfx.carCrash(0.3 + sev);
+  engine.thump(1);
+  buzz([80, 40, 120]);
+  kick = 1 + sev * 2;
+  if (sev > 0.35) ouch();
+  report("carcrash", { v: +close.toFixed(1), dmg: Math.round(bike.damage), car: !!wall.car });
+  if (bike.damage >= 100 && !bike.wrecked) {
+    bike.wrecked = true;
+    toast("Araba hurdaya döndü!", "Motor stop etti · Onarmak için E");
+    engine.suspend(true);
+    $("crash-prompt").innerHTML = "Arabayı onar <kbd>E</kbd>";
+    $("crash-prompt").hidden = false;
+  } else toast(wall.car ? "Araca çarptın!" : "Kaza yaptın!", `Hasar %${Math.round(bike.damage)}`);
+  renderDamage(true);
+}
+/** Hasarlı araba kaputtan duman çıkarır */
+let smokeAcc = 0;
+function carSmoke(dt) {
+  if (!bike.car || bike.damage < 45 || !fx) return;
+  smokeAcc += dt * (bike.wrecked ? 40 : (bike.damage - 40) * 0.35);
+  const p = bike.object.position, fx_ = -Math.sin(bike.yaw), fz_ = -Math.cos(bike.yaw);
+  while (smokeAcc > 1) {
+    smokeAcc--;
+    const k = bike.wrecked ? 1 : 0.6;
+    fx.soft.emit(bike.damage > 80 ? 0 : 4, p.x + fx_ * 1.9 + (Math.random() - 0.5) * 0.6, p.y + 0.95, p.z + fz_ * 1.9 + (Math.random() - 0.5) * 0.6,
+      (Math.random() - 0.5) * 0.4, 0.8 + Math.random() * 0.8 * k, (Math.random() - 0.5) * 0.4, 1.4 + Math.random() * 1.2);
+  }
+}
+function repairCar() {
+  const fade = $("fade");
+  fade.classList.remove("flash");
+  void fade.offsetWidth;
+  fade.classList.add("flash");
+  bike.repair();
+  $("crash-prompt").hidden = true;
+  $("crash-prompt").innerHTML = "Kalk, motora bin <kbd>E</kbd>";
+  engine.suspend(false);
+  renderDamage();
+  toast("Araba onarıldı", "Göçükler düzeldi, motor çalışıyor");
+}
 const HIT_TEXT = { building: "Binaya çarptın", tree: "Ağaca çarptın", prop: "Çarptın" }; // m/s, engele doğru kapanma hızı
 let crashAt = -10, getUpBusy = false;
 /** Kazada üçte bir ihtimalle sürücü sızlanır */
@@ -729,7 +797,7 @@ function getUp() {
     getUpBusy = false;
   }
 }
-$("crash-prompt").addEventListener("click", getUp);
+$("crash-prompt").addEventListener("click", () => (bike.wrecked ? repairCar() : getUp()));
 $("horn").addEventListener("pointerdown", (e) => { e.stopPropagation(); playerHorn(); });
 const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
 input.firstGesture = startAudio;
@@ -781,7 +849,10 @@ async function selectBike(id) {
 function placeAtSpawn() {
   fx?.clear();
   ragdoll.stop();
+  bike.repair?.();
   $("crash-prompt").hidden = true;
+  $("crash-prompt").innerHTML = "Kalk, motora bin <kbd>E</kbd>";
+  renderDamage();
   const sp = trackData.spawn;
   bike.place(sp.position[0], sp.position[2], sp.yaw);
   track.reset(sp.position[0], sp.position[2]);
@@ -969,7 +1040,7 @@ addEventListener("keydown", (e) => {
     if (e.code === "KeyH") playerHorn(); // diğer yürüme tuşlarını Walk işler
   } else if (e.code === "KeyM") openMap();
   else if (e.code === "KeyH") playerHorn();
-  else if (e.code === "KeyE" && mode === "ride") { if (bike.crashed) getUp(); else startWash(); }
+  else if (e.code === "KeyE" && mode === "ride") { if (bike.wrecked) repairCar(); else if (bike.crashed) getUp(); else startWash(); }
   else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
   else if (e.code === "KeyC" && mode === "ride") resetFreeCam(true);
@@ -1189,7 +1260,8 @@ function step(dt) {
   }
   if (AUTO) pilot.drive(bike, input, dt);
   else input.update(dt);
-  bike.update(dt, input);
+  bike.update(dt, bike.wrecked ? ZERO : input);
+  carSmoke(dt);
   handleEvents();
   fx?.update(dt, bike, input, surface, true);
   if (bike.crashed > 0 && !ragdoll.active && bike.crashed > 1.6) respawnHere();
@@ -1218,7 +1290,11 @@ function step(dt) {
       let rx = vx, rz = vz;
       if (wall.car) { rx -= wall.car[0]; rz -= wall.car[1]; }
       const close = -(rx * wall.nx + rz * wall.nz);
-      if (wall.kind !== "edge" && !bike.car && close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
+      if (bike.car && wall.kind !== "edge" && close > CAR_HIT) {
+        if (clock - carHitAt > 0.6) carCrash(close, wall, vx, vz);
+        carHitAt = clock;
+        bike.hitWall(-wall.nz, wall.nx);
+      } else if (wall.kind !== "edge" && !bike.car && close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
         crashRider(wall.car ? "car" : "wall", new THREE.Vector3(vx, 0, vz));
         engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
         toast(wall.car ? "Araca çarptın" : HIT_TEXT[wall.kind] || "Çarptın", "Yavaşla, kalkıp motora bin");

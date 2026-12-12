@@ -354,3 +354,11 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 #cut-sub b { color: #ffcf3a; }
 #cut-skip { position: absolute; right: 18px; top: calc(12vh + 12px); pointer-events: auto; padding: 8px 14px; border-radius: 4px;
   border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.5); color: #fff; font-size: 16px; }
+
+/* Araba hasarı */
+#dmg-meter { position: absolute; right: calc(var(--pad-r, 16px) + 4px); top: 300px; width: 110px; padding: 4px 8px; border-radius: 4px;
+  background: rgba(10, 8, 16, .55); font-size: 14px; font-weight: 600; color: #ffd0c0; }
+#dmg-meter[hidden] { display: none; }
+#dmg-meter i { display: block; height: 5px; border-radius: 2px; background: rgba(255,255,255,.15); overflow: hidden; margin-bottom: 3px; }
+#dmg-meter i::after { content: ""; display: block; height: 100%; width: var(--dmg, 0%); background: linear-gradient(90deg, #f0c030, #e03020); }
+#dmg-meter.hit { animation: shake .35s; }

@@ -32,16 +32,17 @@ from lib import V, Builder, empty, look, mat  # noqa: E402
 from rider import build_rider, rider_mats  # noqa: E402
 
 CARS = {
-    # 60'ların uzun, alçak, kanatlı hardtopu: krom tampon, beyaz yanaklı lastik
+    # İmpala '67: siyah, kanatsız uzun gövde, arka çamurlukta "kola şişesi" kalça,
+    # yatık arka camlı tavan, ızgaranın içinde dörtlü far, arkada üçer dikdörtgen stop
     "impala": dict(
-        L=5.45, wb=3.0, r=0.36, track=0.80, paint=(0.02, 0.09, 0.24), roof=True, whitewall=True, fins=True,
-        body=[(2.72, .70, .34, .52, .80, .80, 2.4, 3), (2.62, .80, .28, .54, .96, .94, 4, 4),
-              (1.9, .84, .27, .55, .99, .97, 6, 5), (0.0, .84, .27, .55, 1.0, .98, 6, 5),
-              (-1.9, .85, .28, .56, .99, .97, 6, 5), (-2.6, .88, .32, .58, .97, .95, 4, 4),
-              (-2.73, .84, .38, .60, .86, .86, 2.4, 3)],
-        cabin=[(0.70, .85, .80, .82, .86, .90, 2.6, 4), (0.15, 1.30, .82, 1.0, .80, .90, 3, 4),
-               (-1.05, 1.32, .84, 1.0, .80, .90, 3, 4), (-1.60, 1.12, .84, .95, .84, .90, 3, 4),
-               (-1.95, .87, .84, .86, .88, .90, 2.6, 4)],
+        L=5.45, wb=3.0, r=0.36, track=0.81, paint=(0.008, 0.008, 0.01), roof=True, whitewall=False, fins=False,
+        body=[(2.72, .76, .34, .55, .86, .84, 2.6, 3), (2.64, .84, .28, .56, .97, .95, 5, 4),
+              (1.9, .86, .27, .56, .98, .97, 6, 5), (0.2, .86, .27, .56, .97, .96, 6, 5),
+              (-0.9, .87, .28, .57, 1.0, .98, 6, 5), (-1.6, .88, .28, .57, 1.02, 1.0, 6, 5),
+              (-2.5, .87, .31, .58, .99, .97, 5, 4), (-2.73, .84, .36, .60, .94, .92, 3, 3)],
+        cabin=[(0.80, .87, .80, .83, .86, .90, 2.6, 4), (0.10, 1.31, .80, 1.0, .80, .90, 3, 4),
+               (-0.85, 1.32, .82, 1.0, .80, .90, 3, 4), (-1.55, 1.13, .84, .96, .85, .91, 3, 4),
+               (-2.08, .88, .86, .87, .90, .92, 2.6, 4)],
         hip=(-0.42, -0.35, 0.60), top=30, accel=5.6, hp=250, kg=1650,
     ),
     # modern üstü açık: kırmızı, kısa, ön cam çerçevesi ve iki koltuk
@@ -66,7 +67,7 @@ def build(cid):
     CHROME = mat("Chrome", (0.92, 0.92, 0.94), metal=1.0, rough=0.06)
     TIRE = mat("Car_Tire", (0.02, 0.02, 0.02), rough=0.9)
     WALL = mat("Whitewall", (0.85, 0.84, 0.8), rough=0.6)
-    INTER = mat(f"{cid}_Interior", (0.35, 0.05, 0.04) if cid == "impala" else (0.06, 0.05, 0.045), rough=0.7)
+    INTER = mat(f"{cid}_Interior", (0.03, 0.03, 0.032) if cid == "impala" else (0.06, 0.05, 0.045), rough=0.7)
     HEAD = mat("Car_Head", (1, 1, 1), emit=(1, 0.95, 0.85), strength=5)
     TAIL = mat("Car_Tail", (0.5, 0.02, 0.02), emit=(1, 0.05, 0.03), strength=3)
 
@@ -90,8 +91,16 @@ def build(cid):
         rings = [lib.ring2(*s, seg=36) for s in lib.catmull(S["cabin"], 3)]
         cpid = body.tag(body.loft(rings, PAINT))
         zt = max(s[1] for s in S["cabin"])
-        body.region(cpid, [((0, 0, zb + 0.04), (0, 0, 1)), ((0, 0, zt - 0.06), (0, 0, -1))], GLASS, inset=0.006,
-                    depth=-0.01)
+        if cid == "impala":
+            # '67: yan camlar C direğine kadar; kalın boyalı C direği; ayrı, yatık arka cam
+            body.region(cpid, [((0, 0, zb + 0.04), (0, 0, 1)), ((0, 0, zt - 0.06), (0, 0, -1)),
+                               ((0, -1.28, 0), (0, 1, 0))], GLASS, inset=0.006, depth=-0.01)
+            body.region(cpid, [((0, 0, zb + 0.06), (0, 0, 1)), ((0, 0, zt - 0.05), (0, 0, -1)),
+                               ((0, -1.5, 0), (0, -1, 0)), ((0.6, 0, 0), (-1, 0, 0)), ((-0.6, 0, 0), (1, 0, 0))],
+                        GLASS, inset=0.006, depth=-0.01)
+        else:
+            body.region(cpid, [((0, 0, zb + 0.04), (0, 0, 1)), ((0, 0, zt - 0.06), (0, 0, -1))], GLASS, inset=0.006,
+                        depth=-0.01)
     else:
         # üstü açık: kabin boşluğu koyu, ön cam çerçevesi, koltuk sırtları, arkada koruma çemberleri
         body.region(bpid, [((0, 0.55, 0), (0, -1, 0)), ((0, -1.25, 0), (0, 1, 0)), ((0, 0, zb - 0.06), (0, 0, 1)),
@@ -115,29 +124,35 @@ def build(cid):
     body.rbox((0, hy + 0.78, zb - 0.03), (1.5, 0.26, 0.14), INTER, bevel=0.04, segs=2)
     # farlar, ızgara, stoplar
     for sx in (-1, 1):
-        for k, ox in enumerate((0.55, 0.78) if cid == "impala" else (0.62,)):
-            body.lathe([(0.0, 0.09), (0.02, 0.09), (0.03, 0.0)], (sx * ox, yF - 0.02, 0.6), CHROME, seg=20, axis="Y")
-            body.lathe([(0.0, 0.075), (0.024, 0.0)], (sx * ox, yF + 0.012, 0.6), HEAD, seg=20, axis="Y")
+        hz_ = 0.56 if cid == "impala" else 0.6  # '67: farlar ızgara bandının içinde
+        for k, ox in enumerate((0.52, 0.74) if cid == "impala" else (0.62,)):
+            body.lathe([(0.0, 0.085), (0.02, 0.085), (0.03, 0.0)], (sx * ox, yF + 0.03, hz_), CHROME, seg=20, axis="Y")
+            body.lathe([(0.0, 0.07), (0.024, 0.0)], (sx * ox, yF + 0.06, hz_), HEAD, seg=20, axis="Y")
         if cid == "impala":
-            for k in range(3):  # üçlü yuvarlak stop
-                q = V((sx * (0.32 + k * 0.2), yR + 0.01, 0.66))
-                body.lathe([(0.0, 0.075), (-0.02, 0.0)], q, TAIL, seg=18, axis="Y")
+            for k in range(3):  # '67: yan yana üçer dikdörtgen stop, krom çerçeveli
+                q = V((sx * (0.3 + k * 0.21), yR - 0.0, 0.6))
+                body.rbox(q, (0.18, 0.04, 0.1), CHROME, bevel=0.02, segs=2)
+                body.rbox(q + V((0, -0.015, 0)), (0.15, 0.03, 0.075), TAIL, bevel=0.015, segs=2)
         else:
             body.rbox((sx * 0.55, yR + 0.02, 0.7), (0.32, 0.03, 0.08), TAIL, bevel=0.02)
-    body.rbox((0, yF + 0.0, 0.5), (1.0, 0.06, 0.16), TRIM if cid == "cabrio" else CHROME, bevel=0.02)  # ızgara
     if cid == "impala":
-        for k in range(6):
-            body.box((0, yF + 0.03, 0.44 + k * 0.025), (0.96, 0.01, 0.006), CHROME)
+        # tam genişlikte koyu ızgara bandı, yatay krom çubuklar, ortada amblem
+        body.rbox((0, yF + 0.02, 0.56), (1.72, 0.06, 0.22), TRIM, bevel=0.02)
+        for k in range(5):
+            body.box((0, yF + 0.055, 0.475 + k * 0.042), (1.0, 0.01, 0.008), CHROME)
+        body.rbox((0, yF + 0.06, 0.56), (0.16, 0.02, 0.07), CHROME, bevel=0.02, segs=2)
+        body.rbox((0, yF + 0.03, 0.68), (1.76, 0.04, 0.025), CHROME, bevel=0.01)  # üst krom çıta
+        body.rbox((0, yR - 0.01, 0.6), (1.74, 0.03, 0.16), TRIM, bevel=0.02)  # arka panel
+    else:
+        body.rbox((0, yF + 0.0, 0.5), (1.0, 0.06, 0.16), TRIM, bevel=0.02)  # ızgara
     # tamponlar
     for y_, d in ((yF + 0.06, 1), (yR - 0.06, -1)):
         body.rbox((0, y_, 0.38), (1.9, 0.12, 0.13), CHROME if cid == "impala" else PAINT, bevel=0.05, segs=3)
-    # yan krom şerit ve kanatlar (İmpala)
+    # yan krom çıtalar (İmpala '67; kanat yok)
     if cid == "impala":
         for sx in (-1, 1):
-            body.rbox((sx * 1.0, 0.0, 0.66), (0.02, 4.9, 0.035), CHROME, bevel=0.01, segs=1)
-            fin = [V((sx * 0.92, -1.6, 0.86)), V((sx * 0.98, -2.3, 0.9)), V((sx * 1.02, -2.72, 0.93))]
-            body.sweep(fin, 0.05, PAINT, seg=10)
-            body.sweep([f + V((0, 0, 0.05)) for f in fin], 0.012, CHROME, seg=6)
+            body.rbox((sx * 0.99, 0.0, 0.42), (0.02, 4.6, 0.03), CHROME, bevel=0.01, segs=1)  # alt krom marşpiyel
+            body.rbox((sx * 0.86, -0.4, 0.86), (0.02, 2.6, 0.02), CHROME, bevel=0.005, segs=1)  # cam altı çıtası
     # aynalar
     for sx in (-1, 1):
         body.rbox((sx * 1.04, 0.55, zb + 0.12), (0.12, 0.06, 0.08), CHROME, bevel=0.02, segs=2)

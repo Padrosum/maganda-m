@@ -56,6 +56,8 @@ export class Bike {
     this.steerNode = find("Steer");
     this.steerQ0 = this.steerNode.quaternion.clone();
     this.car = !!ud.car; // araba: devrilmez, uzun gövde üç çemberle çarpışır
+    this.damage = 0; // araba hasarı %0–100
+    this.wrecked = false; // %100: motor stop eder
     this.radius = ud.collide_r ?? (this.quad ? 0.62 : 0.45); // çarpışma yarıçapı
     this.wheelbase = ud.wheelbase ?? 1.4;
     this.rF = ud.wheel_radius_front ?? 0.3;
@@ -408,6 +410,45 @@ export class Bike {
     this.pitchNode.rotation.x = this.pitch;
     this.mixer.update(0);
     return this;
+  }
+
+  /** Araba hasarı: çarpma noktasının çevresindeki sac içeri göçer.
+   *  hit: dünya koordinatında temas noktası, n: içeri doğru birim yön (dünya), depth: m */
+  dent(hit, n, depth) {
+    this.model.updateMatrixWorld(true);
+    this.model.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes.position) return;
+      const nm = o.name.split(/[._]/)[0];
+      if (nm !== "Body") return;
+      const g = o.geometry, P = g.attributes.position;
+      if (!g.userData.orig) { g.userData.orig = P.array.slice(); g.userData.origN = g.attributes.normal?.array.slice(); } // onarım için ilk hâl
+      const inv = o.matrixWorld.clone().invert();
+      const lh = hit.clone().applyMatrix4(inv);
+      const ln = n.clone().transformDirection(inv);
+      const R = 0.8;
+      for (let i = 0; i < P.count; i++) {
+        const dx = P.getX(i) - lh.x, dy = P.getY(i) - lh.y, dz = P.getZ(i) - lh.z;
+        const d = Math.hypot(dx, dy, dz);
+        if (d > R) continue;
+        const k = (1 - d / R) ** 2 * depth * (0.8 + Math.random() * 0.4);
+        P.setXYZ(i, P.getX(i) + ln.x * k, P.getY(i) + ln.y * k, P.getZ(i) + ln.z * k);
+      }
+      P.needsUpdate = true;
+      g.computeVertexNormals();
+    });
+  }
+
+  /** Göçükleri düzelt (onarım, yeni sürüş) */
+  repair() {
+    this.damage = 0;
+    this.wrecked = false;
+    this.model.traverse((o) => {
+      const g = o.geometry;
+      if (!o.isMesh || !g?.userData.orig) return;
+      g.attributes.position.array.set(g.userData.orig);
+      g.attributes.position.needsUpdate = true;
+      if (g.userData.origN) { g.attributes.normal.array.set(g.userData.origN); g.attributes.normal.needsUpdate = true; }
+    });
   }
 
   /** Bariyer teması: duvara dik hız kaybolur, motor duvar boyunca kayar. */

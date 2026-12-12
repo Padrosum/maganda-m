@@ -129,8 +129,14 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 | Chopper | Cruiser | ağır, az yatar, V-twin |
 | ATV 450 | Arazi (ATV) | dört teker, yatmaz; ön tekerler döner, gövde viraja karşı yalpalar; toprakta en az yavaşlayan |
 | GS 1200 🔒 | Macera | boxer iki silindir, yan çantalar; ağır ama dengeli |
-| İmpala 🔒 | Klasik araba | 1960'lar, uzun ve ağır; devrilmez, gövde üç çemberle çarpışır |
+| İmpala '67 🔒 | Klasik araba | 1967: siyah, kanatsız uzun gövde, yatık arka cam, ızgarada dörtlü far, üçlü stoplar; uzun ve ağır |
 | Cabrio 🔒 | Üstü açık araba | hızlı ve çevik araba |
+
+**Araba kazası:** arabalar devrilmez; sert çarpmada (≥3 m/s) çarpılan yerde
+sac gerçekten göçer, araç savrulur, kıvılcım, sac/cam sesi ve sarsıntı olur.
+Hasar göstergesi birikir; %45'ten sonra kaputtan duman, %100'de araba
+hurdaya döner ve stop eder: "Arabayı onar" (E) göçükleri düzeltir. R ya da
+yeni sürüş de onarır.
 
 **Kilitli araçlar:** garajda kilitli araç seçilince kod kutusu çıkar; kod
 `sena` (büyük/küçük harf fark etmez) üçünü de açar. İmpala ayrıca 10 kedi
