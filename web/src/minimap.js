@@ -2,12 +2,16 @@
 // boş arsalar); her karede motor merkezde, gidiş yönü yukarı olacak biçimde
 // dairesel pencereden gösterilir.
 
+import { washIcon, fmtDist, WASH, TARGET } from "./washmap.js";
+
 const PX = 1.1; // piksel / metre (arka plan tuvali)
 const VIEW = 170; // pencere yarıçapı (m)
 
 export class Minimap {
   constructor(canvas, track, city) {
     this.c = canvas;
+    this.lots = city.lots;
+    this.target = null;
     this.ctx = canvas.getContext("2d");
     const [x0, z0, x1, z1] = city.bounds;
     this.x0 = x0 - 40;
@@ -30,7 +34,7 @@ export class Minimap {
       g.stroke();
     }
     // Boş arsalar (ileride motor yıkama)
-    g.fillStyle = "rgba(90,180,255,.75)";
+    g.fillStyle = "rgba(63,169,255,.35)";
     for (const L of city.lots) {
       const [a, b] = m(L.rect[0], L.rect[1]), [c, d] = m(L.rect[2], L.rect[3]);
       g.fillRect(a, b, c - a, d - b);
@@ -62,6 +66,45 @@ export class Minimap {
     g.scale(s, s);
     g.drawImage(this.bg, -(x - this.x0) * PX, -(z - this.z0) * PX);
     g.restore();
+    // Yıkama noktaları: simgeler dik kalsın diye dönüşüm elle
+    const cs = Math.cos(yaw), sn = Math.sin(yaw), k = R / VIEW;
+    const toScr = (wx, wz) => {
+      const dx = wx - x, dz = wz - z;
+      return [W / 2 + (dx * cs - dz * sn) * k, H / 2 + (dx * sn + dz * cs) * k];
+    };
+    for (const L of this.lots) {
+      const [sx, sy] = toScr(L.center[0], L.center[1]);
+      if (Math.hypot(sx - W / 2, sy - H / 2) < R - 9) washIcon(g, sx, sy, 8, L === this.target ? TARGET : WASH);
+    }
+    // Hedef: görünmüyorsa kenarda yön oku, altta mesafe
+    if (this.target) {
+      const [tx, ty] = toScr(this.target.center[0], this.target.center[1]);
+      const d = Math.hypot(this.target.center[0] - x, this.target.center[1] - z);
+      const a = Math.atan2(ty - H / 2, tx - W / 2);
+      if (Math.hypot(tx - W / 2, ty - H / 2) >= R - 9) {
+        g.save();
+        g.translate(W / 2 + Math.cos(a) * (R - 11), H / 2 + Math.sin(a) * (R - 11));
+        g.rotate(a);
+        g.fillStyle = TARGET;
+        g.strokeStyle = "rgba(10,8,16,.85)";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(9, 0);
+        g.lineTo(-6, 7);
+        g.lineTo(-6, -7);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.restore();
+      }
+      g.font = '600 17px "Barlow Condensed", system-ui, sans-serif';
+      g.textAlign = "center";
+      g.lineWidth = 3;
+      g.strokeStyle = "rgba(10,8,16,.85)";
+      g.fillStyle = TARGET;
+      g.strokeText(fmtDist(d), W / 2, H - 14);
+      g.fillText(fmtDist(d), W / 2, H - 14);
+    }
     g.strokeStyle = "rgba(255,255,255,.25)";
     g.lineWidth = 1.5;
     g.beginPath();

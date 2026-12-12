@@ -48,7 +48,7 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
   border: 2px solid var(--chalk); border-radius: 6px; background: var(--glass); font-variant-numeric: tabular-nums; }
 #gear.n { color: var(--dusk); border-color: var(--dusk); }
 
-.top-mid { position: absolute; left: 50%; top: var(--pad-t); transform: translateX(-50%); pointer-events: auto; }
+.top-mid { position: absolute; left: 50%; top: var(--pad-t); transform: translateX(-50%); pointer-events: auto; display: flex; gap: 8px; }
 .chip { width: 44px; height: 44px; padding: 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); }
 
 .timing { position: absolute; right: var(--pad-r); top: var(--pad-t); text-align: right;
@@ -56,7 +56,8 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 #lap { font-size: 16px; color: var(--dusk); }
 #time { font-size: 38px; font-weight: 600; line-height: 1; }
 #best { font-size: 16px; color: var(--sodium); min-height: 1.2em; }
-#minimap { position: absolute; right: var(--pad-r); top: calc(var(--pad-t) + 88px); width: 124px; height: 124px; opacity: 0.92; }
+#minimap { position: absolute; right: var(--pad-r); top: calc(var(--pad-t) + 88px); width: 124px; height: 124px; opacity: 0.92;
+  pointer-events: auto; cursor: pointer; }
 
 #wheelie { position: absolute; left: 50%; top: calc(var(--pad-t) + 52px); width: 180px; transform: translateX(-50%); text-align: center; }
 #wheelie svg { height: 100px; }
@@ -186,3 +187,33 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
   font-size: 28px; z-index: 6; }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: grid; } }
 @media (prefers-reduced-motion: reduce) { #bike-name.swap { animation: none; } #toast { transition: none; } }
+
+/* Büyük harita: solda şehir, sağda yıkama noktaları listesi */
+#map { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-columns: 1fr minmax(240px, 30%);
+  background: #0d0b14; padding: var(--pad-t) var(--pad-r) var(--pad-t) var(--pad-l, var(--pad-r)); gap: 16px; }
+#map[hidden] { display: none; }
+#map canvas { width: 100%; height: 100%; min-height: 0; touch-action: none; }
+.map-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.map-head { display: flex; align-items: center; justify-content: space-between; }
+.map-head h2 { margin: 0; font-size: 30px; }
+.map-sub { margin: 0; color: var(--dusk); font-size: 16px; }
+.wash-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.wash-item { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; text-align: left;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); font-size: 18px; }
+.wash-item .dot { width: 26px; height: 26px; border-radius: 50%; background: #3fa9ff; color: #0c0a12; font-weight: 700;
+  display: grid; place-items: center; font-size: 15px; }
+.wash-item.on { border-color: #ff8a2a; }
+.wash-item.on .dot { background: #ff8a2a; }
+.wash-item small { display: block; font-size: 13px; color: var(--dusk); }
+.wash-item .ds { font-variant-numeric: tabular-nums; color: var(--chalk); }
+.map-actions { display: flex; gap: 8px; }
+.map-actions button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); font-size: 17px; }
+.map-actions .primary { background: var(--livery, #ff8a2a); color: #0c0a12; border-color: transparent; font-weight: 600; }
+.map-keys { margin: 0; position: static; transform: none; }
+@media (pointer: coarse) { .map-keys { display: none; } }
+@media (max-height: 500px) {
+  #map { grid-template-columns: 1fr minmax(220px, 34%); gap: 10px; }
+  .map-head h2 { font-size: 24px; }
+  .map-sub { font-size: 14px; }
+  .wash-item { padding: 5px 8px; font-size: 16px; }
+}

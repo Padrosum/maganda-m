@@ -56,6 +56,13 @@ if which in ("all", "desktop"):
         b.eval("pmg.input.release(); pmg.input.gasHeld = true; pmg.simulate(6)")
         b.sleep(2)
         b.screenshot(f"{OUT}/test_surus.png")
+        # Büyük harita: aç, en yakın yıkamayı hedefle, kapat
+        m = b.eval("""(()=>{pmg.openMap(); const o=pmg.mode; document.getElementById('map-nearest').click();
+            const n=document.querySelectorAll('.wash-item').length; pmg.closeMap();
+            return {acik:o, sonra:pmg.mode, nokta:n, hedef:pmg.washTarget?pmg.washTarget.id:null}})()""")
+        print("harita:", json.dumps(m))
+        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 8 or m["hedef"] is None:
+            print("HATA: harita"); ok = False
         print("konsol hataları:", errors(b) or "yok")
         ok &= not errors(b)
     with Browser(1280, 720) as b:

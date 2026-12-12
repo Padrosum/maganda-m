@@ -18,6 +18,7 @@ import { Autopilot } from "./autopilot.js";
 import { Minimap } from "./minimap.js";
 import { City } from "./city.js";
 import { Traffic } from "./traffic.js";
+import { BigMap, washIcon, washName, WASH, TARGET } from "./washmap.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -203,13 +204,77 @@ const input = new Input();
 const engine = new EngineSound();
 const pilot = new Autopilot(track, traffic);
 const minimap = new Minimap($("minimap"), track, cityMap);
+
+// ---------- Yıkama noktaları: dünyadaki işaretler ve büyük harita ----------
+function iconTexture(color) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  washIcon(c.getContext("2d"), 64, 64, 54, color);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const pinMat = {
+  wash: new THREE.SpriteMaterial({ map: iconTexture(WASH), sizeAttenuation: false, depthWrite: false }),
+  target: new THREE.SpriteMaterial({ map: iconTexture(TARGET), sizeAttenuation: false, depthWrite: false }),
+};
+const pins = cityMap.lots.map((L) => {
+  const sp = new THREE.Sprite(pinMat.wash);
+  sp.position.set(L.center[0], 6.5, L.center[1]);
+  sp.scale.setScalar(0.05);
+  sp.renderOrder = 5;
+  scene.add(sp);
+  return sp;
+});
+let washTarget = null, lastLot = null;
+const bigMap = new BigMap($("map"), cityMap, track, {
+  onTarget(L) {
+    washTarget = L;
+    minimap.target = L;
+    pins.forEach((sp, i) => (sp.material = cityMap.lots[i] === L ? pinMat.target : pinMat.wash));
+  },
+});
+function openMap() {
+  if (mode !== "ride") return;
+  mode = "map";
+  input.release();
+  engine.suspend(true);
+  const p = bike.object.position;
+  bigMap.open(p.x, p.z, bike.yaw);
+}
+function closeMap() {
+  if (mode !== "map") return;
+  bigMap.close();
+  mode = "ride";
+  engine.suspend(false);
+}
+$("map-open").addEventListener("click", openMap);
+$("minimap").addEventListener("click", openMap);
+$("map-close").addEventListener("click", closeMap);
+$("map-nearest").addEventListener("click", () => {
+  const p = bike.object.position;
+  bigMap.setTarget(bigMap.nearest(p.x, p.z));
+});
+$("map-clear").addEventListener("click", () => bigMap.setTarget(null));
+/** Bir arsaya girince: hedefse varış, değilse adını göster. */
+function checkLots() {
+  const p = bike.object.position;
+  const L = cityMap.lotAt(p.x, p.z);
+  if (L && L !== lastLot) {
+    if (L === washTarget) {
+      toast(washName(L), "Vardın. Yıkama yeri yakında burada");
+      bigMap.setTarget(null);
+    } else toast(washName(L), "Boş arsa, yıkama yakında");
+  }
+  lastLot = L;
+}
 const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
 
 // ---------- Durum ----------
 let bike = null;
-let mode = "garage"; // garage | ride | paused
+let mode = "garage"; // garage | ride | paused | map
 let lap = 0, lapStart = 0, clock = 0;
 const laps = [];
 const ZERO = { steer: 0, gas: 0, brake: 0, lift: 0 };
@@ -370,7 +435,10 @@ addEventListener("keydown", (e) => {
     if (e.code === "Enter") startRide();
     if (e.code === "ArrowLeft") cycle(-1);
     if (e.code === "ArrowRight") cycle(1);
-  } else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
+  } else if (mode === "map") {
+    if (e.code === "Escape" || e.code === "KeyM") closeMap();
+  } else if (e.code === "KeyM") openMap();
+  else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
 });
 
@@ -455,7 +523,7 @@ function handleEvents() {
 
 // ---------- Oyun adımı (çizimden bağımsız; testte hızlı simülasyon için) ----------
 function step(dt) {
-  if (mode === "paused") return null;
+  if (mode === "paused" || mode === "map") return null;
   clock += dt;
   traffic.update(dt, bike, mode === "ride");
   if (mode === "garage") {
@@ -475,6 +543,7 @@ function step(dt) {
     p.z = wall.z;
     if (bike.speed > 2 && !bike.crashed) bike.hitWall(-wall.nz, wall.nx);
   }
+  if (mode === "ride") checkLots();
   const loc = track.locate(p.x, p.z);
   // Tur: rota üstündeyken başlangıç çizgisi ileri yönde geçilince
   if (loc.dist < 12 && loc.prev > track.n - 40 && loc.i < 40) {
@@ -547,7 +616,7 @@ renderer.setAnimationLoop((now) => {
   sun.position.copy(p).addScaledVector(SUN_DIR, 60);
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
-  if (mode !== "paused") placeCamera(dt);
+  if (mode !== "paused" && mode !== "map") placeCamera(dt);
   renderer.info.reset();
   composer.render(dt);
 
@@ -591,6 +660,7 @@ function simulate(sec) {
 
 window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
-  startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap,
+  startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  get washTarget() { return washTarget; },
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };

@@ -26,6 +26,7 @@
       </div>
       <div class="top-mid">
         <button id="pause" class="chip" aria-label="Duraklat"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg></button>
+        <button id="map-open" class="chip" aria-label="Haritayı aç (M)"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" /></svg></button>
       </div>
       <div class="timing">
         <div id="lap">Isınma turu</div>
@@ -91,6 +92,23 @@
         <button id="restart">Turu baştan al</button>
         <button id="to-garage">Garaja dön</button>
       </div>
+    </div>
+
+    <div id="map" hidden>
+      <canvas aria-label="Şehir haritası"></canvas>
+      <aside class="map-side">
+        <div class="map-head">
+          <h2>Harita</h2>
+          <button id="map-close" class="chip" aria-label="Haritayı kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="map-sub">Motor yıkama noktaları. Birine dokun, hedef olsun.</p>
+        <div class="wash-list"></div>
+        <div class="map-actions">
+          <button id="map-nearest" class="primary">En yakın yıkama</button>
+          <button id="map-clear">Hedefi kaldır</button>
+        </div>
+        <p class="keys map-keys">M ya da Esc kapatır</p>
+      </aside>
     </div>
 
     <div id="loading"><span class="wordmark">PMG</span><div id="load-text">Yükleniyor</div></div>
