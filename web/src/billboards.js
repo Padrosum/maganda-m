@@ -242,7 +242,7 @@ function plaqueTex(top, name, sub) {
 export function statuePlaques(scene, pads) {
   const items = [
     { x: 0.95, map: plaqueTex("BAŞKAN", "ADRIAN PADROS", "Motoriçe'ye selam olsun") },
-    { x: -0.95, map: plaqueTex("MOTORİÇE'NİN", "KRALİÇEM", "Başkanın gönlünün sultanı") },
+    { x: -0.95, map: plaqueTex("", "KRALİÇEM", "Motoriçe'nin heykeli") },
   ];
   const geo = new THREE.PlaneGeometry(1.6, 0.8);
   for (const it of items) {

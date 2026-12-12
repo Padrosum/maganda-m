@@ -216,6 +216,27 @@ export class Ground {
     this.surf = "asphalt";
     this.tg = data.tgrid || null;
     this.offroad = data.offroad || OFFROAD;
+    this.railSide = new Map(); // yarıçap -> korkuluğun hangi yanında (-1 yol, 1 arazi)
+  }
+
+  /**
+   * Açık arazide yol kenarı korkuluğu (bariyer ya da taş duvar) iki yönlü
+   * duvardır: yoldan araziye, araziden yola geçilmez. Hangi yanda olunduğu
+   * hatırlanır; hızlı karede korkuluğun öbür yanına sıçrasa da geri itilir.
+   */
+  #rail(x, z, r) {
+    const q = this.nearest(x, z);
+    if (!q || q.capN) return null;
+    const cob = q.r.surf[q.i] === "cobble";
+    const w = cob ? 0.5 : 0.4, t = cob ? 0.42 : 0.12; // korkuluk ekseni ve yarı kalınlık
+    const lo = w - t - r, hi = w + t + r;
+    let side = this.railSide.get(r);
+    if (side === undefined || q.out < lo - 3 || q.out > hi + 3) side = q.out < w ? -1 : 1;
+    this.railSide.set(r, side);
+    if (side < 0 ? q.out <= lo : q.out >= hi) return null;
+    const dx = x - q.px, dz = z - q.pz, d = Math.hypot(dx, dz) || 1e-6, ux = dx / d, uz = dz / d;
+    const push = (side < 0 ? lo : hi) - q.out;
+    return { x: x + ux * push, z: z + uz * push, nx: ux * Math.sign(push), nz: uz * Math.sign(push) };
   }
 
   /** Açık arazideki dikdörtgen (pad: kenardan içeri pay) ya da null */
@@ -325,12 +346,14 @@ export class Ground {
       if (!inside) {
         // yola çıkıyorsa (tepe yolu) sınır yok
         const q = this.nearest(x, z);
-        if (q && q.out < 0) return null;
+        if (q && q.out < 0) return this.#rail(x, z, r);
         const cx = Math.max(oz[0] + r, Math.min(oz[2] - r, x)), cz = Math.max(oz[1] + r, Math.min(oz[3] - r, z));
         const dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz) || 1;
         if (z < oz[1] + r) return null; // şehir tarafı açık
         return { x: cx, z: cz, nx: dx / d, nz: dz / d };
       }
+      const rail = this.#rail(x, z, r);
+      if (rail) return rail;
       const e = 0.6, h0 = this.terrainAt(x, z);
       const gx = (this.terrainAt(x + e, z) - h0) / e, gz = (this.terrainAt(x, z + e) - h0) / e;
       const sl = Math.hypot(gx, gz);
