@@ -15,6 +15,13 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   takip, sert kalkış; sarıda (hızlı ve çizgiye yakınsa) basıp geçer, yeşil
   yanınca kornaya asılır, bası uzaktan duyulur. Motor önünü kesen her araç
   bir süre sonra korna çalar.
+- **Efektler** (`web/src/fx.js`, `?nofx=1` kapatır): yüksek devirde gaz aniden
+  kesilince ya da gazsız vites küçülünce egzozdan alev ve "pat pat"; rölantide
+  ve kalkışta egzoz dumanı. Sert frende ve birinci viteste tam gaz kalkışta
+  asfaltta kalıcı lastik izi, beyaz duman ve cıyaklama; toprak yolda arka
+  tekerden toz. Kazada motor yerde kayarken kıvılcım ve metal sürtünmesi,
+  bordüre sürtünürken kıvılcım. 95 km/s üstünde ekran kenarında rüzgâr
+  çizgileri ve kararma. Kameranın dibindeki duman ekranı kaplamaz.
 - **Serbest kamera**: sürerken ekranın boş bir yerini fareyle ya da parmakla
   sürükle: kamera motorun çevresinde döner ve eğilir; fare tekerleği ya da iki
   parmak yakınlaştırır. Bırakıp sürünce 2,5 sn sonra arkaya döner, motor
