@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 import { pt, rect } from "./orient.js";
 // Haritadaki ilgi noktaları: motor yıkama yerleri (mavi damla) ve seyir
 // terasları (yeşil dağ). Ortak simgeler, arazi çizimi ve büyük harita.

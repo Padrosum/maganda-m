@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Akan trafik: araçlar şerit grafiğinde ilerler (city.json segs), kavşakta
 // rastgele yön seçer. Takip: IDM (akıllı sürücü modeli); öndeki araç, kırmızı
 // ışık ve yoldaki motor engel sayılır. Işıklar her kavşakta kolları sırayla

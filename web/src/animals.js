@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Hayvanlar: sokak kedileri, köpekler (hızlı geçen motoru kovalar), güvercin
 // sürüleri (yaklaşınca havalanır), gölde ördekler, yaylada koyunlar ve çoban
 // köpeği. Her tür tek InstancedMesh (köşe renkli birleşik gövde); güvercin
@@ -13,6 +14,11 @@ const LINES = {
   sheep: ["Meee!", "Meeeh", "Mee mee!"],
   duck: ["Vak vak!", "Vak!"],
   pigeon: ["Gurr gurr", "Guguk?"],
+  hen: ["Gıt gıt gıdaak!", "Gıt gıt", "Gıdaaak!"],
+  rooster: ["Ü-ürü-üüü!", "Kukuriku!"],
+  goat: ["Meeehehe!", "Mee-ee-ee!", "Bıeeh!"],
+  catFed: ["Mırrr... mırrr", "Miyav ❤", "Mırr, sağ ol!", "Nom nom nom"],
+  catHungry: ["Miyaav? (aç)", "Mama var mı?", "Miyav miyav!"],
 };
 
 // ---------- Gövdeler (ileri = +Z, taban y = 0) ----------
@@ -67,6 +73,25 @@ function pigeonGeo() {
     part(B(0.1, 0.02, 0.12), "#555a66", 0, 0.14, -0.18, 0.3), part(B(0.015, 0.1, 0.015), PINK, -0.03, 0.05, 0),
     part(B(0.015, 0.1, 0.015), PINK, 0.03, 0.05, 0)]);
 }
+function henGeo() {
+  // tavuk: tombul gövde, ibik, gaga; horoz için kuyruk tüyü renk ile verilir
+  return mergeGeometries([part(S(0.16, 10, 7), W, 0, 0.24, 0, 0, 0, 0, 0.9, 0.95, 1.2),
+    part(S(0.08, 8, 6), W, 0, 0.42, 0.13), part(B(0.025, 0.07, 0.09), "#d01818", 0, 0.51, 0.13),
+    part(C(0, 0.025, 0.06, 4), "#e0a020", 0, 0.41, 0.22, Math.PI / 2), part(B(0.03, 0.05, 0.03), "#d01818", 0, 0.35, 0.19),
+    part(B(0.04, 0.2, 0.16), W, 0, 0.36, -0.18, -0.5), part(B(0.02, 0.14, 0.02), "#e0a020", -0.05, 0.07, 0),
+    part(B(0.02, 0.14, 0.02), "#e0a020", 0.05, 0.07, 0)]);
+}
+function goatGeo() {
+  const g = [part(B(0.24, 0.3, 0.6), W, 0, 0.55, 0), part(B(0.16, 0.2, 0.26), W, 0, 0.78, 0.38, 0.35),
+    part(C(0.01, 0.025, 0.2, 4), "#6a5a48", -0.05, 0.95, 0.3, -0.6), part(C(0.01, 0.025, 0.2, 4), "#6a5a48", 0.05, 0.95, 0.3, -0.6),
+    part(B(0.05, 0.1, 0.04), W, 0, 0.62, 0.5), part(C(0.02, 0.01, 0.12), W, 0, 0.72, -0.33, -0.8)];
+  for (const [x, z] of [[-0.08, 0.22], [0.08, 0.22], [-0.08, -0.22], [0.08, -0.22]]) g.push(part(B(0.06, 0.42, 0.06), DARK, x, 0.21, z));
+  return mergeGeometries(g);
+}
+function heartGeo() {
+  return mergeGeometries([part(S(0.06, 8, 6), "#ff3a6a", -0.045, 0, 0), part(S(0.06, 8, 6), "#ff3a6a", 0.045, 0, 0),
+    part(C(0.085, 0, 0.12, 4), "#ff3a6a", 0, -0.06, 0, 0, Math.PI / 4)]);
+}
 function wingGeo() {
   // sol kanat: gövde yanından +X'e uzanır (sağ kanat aynası)
   return mergeGeometries([part(B(0.26, 0.015, 0.13), W, 0.13, 0, 0)]);
@@ -78,6 +103,8 @@ const COATS = {
   sheep: ["#f2efe6", "#e8e2d2", "#d8d2c4", "#3a3430"],
   duck: ["#8a6a48", "#f4f2ec", "#9a7a58"],
   pigeon: ["#7c8290", "#8c92a0", "#6a707c", "#a0a4ae"],
+  hen: ["#f4efe4", "#b0602a", "#8a4a22", "#e8d0a0", "#2a2420"],
+  goat: ["#f0ece4", "#3a302a", "#9a7050", "#c8b8a0"],
 };
 
 export class Animals {
@@ -118,7 +145,8 @@ export class Animals {
       const z = side >= 2 ? r[1] + inset + u * (r[3] - r[1] - 2 * inset) : side === 0 ? r[1] + inset : r[3] - inset;
       return [x, z];
     };
-    for (let i = 0; i < n(16); i++) add("cat", ...onBlock(1.0 + Math.random() * 2), { roam: 7 });
+    // Altay'ın sokak kedileri: beslenmeyi bekliyorlar
+    for (let i = 0; i < n(36); i++) add("cat", ...onBlock(1.0 + Math.random() * 2), { roam: 7 });
     for (let i = 0; i < n(7); i++) add("dog", ...onBlock(1.5), { roam: 10 });
     // Tepe Meydanı ve teraslar: kediler, güvercin sürüleri
     const views = data.views || [];
@@ -173,6 +201,17 @@ export class Animals {
         color: new THREE.Color("#d8c098") });
     }
 
+    // Köyler: kediler, tavuklar, bir horoz ve keçiler meydanın çevresinde
+    for (const v of data.villages || []) {
+      const [cx, cz] = v.c, R = (v.r || 22) - 4;
+      const at = (r0) => { const a = Math.random() * 6.28, r = r0 + Math.random() * (R - r0); return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; };
+      for (let k = 0; k < n(6); k++) add("cat", ...at(4), { roam: 8, fx: cx, fz: cz });
+      for (let k = 0; k < n(8); k++) add("hen", ...at(5), { roam: R, fx: cx, fz: cz });
+      add("hen", ...at(5), { roam: R, fx: cx, fz: cz, rooster: true, size: 1.25, color: new THREE.Color("#b0401a") });
+      for (let k = 0; k < n(4); k++) add("goat", ...at(8), { roam: R + 6, fx: cx, fz: cz });
+      add("dog", ...at(6), { roam: R, fx: cx, fz: cz });
+    }
+
     if (scale <= 0) this.list.length = 0;
     const count = (k) => this.list.filter((a) => a.kind === k).length;
     mk("cat", catGeo(), count("cat"));
@@ -181,6 +220,9 @@ export class Animals {
     mk("duck", duckGeo(), count("duck"));
     mk("pigeon", pigeonGeo(), count("pigeon"));
     mk("wing", wingGeo(), count("pigeon") * 2, wingMat);
+    mk("hen", henGeo(), count("hen"));
+    mk("goat", goatGeo(), count("goat"));
+    mk("heart", heartGeo(), count("cat"), new THREE.MeshBasicMaterial({ vertexColors: true }));
     for (const a of this.list) this.#ground(a);
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
@@ -199,8 +241,34 @@ export class Animals {
   }
 
   #say(a, key, d, dy) {
-    this.bubbles.say(rnd(LINES[key]), a, dy, { cat: "#ff9f3a", catFlee: "#ff9f3a", dog: "#c08a50", sheep: "#8bd36a", duck: "#3fa9ff", pigeon: "#9aa0b0" }[key]);
-    this.sfx.animal(key === "catFlee" ? "cat" : key, d);
+    if (key === "hen" && a.rooster) key = "rooster";
+    this.bubbles.say(rnd(LINES[key]), a, dy, { cat: "#ff9f3a", catFlee: "#ff9f3a", catFed: "#ff6aa0", catHungry: "#ff9f3a", dog: "#c08a50",
+      sheep: "#8bd36a", duck: "#3fa9ff", pigeon: "#9aa0b0", hen: "#e0a020", rooster: "#d04020", goat: "#b0c070" }[key]);
+    // tür başına farklı sesler: kaçarken tıslama, beslenince mırlama
+    const snd = { catFlee: "hiss", catFed: "purr", catHungry: "cat" }[key] || key;
+    this.sfx.animal(snd, d);
+  }
+
+  /** Oyuncunun yanındaki aç kedi (beslenebilir) */
+  hungryCat(x, z, r = 3.5) {
+    let best = null, bd = r;
+    for (const a of this.list) {
+      if (a.kind !== "cat" || a.fed) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  /** Kediyi besle: mırlar, oturur, başında kalp belirir */
+  feed(a, d = 1) {
+    a.fed = true;
+    a.state = "idle";
+    a.t = 6;
+    a.v = 0;
+    a.cool = 4;
+    a.heart = 4;
+    this.#say(a, "catFed", d, 1.0);
   }
 
   /** bike: {x, z, speed} ya da null; honk: korna çalındı */
@@ -226,7 +294,7 @@ export class Animals {
 
   /** kedi, koyun, ördek: gezin, dur, motordan kaç */
   #walker(a, dt, d, dx, dz, bike, honk) {
-    const fleeR = a.kind === "sheep" ? 9 : a.kind === "duck" ? 10 : 6;
+    const fleeR = a.kind === "sheep" || a.kind === "goat" ? 9 : a.kind === "duck" ? 10 : 6;
     if (bike && ((d < fleeR && bike.speed > 0.8) || (honk && d < 22))) {
       if (a.state !== "flee") {
         a.state = "flee";
@@ -239,8 +307,10 @@ export class Animals {
       a.yaw = Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.3;
     } else if (bike && a.cool <= 0 && d < 12 && Math.random() < dt * 0.15) {
       a.cool = 8 + Math.random() * 6;
-      this.#say(a, a.kind === "cat" ? "cat" : a.kind, d, a.kind === "sheep" ? 1.6 : 1.0);
+      const key = a.kind !== "cat" ? a.kind : !a.fed && bike.speed < 1 && d < 5 ? "catHungry" : a.fed ? "catFed" : "cat";
+      this.#say(a, key, d, a.kind === "sheep" || a.kind === "goat" ? 1.6 : 1.0);
     }
+    if (a.heart > 0) a.heart -= dt;
     if (a.t <= 0) {
       if (a.state === "walk" || a.state === "flee") { a.state = "idle"; a.t = 2 + Math.random() * 5; }
       else {
@@ -252,7 +322,7 @@ export class Animals {
         a.yaw = far ? Math.atan2(hx - a.x, hz - a.z) : a.yaw + (Math.random() - 0.5) * 2.4;
       }
     }
-    const sp = { cat: [0.5, 5.5], sheep: [0.4, 2.6], duck: [0.35, 1.8], dog: [0.9, 4], pigeon: [0.3, 1.5] }[a.kind];
+    const sp = { cat: [0.5, 5.5], sheep: [0.4, 2.6], duck: [0.35, 1.8], dog: [0.9, 4], pigeon: [0.3, 1.5], hen: [0.35, 2.8], goat: [0.5, 3.2] }[a.kind];
     const target = a.state === "flee" ? sp[1] : a.state === "walk" ? sp[0] : 0;
     a.v += (target - a.v) * Math.min(1, dt * 5);
     this.#move(a, dt);
@@ -355,7 +425,7 @@ export class Animals {
     const cam = this.camera;
     const far2 = this.far * this.far;
     const M = this.mesh;
-    const c = { cat: 0, dog: 0, sheep: 0, duck: 0, pigeon: 0, wing: 0 };
+    const c = { cat: 0, dog: 0, sheep: 0, duck: 0, pigeon: 0, wing: 0, hen: 0, goat: 0, heart: 0 };
     for (const a of this.list) {
       if (cam) {
         const ex = a.x - cam.position.x, ez = a.z - cam.position.z;
@@ -365,7 +435,8 @@ export class Animals {
       const bob = moving ? Math.abs(Math.sin(a.phase * 2.2)) * 0.04 * a.size : a.kind === "duck" ? Math.sin(a.phase) * 0.015 : 0;
       let pitch = 0;
       if (a.kind === "pigeon" && a.state !== "fly" && a.state === "idle") pitch = Math.max(0, Math.sin(a.phase * 1.7)) * 0.5; // gagalama
-      if (a.kind === "sheep" && a.state === "idle") pitch = 0.25; // otluyor
+      if ((a.kind === "sheep" || a.kind === "goat") && a.state === "idle") pitch = 0.25; // otluyor
+      if (a.kind === "hen" && a.state === "idle") pitch = Math.max(0, Math.sin(a.phase * 2.3)) * 0.6; // eşeleniyor
       this._e.set(pitch, a.yaw, a.state === "fly" ? Math.sin(a.phase) * 0.2 : 0);
       this._q.setFromEuler(this._e);
       this._p.set(a.x, a.y + bob, a.z);
@@ -375,6 +446,13 @@ export class Animals {
       im.setMatrixAt(c[a.kind], this._m);
       im.setColorAt(c[a.kind], a.color);
       c[a.kind]++;
+      if (a.heart > 0) {
+        // beslenen kedinin başında süzülen kalp
+        this._p.set(a.x, a.y + 0.75 + (4 - a.heart) * 0.12, a.z);
+        this._q.setFromEuler(this._e.set(0, (cam ? Math.atan2(cam.position.x - a.x, cam.position.z - a.z) : 0), 0));
+        this._s.setScalar(Math.min(1, a.heart) * 1.3);
+        M.heart.setMatrixAt(c.heart++, this._m.compose(this._p, this._q, this._s));
+      }
       if (a.kind === "pigeon") {
         const flap = a.state === "fly" ? Math.sin(a.phase * 6) * 0.9 : -0.1;
         const fold = a.state === "fly" ? 1 : 0.35;

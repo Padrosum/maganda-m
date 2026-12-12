@@ -149,6 +149,27 @@ BIKES = {
               (-0.765, .918, .870, .892, .010, .010, 2.0, 2.0)],
         tank_color="p1", livery=[], tail_livery=[("p2", [((0, 0, 0.78), (0, 0.1, -1))])],
     ),
+    # Büyük macera motoru: boxer iki silindir, yüksek cam, gaga, alüminyum çantalar
+    "gs1200": dict(
+        title="GS 1200", wb=1.52, rF=0.34, rR=0.33, rake=26, style="naked", body="mt",
+        exhaust="side", swingarm="single", spokes=(12, "blade", 0.0), engine="twin", eng_w=0.30,
+        p1="#e9eaec", p2="#1d4fa0", p3="#c8102e", wheel="#1a1b1e", fork="#c9a24f", frame="#2a2c30",
+        seat="#1b1b1d", rider=("#3a3f46", "#1f2328", "#e9eaec"), rider_accent="#1d4fa0",
+        tank=[(0.440, .880, .760, .830, .100, .090, 2.4, 2.4),
+              (0.360, 1.000, .720, .860, .230, .180, 3.0, 3.0),
+              (0.230, 1.040, .720, .870, .260, .200, 3.2, 3.2),
+              (0.090, 1.020, .730, .860, .240, .190, 3.0, 3.0),
+              (-0.030, .960, .740, .840, .200, .160, 2.8, 2.8),
+              (-0.120, .900, .750, .820, .140, .110, 2.6, 2.6),
+              (-0.145, .870, .760, .815, .060, .060, 2.4, 2.4)],
+        tail=[(-0.080, .900, .700, .800, .170, .130, 3.0, 3.0),
+              (-0.280, .910, .740, .825, .175, .130, 3.2, 3.2),
+              (-0.480, .930, .790, .860, .160, .115, 3.0, 3.0),
+              (-0.650, .950, .835, .890, .120, .090, 2.8, 2.8),
+              (-0.740, .955, .865, .905, .060, .050, 2.4, 2.4),
+              (-0.765, .948, .885, .910, .015, .015, 2.0, 2.0)],
+        tank_color="p1", livery=[], tail_livery=[("p2", [((0, 0, 0.83), (0, 0.1, -1))])],
+    ),
     "panigale": dict(
         title="Pan*gale V4", wb=1.47, rF=0.30, rR=0.32, rake=24.5, style="sport", body="pani",
         exhaust="under", swingarm="single", spokes=(3, "blade", 0.35), engine="v4", eng_w=0.34,
@@ -624,6 +645,36 @@ def build(bid):
         body.sweep_sec(lev, rrect(0.008, 0.014, 0.003, 1), ALU_B, up=(0, 0, 1))
         empty(f"Peg_{s}", P, parent=root, size=0.04)
         PEG[s] = (P + V((sx * 0.03, -0.10, 0.07)), P + V((sx * 0.02, 0.08, 0.01)))
+
+    if bid == "gs1200":
+        # Boxer silindirler iki yana taşar; üstünde koruma barı
+        for sx in (-1, 1):
+            c0 = V((sx * 0.12, eb.y + 0.12, 0.36))
+            c1 = V((sx * 0.33, eb.y + 0.15, 0.39))
+            body.cyl(c0, c1, 0.068, m=CAST, seg=18)
+            for kk in range(6):  # soğutma kanatları
+                q = c0 + (c1 - c0) * (0.15 + kk * 0.12)
+                body.cyl(q - (c1 - c0).normalized() * 0.006, q + (c1 - c0).normalized() * 0.006, 0.08, m=CAST, seg=18)
+            body.rbox(c1 + V((sx * 0.03, 0, 0.01)), (0.08, 0.17, 0.15), ALU_B, bevel=0.025, segs=2)  # kapak
+            bar = [V((sx * 0.15, eb.y + 0.34, 0.66)), V((sx * 0.40, eb.y + 0.26, 0.52)), V((sx * 0.43, eb.y + 0.12, 0.38)),
+                   V((sx * 0.40, eb.y - 0.02, 0.27)), V((sx * 0.17, eb.y - 0.06, 0.20))]
+            body.sweep(lib.smooth_path(bar, 4), 0.014, CAST, seg=10)
+            # alüminyum yan çantalar
+            pc = V((sx * 0.31, ky(-0.56), 0.64))
+            body.rbox(pc, (0.15, 0.46, 0.38), ALU_B, bevel=0.02, segs=2)
+            body.rbox(pc + V((0, 0, 0.2)), (0.16, 0.47, 0.03), CAST, bevel=0.01)
+            body.rbox(pc + V((-sx * 0.1, 0, 0.0)), (0.05, 0.34, 0.26), CAST, bevel=0.01)  # askı
+        body.rbox((0, ky(-0.86), 1.0), (0.4, 0.36, 0.28), ALU_B, bevel=0.025, segs=2)  # arka çanta
+        body.rbox((0, ky(-0.86), 1.15), (0.41, 0.37, 0.03), CAST, bevel=0.01)
+        # gaga (yüksek ön çamurluk) ve uzun cam
+        body.rbox((0, ky(0.80), 0.74), (0.13, 0.36, 0.05), P1, rot=rx(-18), bevel=0.02, segs=2)
+        body.rbox((0, ky(0.80), 0.755), (0.06, 0.34, 0.03), P2, rot=rx(-18), bevel=0.01, segs=1)
+        body.rbox((0, ky(0.60), 1.08), (0.36, 0.008, 0.36), SMOKE, rot=rx(-28), bevel=0.04, segs=2)
+        body.rbox((0, ky(0.635), 0.93), (0.30, 0.06, 0.08), DARK, rot=rx(-28), bevel=0.02)
+        # depo yanlarında mavi-kırmızı şerit
+        for sx in (-1, 1):
+            body.rbox((sx * 0.245, ky(0.25), 0.80), (0.012, 0.32, 0.04), P2, rot=rx(-8), bevel=0.004, segs=1)
+            body.rbox((sx * 0.245, ky(0.25), 0.755), (0.012, 0.30, 0.025), P3, rot=rx(-8), bevel=0.004, segs=1)
 
     body_ob = body.build("Body", pivot=Matrix.Identity(4), parent=root)
     empty("Taillight", tail_p, parent=body_ob, size=0.05)

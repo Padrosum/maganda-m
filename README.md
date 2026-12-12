@@ -38,6 +38,25 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   kadın ve erkekler (masaüstünde 56, telefonda 30; her gövde parçası tek
   InstancedMesh, bütün kalabalık 7 çizim çağrısı). Kadınların bir kısmı
   "Ben divayım" der; motor hızlı geçerse erkekler "Abi yavaş!" diye seslenir.
+  Masaüstünde 120, telefonda 48 kişi. Motor dururken yanındakiler dedikodu
+  yapar ("Adrian, Ablasını çok seviyor!", "Gerçek Diva Motoriçe'dir!"),
+  hızlı geçince kadınlar "Ayy bu motorcular da yok mu?" der. Replikler
+  tarayıcının Türkçe sesiyle de okunur (`web/src/voice.js`, Web Speech API;
+  Türkçe ses yoksa yalnız balon).
+- **Kaza repliği**: devrilince 1/3 olasılıkla "Ayy Ayy dönemiyorumm!".
+- **Altay**: şehrin adı. Girişlerde mavi "ALTAY" tabelaları; üç köy
+  (Gülbahçe, Pınarbaşı, Kekliktepe) kendi yollarıyla bağlı: arnavut kaldırımlı
+  meydan, çeşme, kahvehane, kiremit çatılı evler, Pınarbaşı'nda cami. Şehir
+  merkezindeki parkta altın motor heykeli, kaidesinde "Bu oyun hayatımdaki en
+  iyi dostum, ablam için yapıldı". Tepe Meydanı'nda dalgalanan Türk bayrağı.
+- **Hayvanlar** (`web/src/animals.js`): kediler (şehirde 36, her köyde 6),
+  köpekler, koyunlar, ördekler, güvercinler; köylerde tavuk, horoz ve keçi.
+  Her türün birkaç ses çeşidi var (yavru miyavı, tıslama, mırlama, uluma,
+  hırlama, kuzu, horoz ötüşü...).
+- **Kedi besleme**: motor dururken ya da yürürken aç bir kedinin yanında
+  G ya da "Kediyi besle": kedi mırlar, başında kalp çıkar, sayaç artar.
+  **10 kedi** doyunca ara sahne (`blender/cutscene.py`): altın heykelin
+  önünde Başkan Adrian tebrik eder ve kurdeleli **İmpala**'yı hediye eder.
   `?nonpc=1` kapatır.
 - **Lülülü**: garajın olduğu arsada dolaşan çizgi film hamam böceği; ara ara
   konuşma balonuyla ve sentezlenmiş "lülülü" sesiyle öter, motor yaklaşınca
@@ -109,6 +128,13 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 | Hay*busa | Hyperbike | uzun ve ağır: düzde çok hızlı, virajda tembel |
 | Chopper | Cruiser | ağır, az yatar, V-twin |
 | ATV 450 | Arazi (ATV) | dört teker, yatmaz; ön tekerler döner, gövde viraja karşı yalpalar; toprakta en az yavaşlayan |
+| GS 1200 🔒 | Macera | boxer iki silindir, yan çantalar; ağır ama dengeli |
+| İmpala 🔒 | Klasik araba | 1960'lar, uzun ve ağır; devrilmez, gövde üç çemberle çarpışır |
+| Cabrio 🔒 | Üstü açık araba | hızlı ve çevik araba |
+
+**Kilitli araçlar:** garajda kilitli araç seçilince kod kutusu çıkar; kod
+`sena` (büyük/küçük harf fark etmez) üçünü de açar. İmpala ayrıca 10 kedi
+besleyince açılır. Kilit `localStorage` (`pmg.unlock.*`) içinde tutulur.
 
 **Geri vites:** dururken fren (S / ↓) basılı tutulunca ~0,5 sn sonra geri
 vites girer (göstergede **R**); fren geri iter, gaz önce frenler, durunca
@@ -364,6 +390,8 @@ yollar (`tools/log.txt`). `pmg.simulate(sn)` oyunu çizmeden hızlı simüle ede
 ./build-assets.sh --preview  # renders/ altına önizlemeler + renders/motorlar.jpg
 blender -b -P blender/sport.py -- mt25   # tek motor
 blender -b -P blender/atv.py             # ATV (assets/atv.glb)
+blender -b -P blender/car_ride.py        # İmpala ve Cabrio (sürülebilir arabalar)
+blender -b -P blender/cutscene.py        # 10 kedi ara sahnesi (impala.glb gerekir)
 blender -b -P blender/scene.py   # vitrin: altı motor başlangıç ızgarasında
 python3 tools/icons.py           # renderlardan web simgeleri ve kapak
 blender blender/pmg_sahne.blend  # sahneyi Blender'da açmak için

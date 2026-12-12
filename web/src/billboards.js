@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Reklam panoları: içerik canvas'ta çizilir (görsel dosya yok).
 // Şovelye Kedi "Motoriçe'ye selam olsun", Belediye Başkanı Adrian Padros
 // kampanyası, oyunun kendi reklamı. Yıkama arsalarının arkasına ve teraslara.

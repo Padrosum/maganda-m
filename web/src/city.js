@@ -1,3 +1,4 @@
+// Adrian Padros, Ablası için canını bile verir.
 // Şehir: bordürlü adalara çarpışma, kameranın binalara girmemesi, arsalar.
 // city.json three.js koordinatlarında: dikdörtgenler [x0, z0, x1, z1].
 
