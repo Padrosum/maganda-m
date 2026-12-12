@@ -46,6 +46,8 @@ export class Grass {
     this.density = mobile ? 4 : 7; // öbek / m² (yakın)
     this.far = 0.25; // uzak halka oranı
     this.max = mobile ? 8000 : 34000;
+    this.base = { R: this.R, near: this.near, density: this.density };
+    this.pending = false;
     this.tris = new Map(); // parça → [üçgen]
     this.cache = new Map(); // parça → Float32Array(8n)
     this.last = new THREE.Vector3(1e9, 0, 0);
@@ -151,11 +153,23 @@ if (iB.w > 0.5 && hh > 0.9) vGC = mix(vec3(0.9, 0.85, 0.75), vec3(0.95, 0.75, 0.
     });
   }
 
+  /** Kalite çarpanı (0..1): yarıçap ve yoğunluk */
+  setQuality(f) {
+    const b = this.base;
+    this.R = b.R * (0.6 + 0.4 * f);
+    this.near = b.near * (0.6 + 0.4 * f);
+    this.density = b.density * f;
+    this.uni.uR.value = this.R;
+    this.cache.clear();
+    this.last.set(1e9, 0, 0);
+  }
+
   /** Parçanın öbekleri (rastgele sırada; ön ek = rastgele alt küme) */
-  chunk(xi, zi) {
+  chunk(xi, zi, budget) {
     const k = xi * 100003 + zi;
     let d = this.cache.get(k);
     if (d) return d;
+    if (budget && budget.n-- <= 0) return null; // bu kare için üretim payı bitti
     const list = this.tris.get(k);
     if (!list) { d = new Float32Array(0); this.cache.set(k, d); return d; }
     const r = rng(k * 7919 + 13);
@@ -207,8 +221,13 @@ if (iB.w > 0.5 && hh > 0.9) vGC = mix(vec3(0.9, 0.85, 0.75), vec3(0.95, 0.75, 0.
       }
     }
     order.sort((p, q) => p[0] - q[0]);
+    // Kare başına en çok 6 yeni parça üret (hızlı giderken takılma olmasın)
+    const budget = { n: 6 };
+    this.pending = false;
     for (const [dist, xi, zi] of order) {
-      const d = this.chunk(xi, zi), total = d.length / 8;
+      const d = this.chunk(xi, zi, budget);
+      if (!d) { this.pending = true; continue; }
+      const total = d.length / 8;
       const f = dist < this.near ? 1 : this.far + (1 - this.far) * Math.max(0, 1 - (dist - this.near) / 8);
       const m = Math.min(Math.ceil(total * f), this.max - n);
       for (let i = 0; i < m; i++) {
@@ -234,6 +253,6 @@ if (iB.w > 0.5 && hh > 0.9) vGC = mix(vec3(0.9, 0.85, 0.75), vec3(0.95, 0.75, 0.
     if (push) this.uni.uPush.value.set(push.x, push.y, push.z, 1.4);
     else this.uni.uPush.value.y = -1e4;
     const dx = cam.x - this.last.x, dz = cam.z - this.last.z;
-    if (dx * dx + dz * dz > 16) this.rebuild(cam);
+    if (this.pending || dx * dx + dz * dz > 16) this.rebuild(cam);
   }
 }

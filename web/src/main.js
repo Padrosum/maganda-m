@@ -130,7 +130,7 @@ scene.add(sky);
 scene.add(new THREE.HemisphereLight("#a0a8e6", "#3a2520", 0.7));
 const sun = new THREE.DirectionalLight("#ffb27c", 2.6);
 sun.castShadow = true;
-const SM = mobile ? 1024 : 4096;
+const SM = mobile ? 1024 : 2048; // 16 m'lik gölge kutusuna 2048 yeter (0,8 cm/teksel)
 sun.shadow.mapSize.set(SM, SM);
 Object.assign(sun.shadow.camera, { left: -8, bottom: -8, right: 8, top: 8, near: 1, far: 120 });
 sun.shadow.radius = 3;
@@ -153,11 +153,14 @@ if (POST && !mobile && !params.has("noao")) {
   gtao = new GTAOPass(scene, camera, 1, 1);
   gtao.output = GTAOPass.OUTPUT.Default;
   gtao.blendIntensity = 0.85;
-  gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 12 });
-  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 8 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
   composer.addPass(gtao);
 }
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.45, 0.95);
+// Hafif parıltı yarım çözünürlükte yeter: dahili ekran kartında birkaç ms kazanç
+const bloomSize = bloom.setSize.bind(bloom);
+bloom.setSize = (w, h) => bloomSize(Math.max(64, Math.round(w * 0.5)), Math.max(64, Math.round(h * 0.5)));
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const setPR = (pr) => { renderer.setPixelRatio(pr); if (POST) composer.setPixelRatio(pr); };
@@ -243,7 +246,11 @@ scene.add(city);
 // Ayrıntılı dokular (açılışta üretilir) ve çimen sapları
 const texReady = params.has("notex") ? Promise.resolve(null)
   : detailCity(city, { mobile, anisotropy: renderer.capabilities.getMaxAnisotropy() }).catch((e) => { console.warn("doku", e); return null; });
-texReady.then((i) => { window.pmgTex = i || { off: true }; });
+texReady.then((i) => {
+  window.pmgTex = i || { off: true };
+  // Yeni gölgelendiriciler sürüşte takılma yapmasın: paralel derle
+  if (i) renderer.compileAsync?.(scene, camera).catch(() => {});
+});
 
 const track = new Track(trackData);
 const cityMap = new City(cityData);
@@ -269,6 +276,64 @@ const animals = new Animals(scene, cityData, cityMap, sfx, crowd.bubbles,
 // Egzoz patlaması, lastik izi/dumanı, toz, kıvılcım, hız çizgileri (?nofx=1 kapatır)
 const grass = params.has("nograss") ? null : new Grass(scene, city, cityMap, { mobile, shadows: !mobile });
 const grassPush = new THREE.Vector3();
+
+// ---------- Grafik kalitesi (masaüstü) ----------
+// Otomatik: kayıtlı kademeden başlar; sürerken FPS 48'in altında kalırsa bir
+// kademe iner ve bunu hatırlar; uzun süre akıcıysa (o oturumda inmemişse) bir
+// kademe çıkar. Telefonun kendi çözünürlük ayarı ayrı.
+const GFX = {
+  high: { pr: Math.min(devicePixelRatio, 2), ao: true, bloom: true, shadow: 2048, grass: 1 },
+  med: { pr: Math.min(devicePixelRatio, 1), ao: false, bloom: true, shadow: 2048, grass: 0.7 },
+  low: { pr: Math.min(devicePixelRatio, 1) * 0.8, ao: false, bloom: false, shadow: 1024, grass: 0.45 },
+};
+const TIERS = ["low", "med", "high"];
+const GFX_NAME = { low: "Düşük", med: "Orta", high: "Yüksek" };
+let gfxPref = GFX[params.get("gfx")] ? params.get("gfx") : store.get("gfx", "auto");
+let gfxTier = gfxPref === "auto" ? (GFX[store.get("gfx.auto")] ? store.get("gfx.auto") : "high") : gfxPref;
+let gfxDropped = false, gfxSlow = 0, gfxFast = 0;
+function applyGfx(t) {
+  if (mobile) return;
+  gfxTier = t;
+  const g = GFX[t];
+  pixelRatio = g.pr;
+  setPR(pixelRatio);
+  if (gtao) gtao.enabled = g.ao;
+  bloom.enabled = g.bloom;
+  if (sun.shadow.mapSize.x !== g.shadow) {
+    sun.shadow.mapSize.set(g.shadow, g.shadow);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  grass?.setQuality(g.grass);
+  for (const el of $("gfx").querySelectorAll("button")) el.setAttribute("aria-checked", String(el.dataset.gfx === gfxPref));
+}
+for (const el of $("gfx").querySelectorAll("button")) {
+  el.addEventListener("click", () => {
+    gfxPref = el.dataset.gfx;
+    store.set("gfx", gfxPref);
+    gfxSlow = gfxFast = 0;
+    applyGfx(gfxPref === "auto" ? (GFX[store.get("gfx.auto")] ? store.get("gfx.auto") : "high") : gfxPref);
+  });
+}
+applyGfx(gfxTier);
+/** 2 sn'lik FPS ölçümüyle otomatik kademe */
+function autoGfx(fps) {
+  if (mobile || gfxPref !== "auto" || mode !== "ride") return;
+  gfxSlow = fps < 48 ? gfxSlow + 1 : 0;
+  gfxFast = fps > 57 ? gfxFast + 1 : 0;
+  const i = TIERS.indexOf(gfxTier);
+  if (gfxSlow >= 2 && i > 0) {
+    gfxDropped = true;
+    store.set("gfx.auto", TIERS[i - 1]);
+    applyGfx(TIERS[i - 1]);
+    toast("Grafik: " + GFX_NAME[gfxTier], "Akıcılık için otomatik düşürüldü (garajdan değiştirebilirsin)");
+    gfxSlow = 0;
+  } else if (gfxFast >= 15 && !gfxDropped && i < TIERS.length - 1) {
+    store.set("gfx.auto", TIERS[i + 1]);
+    applyGfx(TIERS[i + 1]);
+    gfxFast = 0;
+  }
+}
 const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
 let honk = false, hornCool = 0, hudFrame = 0;
@@ -1104,7 +1169,7 @@ renderer.setAnimationLoop((now) => {
       else lowFpsFor = 0;
       if (lowFpsFor >= 2 && pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); setPR(pixelRatio); lowFpsFor = 0; }
       else if (fps > 58 && pixelRatio < MAX_PR) { pixelRatio = Math.min(MAX_PR, pixelRatio + 0.25); setPR(pixelRatio); }
-    }
+    } else autoGfx(fps);
     const info = renderer.info.render;
     report("stat", { fps: +fps.toFixed(1), kmh: Math.round(bike.speed * 3.6), lap, idx: loc?.i, mode,
       calls: info.calls, tris: info.triangles, pr: pixelRatio, bike: currentId });
@@ -1137,7 +1202,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, texReady, startWalk, walk, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   ragdoll, getUp,
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },

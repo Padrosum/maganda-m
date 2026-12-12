@@ -84,6 +84,12 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   yarı inik panjur, balkon, klima, çanak anten, perde/jaluzi/silüetli yanık
   pencereler, akıntı izleri; zemin katta Türkçe tabelalı dükkânlar (bakkal,
   eczane, berber, çay ocağı, döner…), bazıları kepenkli ve grafitili.
+- **Grafik kalitesi** (masaüstü, garajda "Grafik": Oto / Düşük / Orta / Yüksek;
+  `?gfx=low|med|high`): Yüksek ortam gölgelemesi (GTAO) + tam çözünürlük, Orta
+  GTAO'suz ve 1× çözünürlük, Düşük 0,8× çözünürlük, parlamasız, küçük gölge
+  haritası, seyrek çimen. Oto kayıtlı kademeden başlar, sürerken FPS 48'in
+  altında kalırsa bir kademe iner ve hatırlar; uzun süre akıcıysa bir çıkar.
+  Parlama yarım çözünürlükte, gölge haritası 2048.
 - **Çimen** (`web/src/grass.js`, `?nograss=1` kapatır): parklar, refüjler ve
   otlu yamaçlarda kameranın çevresinde sap sap çimen (kuru yamaçta seyrek
   sarı ot, arada çiçek). Rüzgârda dalgalanır, motor ve yürüyen sürücü içinden
