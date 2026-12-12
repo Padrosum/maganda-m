@@ -321,7 +321,7 @@ export class Ground {
       return this.bumpAt(x, z);
     }
     for (const p of this.pads) {
-      if (Math.hypot(x - p.c[0], z - p.c[1]) < p.r) { this.surf = p.kind === "pasture" ? "dirt" : "asphalt"; return p.y; }
+      if (Math.hypot(x - p.c[0], z - p.c[1]) < p.r) { this.surf = p.kind === "pasture" ? "dirt" : p.kind === "village" ? "cobble" : "asphalt"; return p.y; }
     }
     const q = this.nearest(x, z);
     // yol dışı: görünen arazi (eskiden 0'dı: dağda her şey dağın içine düşüyordu)

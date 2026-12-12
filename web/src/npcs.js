@@ -3,14 +3,18 @@
 // InstancedMesh (bütün kalabalık ~7 çizim çağrısı). Bazı kadınlar "Ben divayım"
 // der; motor hızlı geçince ya da korna çalınınca yayalar laf atar.
 import * as THREE from "three";
+import { speak } from "./voice.js";
 
 const CURB = 0.15;
 const SKIN = ["#f1c7a5", "#d9a37a", "#b97f56", "#8a5a3c", "#e8b896"];
 const HAIR = ["#1d1410", "#3b2416", "#6b4423", "#b8863b", "#111", "#7a2e1c"];
 const SHIRT = ["#c0392b", "#2c3e50", "#27ae60", "#f1c40f", "#8e44ad", "#ecf0f1", "#d35400", "#16a085", "#e84393", "#34495e"];
 const PANTS = ["#1f2a3a", "#2d2d2d", "#4a3b2a", "#3b4f6b", "#6b6b6b"];
-const DIVA_LINES = ["Ben divayım!", "Ben divayım, çekil!", "Diva geçiyor!"];
-const MAN_LINES = ["Abi yavaş!", "Maganda mısın kardeşim?", "Oha, ne hız!", "Egzozu delik mi abi?"];
+const DIVA_LINES = ["Ben divayım!", "Ben divayım, çekil!", "Diva geçiyor!", "Gerçek Diva Motoriçe'dir!"];
+const MAN_LINES = ["Abi yavaş!", "Maganda mısın kardeşim?", "Oha, ne hız!", "Egzozu delik mi abi?", "Maganda!"];
+const WOMAN_FAST = ["Ayy bu motorcular da yok mu?", "Maganda!", "Ayy, ödüm koptu!"];
+// motor yanında durunca dedikodu
+const GOSSIP = ["Adrian, Ablasını çok seviyor!", "Gerçek Diva Motoriçe'dir!", "Ben divayım", "Ayy bu motorcular da yok mu?", "Altay'ın en güzel motoru bu mu?"];
 const HONK_W = ["Ben divayım, korna çalma!", "Kibar ol biraz!"];
 const HONK_M = ["Ne var abi?", "Korna mı çaldın bana?", "Sakin ol şampiyon!"];
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
@@ -174,17 +178,25 @@ export class Crowd {
       // laf atma
       if (bike && p.cool <= 0) {
         if (honk && db < 22) {
-          this.bubbles.say(rnd(p.female ? HONK_W : HONK_M), p, 2.05 * p.h, p.female ? "#ff4fa3" : "#3fa9ff");
-          this.sfx?.chatter(db, p.female);
+          const t = rnd(p.female ? HONK_W : HONK_M);
+          this.bubbles.say(t, p, 2.05 * p.h, p.female ? "#ff4fa3" : "#3fa9ff");
+          if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
           p.cool = 6;
         } else if (p.diva && db < 14) {
-          this.bubbles.say(rnd(DIVA_LINES), p, 2.05 * p.h, "#ff4fa3");
-          this.sfx?.chatter(db, true);
+          const t = rnd(DIVA_LINES);
+          this.bubbles.say(t, p, 2.05 * p.h, "#ff4fa3");
+          if (!speak(t, { female: true, d: db })) this.sfx?.chatter(db, true);
           p.cool = 9 + Math.random() * 6;
-        } else if (!p.female && db < 9 && bike.speed > 14) {
-          this.bubbles.say(rnd(MAN_LINES), p, 2.05 * p.h, "#3fa9ff");
-          this.sfx?.chatter(db, false);
+        } else if (db < 9 && bike.speed > 14) {
+          const t = rnd(p.female ? WOMAN_FAST : MAN_LINES);
+          this.bubbles.say(t, p, 2.05 * p.h, p.female ? "#ff4fa3" : "#3fa9ff");
+          if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
           p.cool = 8;
+        } else if (db < 6 && bike.speed < 1.5 && Math.random() < 0.02) {
+          const t = rnd(GOSSIP);
+          this.bubbles.say(t, p, 2.05 * p.h, p.female ? "#ff4fa3" : "#3fa9ff", 3.2);
+          if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
+          p.cool = 14 + Math.random() * 10;
         }
       }
       if (cam) {

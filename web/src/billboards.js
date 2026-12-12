@@ -259,13 +259,83 @@ export function statuePlaques(scene, pads) {
   }
 }
 
-/** Açık arazi tabelası: iki direkli ahşap pano */
-export function offroadSigns(scene, spots) {
+/** İki direkli tabela; draw(g) 512×256 tuvale çizer. spots: {x, y, z, yaw} */
+export function roadSign(scene, spots, draw, { post = "#3b2715", w = 3.0, h = 1.5, glow = 0 } = {}) {
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 256;
   const g = c.getContext("2d");
+  draw(g);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  document.fonts?.ready.then(() => { draw(g); t.needsUpdate = true; });
+  const board = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, emissive: "#fff", emissiveMap: t, emissiveIntensity: glow });
+  const wood = new THREE.MeshStandardMaterial({ color: post, roughness: 0.9 });
+  const postG = new THREE.CylinderGeometry(0.07, 0.08, 2 + h * 0.8 + h / 2, 8);
+  const plane = new THREE.PlaneGeometry(w, h);
+  const back = new THREE.BoxGeometry(w + 0.1, h + 0.1, 0.06);
+  const by = 2 + h * 0.8 - h / 2 + h / 2;
+  for (const s of spots) {
+    const grp = new THREE.Group();
+    grp.position.set(s.x, s.y, s.z);
+    grp.rotation.y = s.yaw;
+    for (const sx of [-w * 0.43, w * 0.43]) {
+      const m = new THREE.Mesh(postG, wood);
+      m.position.set(sx, (2 + h * 0.8 + h / 2) / 2, 0);
+      grp.add(m);
+    }
+    const b = new THREE.Mesh(back, wood);
+    b.position.set(0, by, -0.035);
+    grp.add(b);
+    const f = new THREE.Mesh(plane, board);
+    f.position.set(0, by, 0.001);
+    grp.add(f);
+    scene.add(grp);
+  }
+}
+
+/** Şehir merkezindeki altın motor heykelinin kaidesine iki yüzlü plaket */
+export function goldPlaques(scene, G) {
+  if (!G) return;
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 256;
+  const g = c.getContext("2d");
   const draw = () => {
+    g.fillStyle = "#2a2116";
+    g.fillRect(0, 0, 1024, 256);
+    g.strokeStyle = "#f0c75e";
+    g.lineWidth = 12;
+    g.strokeRect(16, 16, 992, 224);
+    g.fillStyle = "#f6d77c";
+    g.textAlign = "center";
+    fitText(g, "Bu oyun hayatımdaki en iyi dostum,", 512, 112, 900, 66, 700);
+    fitText(g, "ablam için yapıldı", 512, 196, 900, 66, 700);
+  };
+  draw();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  document.fonts?.ready.then(() => { draw(); t.needsUpdate = true; });
+  const mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.35, metalness: 0.5, emissive: "#fff", emissiveMap: t, emissiveIntensity: 0.08 });
+  const [w, d, h] = G.size;
+  const geo = new THREE.PlaneGeometry(w * 0.86, w * 0.86 / 4);
+  for (const side of [1, -1]) {
+    const m = new THREE.Mesh(geo, mat);
+    // kaide yerelinde ±Y (Blender) = three'de dönmüş ±Z yüzü
+    const ox = Math.sin(G.yaw) * 0, oz = d / 2 + 0.012;
+    const lx = 0, lz = side * oz;
+    m.position.set(G.p[0] + lx * Math.cos(G.yaw) + lz * Math.sin(G.yaw) + ox, G.y - h / 2 - 0.12,
+      G.p[1] - lx * Math.sin(G.yaw) + lz * Math.cos(G.yaw));
+    m.rotation.y = G.yaw + (side > 0 ? 0 : Math.PI);
+    scene.add(m);
+  }
+}
+
+/** Açık arazi tabelası: ahşap pano */
+export function offroadSigns(scene, spots) {
+  roadSign(scene, spots, (g) => {
     g.fillStyle = "#5a3a1c";
     g.fillRect(0, 0, 512, 256);
     g.fillStyle = "rgba(0,0,0,.18)";
@@ -281,34 +351,23 @@ export function offroadSigns(scene, spots) {
     g.fillText("Yol dışı serbest · ATV'ye uygun", 256, 172);
     g.font = `500 26px ${FONT}`;
     g.fillText("Ağaçlara ve evlere dikkat", 256, 214);
-  };
-  draw();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  document.fonts?.ready.then(() => { draw(); t.needsUpdate = true; });
-  const board = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 });
-  const wood = new THREE.MeshStandardMaterial({ color: "#3b2715", roughness: 0.9 });
-  const post = new THREE.CylinderGeometry(0.07, 0.08, 3.2, 8);
-  const plane = new THREE.PlaneGeometry(3.0, 1.5);
-  const back = new THREE.BoxGeometry(3.1, 1.6, 0.06);
-  for (const s of spots) {
-    const grp = new THREE.Group();
-    grp.position.set(s.x, s.y, s.z);
-    grp.rotation.y = s.yaw;
-    for (const sx of [-1.3, 1.3]) {
-      const m = new THREE.Mesh(post, wood);
-      m.position.set(sx, 1.6, 0);
-      grp.add(m);
-    }
-    const b = new THREE.Mesh(back, wood);
-    b.position.set(0, 2.35, -0.035);
-    grp.add(b);
-    const f = new THREE.Mesh(plane, board);
-    f.position.set(0, 2.35, 0.001);
-    grp.add(f);
-    scene.add(grp);
-  }
+  });
+}
+
+/** Yerleşim giriş tabelası (Türkiye usulü): mavi zemin, beyaz yazı */
+export function townSigns(scene, spots, name, sub) {
+  roadSign(scene, spots, (g) => {
+    g.fillStyle = "#1f4fa0";
+    g.fillRect(0, 0, 512, 256);
+    g.strokeStyle = "#fff";
+    g.lineWidth = 8;
+    g.strokeRect(12, 12, 488, 232);
+    g.fillStyle = "#fff";
+    g.textAlign = "center";
+    fitText(g, name, 256, 136, 440, 110, 800);
+    g.font = `600 34px ${FONT}`;
+    g.fillText(sub, 256, 204);
+  }, { post: "#8a8f96", w: 2.6, h: 1.3, glow: 0.12 });
 }
 
 // ---------- Panolar ----------
@@ -394,4 +453,70 @@ export function billboardSpots(city) {
   // Dış yollar, tepe meydanı ve çatılar (city.py seçer)
   for (const b of city.boards || []) spots.push({ x: b.p[0], z: b.p[1], y: b.y, yaw: b.yaw, s: b.s, kind: k++ });
   return spots;
+}
+
+/**
+ * Türk bayrağı: kanun ölçüleriyle (G = en; boy 1,5 G; dış ay Ø G/2, merkezi
+ * gönderden G/2; iç ay Ø 0,4 G, merkezi 1/16 G ileride; yıldız Ø G/4, iç ay
+ * dairesinden 1/3 G uzakta, bir ucu göndere bakar). Rüzgârda dalgalanır.
+ * Tepe Meydanı'nın gönderine asılır. Dönüş: update(t).
+ */
+export function turkFlag(scene, pads) {
+  const c = document.createElement("canvas");
+  const G = 512;
+  c.width = G * 1.5;
+  c.height = G;
+  const g = c.getContext("2d");
+  g.fillStyle = "#e30a17";
+  g.fillRect(0, 0, c.width, c.height);
+  const cy = G / 2;
+  g.fillStyle = "#fff";
+  g.beginPath();
+  g.arc(G / 2, cy, G / 4, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#e30a17";
+  g.beginPath();
+  g.arc(G / 2 + G / 16, cy, G / 5, 0, Math.PI * 2);
+  g.fill();
+  // yıldız: çevrel çember Ø G/4, sol kenarı iç ay dairesinin solundan 1/3 G
+  const sx = G / 2 + G / 16 - G / 5 + G / 3 + G / 8, R = G / 8, r = R * 0.382;
+  g.fillStyle = "#fff";
+  g.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = Math.PI + (k * Math.PI) / 5; // ilk uç göndere (sola) bakar
+    const rr = k % 2 ? r : R;
+    g.lineTo(sx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  g.closePath();
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  const W = 2.7, H = 1.8;
+  const geo = new THREE.PlaneGeometry(W, H, 18, 8);
+  geo.translate(W / 2, 0, 0); // gönder kenarı x = 0
+  const base = geo.attributes.position.array.slice();
+  const mat = new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.85 });
+  const flags = [];
+  for (const p of pads) {
+    if (!p.island) continue;
+    const m = new THREE.Mesh(geo, mat);
+    // gönder: city.py'de göbeğin güneydoğu köşesi (Blender c + (ri-1, -(ri-1)))
+    m.position.set(p.c[0] + p.island - 1 + 0.06, p.y + 8.55, p.c[1] + p.island - 1);
+    m.castShadow = true;
+    scene.add(m);
+    flags.push(m);
+  }
+  return (time) => {
+    if (!flags.length) return;
+    const P = geo.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = base[i * 3], y = base[i * 3 + 1];
+      const k = x / W; // gönderden uzaklaştıkça daha çok dalgalanır
+      P.array[i * 3 + 2] = Math.sin(x * 2.6 - time * 6.5 + y * 0.6) * 0.16 * k + Math.sin(x * 5.1 - time * 9) * 0.04 * k;
+      P.array[i * 3 + 1] = y - k * k * 0.12;
+    }
+    P.needsUpdate = true;
+    geo.computeVertexNormals();
+  };
 }
