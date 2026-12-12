@@ -61,7 +61,11 @@ export class Autopilot {
           if (c) { ob.dist = Math.max(0, k * 2 - c.len / 2); ob.speed = c.v; break; }
         }
       }
-      if (ob.dist < 80) vAllow = Math.min(vAllow, Math.sqrt(ob.speed ** 2 + 2 * brk * Math.max(0, ob.dist - 7)));
+      if (ob.dist < 80) {
+        vAllow = Math.min(vAllow, Math.sqrt(ob.speed ** 2 + 2 * brk * Math.max(0, ob.dist - 7)));
+        // Çok yakınsa aradaki boşluğu aç: öndekinden yavaş git, 3 m'de dur
+        if (ob.dist < 7) vAllow = Math.min(vAllow, ob.speed * Math.max(0, Math.min(1, (ob.dist - 3) / 4)));
+      }
       // Kırmızı/sarı ışık: dur çizgisinde duracak kadar fren mesafesi varsa dur
       const sd = this.traffic.stopAhead(p.x, p.z, bike.yaw, 40 + v * 3);
       const need = (v * v) / (2 * brk);

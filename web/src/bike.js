@@ -52,6 +52,11 @@ export class Bike {
 
     this.model.traverse((o) => {
       if (o.isMesh) {
+        // Farlar göz almasın
+        if (/^Lamp_/.test(o.material.name || "") && !o.material.userData.dimmed) {
+          o.material.emissiveIntensity *= 0.45;
+          o.material.userData.dimmed = true;
+        }
         o.castShadow = !o.material.transparent;
         o.receiveShadow = true;
         o.frustumCulled = !o.isSkinnedMesh;

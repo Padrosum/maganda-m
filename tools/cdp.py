@@ -16,6 +16,7 @@ import random
 import socket
 import struct
 import subprocess
+import shutil
 import tempfile
 import time
 import urllib.request
@@ -183,6 +184,9 @@ class Browser:
             self.proc.wait(5)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+            self.proc.wait(5)
+        # Geçici profili sil (her biri ~200 MB; /tmp dolmasın)
+        shutil.rmtree(self.prof, ignore_errors=True)
 
     def __enter__(self):
         return self

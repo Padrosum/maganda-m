@@ -67,7 +67,7 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 #wheelie.danger line, #wheelie.danger #wheelie-dist { stroke: var(--redline); color: var(--redline); }
 #wheelie-dist { font-size: 28px; font-weight: 600; margin-top: -12px; font-variant-numeric: tabular-nums; }
 
-#toast { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); text-align: center;
+#toast { position: fixed; z-index: 25; pointer-events: none; left: 50%; top: 38%; transform: translate(-50%, -50%); text-align: center;
   font-size: 38px; font-weight: 600; text-shadow: 0 3px 16px rgba(0, 0, 0, 0.6); opacity: 0; transition: opacity 0.25s; }
 #toast.show { opacity: 1; }
 #toast small { display: block; font-size: 18px; font-weight: 500; color: var(--dusk); }
@@ -216,4 +216,49 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
   .map-head h2 { font-size: 24px; }
   .map-sub { font-size: 14px; }
   .wash-item { padding: 5px 8px; font-size: 16px; }
+}
+
+.wash-item.view .dot { background: #5fcf72; font-size: 11px; }
+.wash-item.view.on .dot { background: #ff8a2a; }
+
+/* Kir göstergesi ve yıkama çağrısı */
+#dirt-meter { position: absolute; right: var(--pad-r); top: calc(var(--pad-t) + 218px); width: 124px; font-size: 14px;
+  color: var(--dusk); text-align: center; }
+#dirt-meter i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); overflow: hidden; margin-bottom: 3px; }
+#dirt-meter i::after { content: ""; display: block; height: 100%; width: var(--dirt, 0%); background: #8a6a45; }
+#wash-prompt { position: absolute; left: 50%; bottom: calc(var(--pad-b) + 150px); transform: translateX(-50%);
+  pointer-events: auto; padding: 12px 22px; border-radius: 12px; border: 1px solid #3fa9ff; background: rgba(20, 40, 70, 0.85);
+  font-size: 20px; font-weight: 600; }
+#wash-prompt[hidden] { display: none; }
+kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); margin-left: 6px; }
+@media (pointer: coarse) { kbd { display: none; } #dirt-meter { top: calc(var(--pad-t) + 172px); width: 96px; } }
+
+/* Yıkama (FPS) arayüzü */
+#walk { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+#walk[hidden] { display: none; }
+#walk .crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%);
+  border: 2px solid rgba(255,255,255,.8); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+#walk[data-tool="foam"] .crosshair { border-color: #f3f6fa; }
+#walk[data-tool="water"] .crosshair { border-color: #7cc4ff; }
+.walk-top { position: absolute; left: 50%; top: var(--pad-t); transform: translateX(-50%); text-align: center;
+  text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+#walk-tool { font-size: 30px; font-weight: 600; }
+#walk[data-tool="water"] #walk-tool { color: #9fd4ff; }
+#walk-dirt { font-size: 18px; color: var(--chalk); }
+#walk-hint { position: absolute; left: 50%; bottom: calc(var(--pad-b) + 18px); transform: translateX(-50%); font-size: 16px;
+  color: var(--dusk); white-space: nowrap; text-shadow: 0 2px 8px rgba(0,0,0,.6); transition: color .2s; }
+#walk-hint.flash { color: #ff8a2a; }
+#walk-look { position: absolute; right: 0; top: 0; width: 55%; height: 100%; pointer-events: auto; touch-action: none; display: none; }
+#walk-stick { position: absolute; left: calc(var(--pad-l, 24px) + 20px); bottom: calc(var(--pad-b) + 30px); width: 130px; height: 130px;
+  border-radius: 50%; border: 1px solid var(--line); background: rgba(255,255,255,.06); pointer-events: auto; touch-action: none; display: none; }
+#walk-knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.35); }
+.walk-btns { position: absolute; right: var(--pad-r); bottom: calc(var(--pad-b) + 18px); display: flex; gap: 10px; align-items: flex-end; }
+.walk-btns button { pointer-events: auto; padding: 12px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--glass);
+  font-size: 18px; font-weight: 600; touch-action: none; }
+#walk-spray { width: 110px; height: 110px; border-radius: 50%; background: rgba(63,169,255,.35); border-color: #3fa9ff; font-size: 24px; }
+#walk .touch-only { display: none; }
+@media (pointer: coarse) {
+  #walk-look, #walk-stick { display: block; }
+  #walk .touch-only { display: inline-block; }
+  #walk-hint { bottom: auto; top: calc(var(--pad-t) + 70px); }
 }

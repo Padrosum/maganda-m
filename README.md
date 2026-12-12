@@ -1,7 +1,8 @@
 # PMG: Padros' Motor Game
 
-Web tabanlı, mobil öncelikli 3D motosiklet sürüş oyunu: gün batımında akan
-trafikli bir şehir, garajdan seçilen altı motor, ön kaldırma.
+Web tabanlı, mobil öncelikli 3D motosiklet sürüş oyunu: dağlar ve göl
+arasındaki vadide akan trafikli bir şehir, seyir terasları, garajdan seçilen
+altı motor, ön kaldırma, yolda kirlenen motoru inip köpük ve suyla yıkama.
 
 ## Motorlar
 
@@ -81,7 +82,11 @@ Eklemeli klipler `AnimationUtils.makeClipAdditive(clip, 0, Ride)` ile
 `Ride`'ın ilk karesine göre farka çevrilir. Kollar her pozda IK ile elciklere
 oturtulup kareye yazıldı (çalışma anında IK gerekmez).
 
-**city.glb** (~3 MB, ~60 bin üçgen, 25 malzeme): 8×7 ızgara yol ağı (iki
+**city.glb** (~5 MB, ~106 bin üçgen, 37 malzeme): şehrin çevresinde arazi
+(sığ vadi, kuzeyde göl, kaya ve karlı dağlar, 300 ağaç; yakında 12 m, uzakta
+seyrekleşen ızgara), kenar kavşaklardan dış halkayı kesip uçurum üstü
+teraslara (korkuluk, bank, dürbün, lamba) varan üç seyir yolu, arsalarda
+yıkama tentesi, makine ve tabela; 8×7 ızgara yol ağı (iki
 şeritli sokaklar 50 km/s; x=50 ve y=20'de refüjlü, yön başına iki şeritli
 bulvarlar 70 km/s), birkaç kapatılmış sokakla T kavşaklar, 41 bordürlü ada
 (köşeleri yuvarlatılmış), 344 bina, sinyalize kavşaklar, sokak lambası, ağaç,
@@ -93,7 +98,8 @@ motor yıkama yerleri buraya gelecek.
 `roads`, şerit grafiği `segs` (`pts`, `next`, `speed`, kavşağa varanlarda
 `node`/`approach`, bağlantılarda `turn`), `nodes` (ışık kolları ve faz
 kayması), `signals` (ışık başları), `lots` (`rect`, `center`, `entry`, `yaw`),
-`bounds`.
+`bounds`, `map_bounds`, `views` (teraslar), `lake`, `terrain` (harita için
+72×72 yükselti ızgarası); `lots` öğelerinde `machine`.
 
 **cars.glb** (~0,6 MB, araç başına ~5-6 bin üçgen): `Car_<tür>` kökleri;
 `Car_Paint` örnek başına renklenir, far/stop/taksi lambası malzemeleri oyunda
@@ -129,16 +135,28 @@ yatay kaydır; başparmak menzili aşılınca merkez onu izler), *Düğme* (iki 
 düğmesi), *Eğim* (telefonu direksiyon gibi çevir). Sağda Fren ve Gaz; Gaz'a
 basılıyken başparmağı yukarı kaydırmak ön kaldırır (ne kadar yukarı, o kadar).
 Titreşim: vites, yere iniş, çarpma, devrilme. Klavye: ← → / A D dön, ↑ / W
-gaz, ↓ / S fren, boşluk ön kaldır, M harita, R baştan, Esc duraklat; garajda ← → motor
+gaz, ↓ / S fren, boşluk ön kaldır, M harita, E yıkamada in, R baştan, Esc duraklat; garajda ← → motor
 değiştirir, Enter sürer.
 
-**Harita ve yıkama noktaları.** 8 boş arsa motor yıkama noktası olarak
-işaretli (mavi damla; yıkamanın kendisi henüz yok). Büyük harita M tuşuyla,
+**Harita.** 8 motor yıkama yeri (mavi damla) ve 3 seyir terası (yeşil dağ:
+Göl Terası, Doğu Yamacı, Dağ Terası) işaretli. Büyük harita M tuşuyla,
 üstteki harita düğmesiyle ya da küçük haritaya dokununca açılır; açıkken oyun
 durur. Haritada bir noktaya ya da listedeki satıra dokununca o nokta hedef
 olur (turuncu): küçük harita kenarında yön oku ve mesafe çıkar, şehirde
 noktaların üstünde damla işareti durur. Hedefe girince "Vardın" yazar.
-*En yakın yıkama* en yakını seçer. M ya da Esc kapatır.
+*En yakın yıkama* / *En yakın teras* en yakını seçer. M ya da Esc kapatır.
+
+**Kirlenme ve yıkama.** Motor sürdükçe kirlenir: tekerlekler, egzoz ve alt
+gövde daha hızlı (`web/src/dirt.js`, köşe noktası başına kir/köpük/ıslaklık;
+gölgelendirici lekeli çamur, köpük kabarcığı ve ıslak parlaklık çizer, kir
+cilayı söndürür). Sağ üstteki çubuk kiri gösterir. Bir yıkama yerinde durunca
+*Motordan in* (E) çıkar: sürücü iner, motor tentenin altına park eder, oyun
+birinci şahsa geçer (`web/src/walk.js`). Önce **köpük** sık, sonra **su** ile
+durula; köpüksüz su az temizler, akan su isabetin altını da durular.
+Masaüstü: WASD yürü, fare bak (tıklayınca imleç kilitlenir), sol tık sık,
+Q / 1 / 2 / tekerlek araç değiştir, E motora bin. Dokunmatik: solda yürüme
+çubuğu, sağ yarıda sürükleyerek bak, Sık / Köpük-Su / Motora bin düğmeleri.
+Temizlik %100 olunca "Pırıl pırıl" çıkar.
 
 **Şehir.** Tur rotası zorunlu değil: bütün sokaklarda serbestçe sürülür.
 Tur, başlangıç çizgisi rota üstündeyken ileri geçilince sayılır. Sağ üstteki

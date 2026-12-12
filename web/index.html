@@ -34,6 +34,8 @@
         <div id="best"></div>
       </div>
       <canvas id="minimap" width="160" height="160"></canvas>
+      <div id="dirt-meter" title="Motorun kiri"><i></i><span>Kir %0</span></div>
+      <button id="wash-prompt" hidden>Motordan in, yıka <kbd>E</kbd></button>
       <div id="wheelie" hidden>
         <svg viewBox="0 0 200 110" aria-hidden="true">
           <path class="track" d="M20 100 A80 80 0 0 1 180 100" />
@@ -42,8 +44,9 @@
         </svg>
         <div id="wheelie-dist">0 m</div>
       </div>
-      <div id="toast" role="status" aria-live="polite"></div>
     </div>
+
+    <div id="toast" role="status" aria-live="polite"></div>
 
     <div id="touch" hidden>
       <div id="steer-zone"><div id="steer-knob"></div><div class="hint">Dönmek için sağa sola kaydır</div></div>
@@ -101,14 +104,31 @@
           <h2>Harita</h2>
           <button id="map-close" class="chip" aria-label="Haritayı kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="map-sub">Motor yıkama noktaları. Birine dokun, hedef olsun.</p>
+        <p class="map-sub">Yıkama yerleri ve seyir terasları. Birine dokun, hedef olsun.</p>
         <div class="wash-list"></div>
         <div class="map-actions">
           <button id="map-nearest" class="primary">En yakın yıkama</button>
+          <button id="map-view">En yakın teras</button>
           <button id="map-clear">Hedefi kaldır</button>
         </div>
         <p class="keys map-keys">M ya da Esc kapatır</p>
       </aside>
+    </div>
+
+    <div id="walk" hidden data-tool="foam">
+      <div class="crosshair" aria-hidden="true"></div>
+      <div class="walk-top">
+        <div id="walk-tool">Köpük</div>
+        <div id="walk-dirt">Temizlik %0</div>
+      </div>
+      <div id="walk-hint"></div>
+      <div id="walk-look"></div>
+      <div id="walk-stick"><div id="walk-knob"></div></div>
+      <div class="walk-btns">
+        <button id="walk-toolbtn" class="touch-only">Köpük / Su</button>
+        <button id="walk-spray" class="touch-only">Sık</button>
+        <button id="walk-exit">Motora bin <kbd>E</kbd></button>
+      </div>
     </div>
 
     <div id="loading"><span class="wordmark">PMG</span><div id="load-text">Yükleniyor</div></div>
