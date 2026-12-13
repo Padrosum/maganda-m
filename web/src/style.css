@@ -116,6 +116,14 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 .brand { grid-column: 1; display: flex; align-items: center; gap: 12px; }
 .brand .wordmark { font-size: 34px; font-weight: 800; color: #111; background: var(--sodium); padding: 0 12px; line-height: 1.15; }
 .brand .sub { font-size: 22px; color: var(--chalk); font-weight: 600; letter-spacing: 0.04em; }
+/* Sağ üst: motor künyesi ve bağış */
+.credits { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; display: flex; align-items: center; gap: 14px; }
+.credits a { color: var(--dusk); text-decoration: none; font-size: 16px; }
+.credits .made b, .load-made b { color: var(--chalk); font-weight: 700; letter-spacing: 0.02em; }
+.credits .made:hover { color: var(--chalk); }
+.credits .coffee { color: #111; background: var(--sodium); font-weight: 700; font-size: 18px; padding: 6px 14px; border-radius: 6px; }
+.credits .coffee:hover { filter: brightness(1.08); }
+body.narrow .credits .made { display: none; }
 /* Türk plakası: mavi TR şeridi + siyah harfler */
 .plate { display: inline-flex; align-items: stretch; height: 30px; background: #f4f4f0; color: #111; border: 2px solid #111;
   border-radius: 4px; font-weight: 700; font-size: 20px; letter-spacing: 0.06em; padding-right: 8px; overflow: hidden; line-height: 26px;
@@ -190,6 +198,9 @@ body.short #wheelie-dist { font-size: 21px; margin-top: -8px; }
 .sheet h2 { margin: 0 0 8px; font-size: 50px; font-weight: 700; transform: skewX(-6deg); }
 .sheet button:not(.primary) { background: none; border: 0; padding: 6px 0; font-size: 21px; color: var(--chalk);
   border-bottom: 1px solid var(--line); }
+.sheet-link { margin-top: 10px; font-size: 18px; color: var(--sodium); text-decoration: none; }
+.sheet-link:hover { text-decoration: underline; }
+.load-made { margin-top: 6px; font-size: 16px; color: var(--dusk); }
 #loading { position: fixed; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 8px;
   background: linear-gradient(90deg, rgba(12, 12, 14, 0.9), rgba(12, 12, 14, 0.45)), url("../cover.jpg") center / cover, #111214;
   transition: opacity 0.5s; }
