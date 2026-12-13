@@ -9,6 +9,7 @@ const GREET = ["Hoş geldin abi!", "Buz gibi bira var!", "Kara Panter Tekel, 7/2
 const IDLE_LINES = ["Buz gibi bira var!", "Tekelimiz 7/24 açık abi!", "Soğuk bir şey verelim mi abi?"];
 const HONK_LINES = ["Hoş geldin abi, kornaya basma gel!", "Buz gibi bira var, çek kenara!"];
 const BYE_LINES = ["İçtiysen sürme abi!", "İyi yolculuklar abi, içtiysen sürme!"];
+const INSIDE_LINES = ["Hoş geldin abi, içeri buyur!", "Bak abi, dondurma da var!", "Kuruyemiş taze abi, ada reyonunda!", "Maçı izliyoruz abi, otur bir çay iç!"];
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 
 export class Tekel {
@@ -115,6 +116,21 @@ export class Tekel {
     }
 
     if (!bike) return;
+
+    // dükkânın içinde mi (yürürken girilir)
+    const dx = bike.x - this.obj.position.x, dz = bike.z - this.obj.position.z;
+    const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
+    const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    const inside = Math.abs(lx) < 5.6 && lz > 0.35 && lz < 8.3;
+    if (inside && !this.inside && this.cool <= 3) {
+      this.bubbles?.say(this.greetIn ? rnd(INSIDE_LINES) : INSIDE_LINES[0], this.pos, 1.95, GOLD, 3.2);
+      this.sfx?.panther(d);
+      this.wave = 2.6;
+      this.greetIn = true;
+      this.cool = 6;
+    }
+    this.inside = inside;
+    if (inside) return;
 
     const nowNear = d < 21;
     if (honk && d < 28 && this.cool <= 0.5) {

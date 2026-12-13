@@ -490,6 +490,7 @@ function runOver(ped, vx, vz, speed) {
   kick = Math.max(kick, 0.8 + speed / 25);
   crowd.scare(ped.x, ped.z);
   runOvers++;
+  if (runOvers === 5) setTimeout(() => playCutscene("aglama"), 2600);
   toast(runOvers === 1 ? "Yaya ezdin!" : `${runOvers}. yaya!`, bike.car ? "Maganda!" : "Yavaşla, kendin de uçarsın");
   report("runover", { v: +speed.toFixed(1), n: runOvers });
 }
@@ -720,11 +721,48 @@ const CUT_LINES = [
   [11.2, "Başkan Adrian", "Bu İmpala artık senin! Garajda seni bekliyor."],
 ];
 // 10 kedi doymuş ama ara sahne izlenmemişse (sayfa yenilendi, sahne kaçtı) sürüşe çıkınca oynar
-let cut = null, cutPending = catsFed >= CAT_GOAL && !store.get("unlock.impala"), cutSkip = false;
-async function playCutscene() {
+/** Beş yaya ezilince: Başkan Adrian makam odasında Motoriçe'si için ağlar (blender/cutscene_office.py) */
+const OFFICE_LINES = [
+  [0.4, "Başkan Adrian", "Beş... Beş can, Altay'ın kaldırımlarında..."],
+  [3.6, "Başkan Adrian", "Ya Motoriçe'm de o kaldırımda yürüyor olsaydı?"],
+  [7.2, "Başkan Adrian", "Motoriçe'm... Bu şehri senin için kurdum ben..."],
+  [10.8, "Başkan Adrian", "Yavaş sür evladım... Yavaş sür."],
+  [13.4, "Başkan Adrian", "Altay'ın yayaları kimsesiz değil!"],
+];
+const CUTS = {
+  odul: {
+    url: "./assets/cutscene.glb", lines: CUT_LINES,
+    place(root) {
+      const G = cityData.gold_statue;
+      root.position.set(G.p[0], G.y - 2.4, G.p[1]);
+      root.rotation.y = G.yaw;
+    },
+    done() {
+      store.set("unlock.impala", 1);
+      renderGarage();
+      toast("İmpala senin!", "Garaja dön, İmpala'yı seç ve sür");
+    },
+  },
+  aglama: {
+    url: "./assets/cutscene_office.glb", lines: OFFICE_LINES,
+    // kapalı oda: şehrin çok uzağında (gölge kamerasının dışında), kendi ışığıyla
+    place(root) {
+      root.position.set(3000, 0, 3000);
+      for (const [x, y, z, i] of [[0, 2.9, -1, 7], [0, 2.9, -3.4, 4], [0.4, 1.9, 0.6, 1.5]]) {
+        const l = new THREE.PointLight("#ffe7c4", i, 14, 2);
+        l.position.set(x, y, z);
+        root.add(l);
+      }
+    },
+    done() { toast("Başkan Adrian çok üzgün", "Yayalara dikkat et, yavaş sür"); },
+  },
+};
+let cut = null, cutPending = catsFed >= CAT_GOAL && !store.get("unlock.impala") ? "odul" : null, cutSkip = false;
+async function playCutscene(id = "odul") {
   if (cut) return;
-  if (mode !== "ride" || bike.crashed) { cutPending = true; return; } // yürürken: motora binince başlar
-  cutPending = false;
+  if (mode !== "ride" || bike.crashed) { cutPending = id; return; } // yürürken: motora binince başlar
+  cutPending = null;
+  const C = CUTS[id];
   const prev = mode;
   mode = "cutscene";
   input.release();
@@ -736,11 +774,9 @@ async function playCutscene() {
   $("cut-sub").textContent = "";
   $("toast").classList.remove("show");
   toastTimer = 0;
-  const gltf = await load("./assets/cutscene.glb");
+  const gltf = await load(C.url);
   const root = gltf.scene;
-  const G = cityData.gold_statue;
-  root.position.set(G.p[0], G.y - 2.4, G.p[1]);
-  root.rotation.y = G.yaw;
+  C.place(root);
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   scene.add(root);
   const mixer = new THREE.AnimationMixer(root);
@@ -758,7 +794,7 @@ async function playCutscene() {
   if (camObj) camera.fov = camObj.fov;
   camera.updateProjectionMatrix();
   bike.object.visible = false;
-  cut = { mixer, t: 0, dur, line: -1, root, camObj, fov0, prev };
+  cut = { mixer, t: 0, dur, line: -1, root, camObj, fov0, prev, C };
   engine.suspend(true);
   if (cutSkip) endCutscene();
 }
@@ -771,10 +807,11 @@ function updateCutscene(dt) {
     cut.camObj.matrixWorld.decompose(camera.position, camera.quaternion, tmp);
     camPos.copy(camera.position);
   }
-  const i = CUT_LINES.findLastIndex((l) => cut.t >= l[0]);
+  const L = cut.C.lines;
+  const i = L.findLastIndex((l) => cut.t >= l[0]);
   if (i !== cut.line) {
     cut.line = i;
-    const [, who, text] = CUT_LINES[i] || [];
+    const [, who, text] = L[i] || [];
     if (text) {
       $("cut-sub").innerHTML = `<b>${who}:</b> ${text}`;
       speak(text, { force: true, rate: 1.0, pitch: 0.9 });
@@ -793,15 +830,14 @@ function endCutscene() {
   $("cutscene").hidden = true;
   $("hud").hidden = false;
   $("touch").hidden = !mobile;
+  const C = cut.C;
   cut = null;
   mode = "ride";
   renderHp();
   engine.suspend(false);
-  store.set("unlock.impala", 1);
-  renderGarage();
   placeCamera(0, true);
-  toast("İmpala senin!", "Garaja dön, İmpala'yı seç ve sür");
-  report("cutscene", { done: true });
+  C.done();
+  report("cutscene", { done: true, url: C.url });
 }
 $("cut-skip").addEventListener("click", endCutscene);
 
@@ -1551,7 +1587,7 @@ function step(dt) {
   if (mode === "ride") {
     checkPois();
     checkCats();
-    if (cutPending && !bike.crashed) playCutscene();
+    if (cutPending && !bike.crashed && !dead) playCutscene(cutPending);
     // toprak yolda motor çok daha çabuk kirlenir
     dirtOf().ride(dt, bike.speed * (surface === "dirt" ? 4 : 1));
   }
@@ -1735,7 +1771,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, feedCat, playCutscene, endCutscene, get cut() { return cut; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   radio, cycleRadio, ragdoll, getUp, blood, corpses, hurt, runOver,
   get hp() { return hp; }, set hp(v) { hp = v; renderHp(); }, get dead() { return dead; }, get runOvers() { return runOvers; },

@@ -420,6 +420,21 @@ class _Null(Builder):
 
 
 # Kara Panter Tekel: başlangıç bulvarının (y=20) güney adasında, oyuncunun sağında
+# Kara Panter Tekel'in çarpışma kutuları, dükkân yerel çerçevesinde (x: cephe boyunca,
+# y: cepheden içeri negatif). Kapı x 2.25..4.15 açık kalır.
+TEKEL_WALLS = [
+    (-6.0, -9.0, 6.0, -8.3),     # arka duvar ve raflar
+    (-6.0, -9.0, -5.6, 0.05),    # sol duvar
+    (5.6, -9.0, 6.0, 0.05),      # sağ duvar
+    (-6.0, -0.35, 2.25, 0.05),   # cephe, kapının solu
+    (4.15, -0.35, 6.0, 0.05),    # cephe, kapının sağı
+    (-5.6, -8.3, -1.55, -2.85),  # tezgâh ve arkası (Panter'in yeri)
+    (4.85, -6.15, 5.6, -1.45),   # buzdolapları
+    (0.75, -1.5, 2.05, -0.9),    # cips standı
+    (0.55, -5.4, 3.05, -4.6),    # ada reyonu
+    (3.9, -7.8, 5.6, -7.0),      # dondurma dolabı
+    (-1.25, -0.9, -0.35, -0.5),  # gazete standı
+]
 TEKEL_AT = (-170.0, BLVD_Y - BV_HW - SW - 5.0)
 TEKEL_SLOT = None
 
@@ -665,7 +680,10 @@ for x0, y0, x1, y1, kind in BLOCKS:
                     "wall": (tx - 6.0, ty - 9.0, tx + 6.0, ty),
                     "rect": (tx - 9.0, ty - 9.0, tx + 11.0, y1 + 10.0),
                 }
-                WALLS.append(TEKEL_SLOT["wall"])
+                # içine girilebilir: dış duvarlar kapı boşluğu bırakır, içerideki
+                # tezgâh/raf/dolaplar ayrı engeller (blender/tekel.py yerleşimi)
+                for r_ in TEKEL_WALLS:
+                    WALLS.append((tx + r_[0], ty + r_[1], tx + r_[2], ty + r_[3]))
             if not skip:
                 WALLS.append((px0, py0, px1, py1))
             if not skip and not outer and 9 < h < 32:  # çatı panosu adayı: caddeye bakan bina
