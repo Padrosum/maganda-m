@@ -70,7 +70,8 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   Her türün birkaç ses çeşidi var (yavru miyavı, tıslama, mırlama, uluma,
   hırlama, kuzu, horoz ötüşü...).
 - **Kedi besleme**: motor dururken ya da yürürken aç bir kedinin yanında
-  G ya da "Kediyi besle": kedi mırlar, başında kalp çıkar, sayaç artar.
+  G ya da "Kediyi besle" (telefonda ortada beliren turuncu 🐱 Besle düğmesi):
+  kedi mırlar, başında kalp çıkar, sayaç artar.
   **10 kedi** doyunca ara sahne (`blender/cutscene.py`): altın heykelin
   önünde Başkan Adrian tebrik eder ve kurdeleli **İmpala**'yı hediye eder.
   Sahne kaçarsa (sayfa yenilendi, sayaç 10'u geçti) sürüşe çıkınca oynar.

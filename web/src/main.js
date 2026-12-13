@@ -419,6 +419,7 @@ function hurt(n) {
 /** Ölüm: sürerken kaza ragdoll'u, yürürken kendi gövden yere yığılır */
 function die() {
   dead = { t: 0, body: null, from: mode };
+  hideFeed();
   $("dead").hidden = false;
   $("crash-prompt").hidden = true;
   input.release();
@@ -693,12 +694,18 @@ function checkCats() {
   const at = mode === "walk" ? walk.pos : bike.object.position;
   feedTarget = live ? animals.hungryCat(at.x, at.z, mode === "walk" ? 2.8 : 4) : null;
   $("feed-prompt").hidden = !feedTarget;
+  $("feed-touch").hidden = !feedTarget;
+}
+function hideFeed() {
+  feedTarget = null;
+  $("feed-prompt").hidden = $("feed-touch").hidden = true;
 }
 function feedCat() {
   if (!feedTarget) return;
   animals.feed(feedTarget);
   feedTarget = null;
   $("feed-prompt").hidden = true;
+  $("feed-touch").hidden = true;
   catsFed++;
   store.set("cats.fed", catsFed);
   renderCatMeter(true);
@@ -710,6 +717,7 @@ function feedCat() {
   else toast("Kedi doydu", `Bugüne kadar ${catsFed} kedi`);
 }
 $("feed-prompt").addEventListener("click", feedCat);
+$("feed-touch").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); feedCat(); });
 
 /** Ara sahne (Blender: blender/cutscene.py): altın motor heykelinin meydanında
  *  Başkan Adrian tebrik eder, kurdeleli İmpala'yı verir. */
@@ -769,6 +777,7 @@ async function playCutscene(id = "odul") {
   $("hud").hidden = true;
   $("touch").hidden = true;
   $("feed-prompt").hidden = true;
+  $("feed-touch").hidden = true;
   $("hp-meter").hidden = true;
   $("cutscene").hidden = false;
   $("cut-sub").textContent = "";
@@ -1243,6 +1252,7 @@ function startRide() {
 }
 function toGarage() {
   ragdoll.stop();
+  hideFeed();
   $("crash-prompt").hidden = true;
   mode = "garage";
   $("garage").hidden = false;
@@ -1257,6 +1267,7 @@ function toGarage() {
 function pause(on) {
   if (on && mode !== "ride") return;
   if (!on && mode !== "paused") return;
+  hideFeed();
   mode = on ? "paused" : "ride";
   if (on) hush();
   $("pause-menu").hidden = !on;
