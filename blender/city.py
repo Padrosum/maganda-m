@@ -1664,10 +1664,17 @@ def disc(b, c, r, z, m, n=48):
 
 def pad_openings(P):
     out = []
+    cx, cy, r = P["c"].x, P["c"].y, P["r"]
     for R in RIBBONS:
-        for p in (R["pts"][0], R["pts"][-1]):
-            if math.hypot(p.x - P["c"].x, p.y - P["c"].y) < P["r"] + 4:
-                out.append((math.atan2(p.y - P["c"].y, p.x - P["c"].x), math.asin(min(1, (R["hw"] + 1.2) / P["r"]))))
+        for pts in (R["pts"], R["pts"][::-1]):
+            p = pts[0]
+            if math.hypot(p.x - cx, p.y - cy) >= r + 4:
+                continue
+            # yol meydanın ortasında bitiyorsa (köy yolları) yön, yolun çemberi
+            # kestiği yerden alınır; yoksa atan2(0, 0) = 0 yanlış yönü verir
+            if math.hypot(p.x - cx, p.y - cy) < r * 0.5:
+                p = next((q for q in pts if math.hypot(q.x - cx, q.y - cy) > r), pts[-1])
+            out.append((math.atan2(p.y - cy, p.x - cx), math.asin(min(1, (R["hw"] + 1.2) / r))))
     return out
 
 

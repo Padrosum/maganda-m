@@ -36,6 +36,11 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   sürükle: kamera motorun çevresinde döner ve eğilir; fare tekerleği ya da iki
   parmak yakınlaştırır. Bırakıp sürünce 2,5 sn sonra arkaya döner, motor
   dururken açı kalır. Çift tıklama / çift dokunma ya da C sıfırlar.
+- **Radyo**: Q tuşu ya da göstergedeki radyo düğmesi istasyon değiştirir
+  (Altay Rock FM "Kordon'da Gaz", Kordon Soft "Gün Batımı", Gece Yolu FM
+  "Gece Yolu", sonra kapalı). Üç şarkı da `web/src/radio.js` içinde notalarıyla
+  bestelendi ve WebAudio ile anında sentezlenir; ses dosyası ve telif yok.
+  Yürürken radyo uzaktan duyulur, ara sahnede susar; son istasyon hatırlanır.
 - **Korna**: H tuşu ya da göstergedeki korna düğmesi. Yakındaki yayalar laf
   atar, hamam böceği "Lülülü" diye cevap verir.
 - **Yayalar** (`web/src/npcs.js`): kaldırımlarda blok çevresinde yürüyen
@@ -48,6 +53,13 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   tarayıcının Türkçe sesiyle de okunur (`web/src/voice.js`, Web Speech API;
   Türkçe ses yoksa yalnız balon).
 - **Kaza repliği**: devrilince 1/3 olasılıkla "Ayy Ayy dönemiyorumm!".
+- **Yaya ezme, kan ve can** (Maganda: Kaos'tan): kaldırımdaki yayaya çarpınca
+  eklemli gövdesi ragdoll olup savrulur, kan fışkırır, yerde leke ve cesedin
+  altında kan gölü kalır; çevredekiler çığlık atıp kaçar. Hızlı motorla çarpan
+  sürücü de uçabilir. Sol üstte can çubuğu: kaza, araba darbesi ve yürürken
+  trafiğe kapılmak can götürür, 6 sn hasarsız kalınca dolar. Can biterse
+  "BAYILDIN", ambulans seni motorun yanında ayağa kaldırır. `?nogore=1` kanı
+  kapatır.
 - **Altay**: şehrin adı. Girişlerde mavi "ALTAY" tabelaları; üç köy
   (Gülbahçe, Pınarbaşı, Kekliktepe) kendi yollarıyla bağlı: arnavut kaldırımlı
   meydan, çeşme, kahvehane, kiremit çatılı evler, Pınarbaşı'nda cami. Şehir
