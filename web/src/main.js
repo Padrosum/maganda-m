@@ -215,12 +215,13 @@ const loadBike = (id, track = false) => {
 };
 
 let currentId = byId[params.get("bike")] ? params.get("bike") : byId[store.get("bike")] ? store.get("bike") : "zx6r";
-const [cityGltf, trackData, cityData, carsGltf, tekelGltf] = await Promise.all([
+const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf] = await Promise.all([
   load("./assets/city.glb", true),
   fetch("./assets/track.json").then((r) => r.json()),
   fetch("./assets/city.json").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
+  load("./assets/billboard_abla.glb", true),
   loadBike(currentId, true),
 ]);
 
@@ -268,6 +269,9 @@ texReady.then((i) => {
   if (i) renderer.compileAsync?.(scene, camera).catch(() => {});
 });
 
+// Blender reklam panosu ("Ablası da Adrian'ı çok seviyor"): başlangıç bulvarında, Kara Panter Tekel'in hemen doğusunda
+const ABLA_BOARD = { x: -151.4, y: 0.15, z: -5.6, yaw: 0.62 };
+cityData.walls = [...(cityData.walls || []), [ABLA_BOARD.x - 2.3, ABLA_BOARD.z - 1.3, ABLA_BOARD.x + 2.3, ABLA_BOARD.z + 1.3]];
 const track = new Track(trackData);
 const cityMap = new City(cityData);
 const CAR_COUNT = params.has("notraffic") ? 0 : +params.get("traffic") || (mobile ? 55 : 85);
@@ -383,6 +387,17 @@ function autoGfx(fps) {
 }
 const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
+const ablaBoard = ablaBoardGltf.scene;
+ablaBoard.position.set(ABLA_BOARD.x, ABLA_BOARD.y, ABLA_BOARD.z);
+ablaBoard.rotation.y = ABLA_BOARD.yaw;
+ablaBoard.traverse((o) => {
+  if (!o.isMesh) return;
+  o.castShadow = !mobile;
+  o.receiveShadow = true;
+});
+ablaBoard.updateMatrixWorld(true);
+ablaBoard.traverse((o) => { o.matrixAutoUpdate = false; });
+scene.add(ablaBoard);
 // ---------- Yaya ezme, kan ve can (PCG'den) ----------
 // Adrian Padros, Ablası için canını bile verir.
 const GORE = !params.has("nogore");
@@ -1175,8 +1190,10 @@ function renderGarage() {
   if (bw > 0) rec.push(`en uzun ön kaldırma ${Math.round(bw)} m`);
   $("bike-best").textContent = rec.length ? rec.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Bu motorla henüz tur atmadın";
   for (const el of $("bike-list").children) {
-    el.setAttribute("aria-current", String(el.dataset.id === b.id));
+    const active = el.dataset.id === b.id;
+    el.setAttribute("aria-current", String(active));
     el.classList.toggle("locked", isLocked(byId[el.dataset.id], store));
+    if (active) el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
   const locked = isLocked(b, store);
   $("unlock").hidden = !locked;

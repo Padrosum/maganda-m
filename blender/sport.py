@@ -237,6 +237,84 @@ BIKES = {
         livery=[("p2", [((0, 0.0, 0.55), (0, 0.30, -1))])],
         tail_livery=[("p2", [((0, 0, 0.84), (0, 0.0, -1))])],
     ),
+    # MT-07: kaslı çıplak sokak motoru, tek göz projektör + kanat DRL, cyan jant
+    "mt07": dict(
+        title="M*-07", wb=1.40, rF=0.295, rR=0.31, rake=24.5, style="naked", body="mt07",
+        exhaust="stubby", swingarm="double", spokes=(5, "y", 0.15), engine="twin", eng_w=0.38,
+        p1="#1e222a", p2="#00c4d4", p3="#323842", wheel="#00c4d4", fork="#1f2126", frame="#24272d",
+        seat="#161618", rider=("#191c22", "#1c222e", "#00c4d4"), rider_accent="#00c4d4",
+        tank=[(0.450, .845, .740, .805, .095, .085, 2.5, 2.5),
+              (0.365, .965, .700, .835, .215, .165, 3.1, 3.0),
+              (0.235, 1.005, .700, .850, .238, .178, 3.3, 3.2),
+              (0.095, .980, .710, .835, .218, .168, 3.1, 3.0),
+              (-0.030, .920, .720, .808, .178, .145, 2.8, 2.8),
+              (-0.120, .865, .732, .790, .122, .102, 2.6, 2.6),
+              (-0.145, .830, .742, .784, .052, .052, 2.4, 2.4)],
+        tail=[(-0.080, .845, .665, .765, .148, .115, 3.0, 3.0),
+              (-0.270, .858, .710, .795, .150, .112, 3.2, 3.2),
+              (-0.460, .895, .775, .845, .125, .090, 3.0, 3.0),
+              (-0.620, .930, .835, .888, .082, .062, 2.8, 2.8),
+              (-0.710, .942, .872, .908, .038, .032, 2.4, 2.4),
+              (-0.735, .935, .890, .912, .010, .010, 2.0, 2.0)],
+        tank_color="p1", livery=[], tail_livery=[("p2", [((0, 0, 0.80), (0, 0.12, -1))])],
+    ),
+    # Y*F-R1M: yarış mavisi + karbon/gümüş, M-hava kanallı burun, geçitli kuyruk
+    "r1": dict(
+        title="Y*F-R1M", wb=1.405, rF=0.30, rR=0.315, rake=24.0, style="sport", body="r1",
+        exhaust="side", swingarm="double", spokes=(5, "y", 0.18), engine="v4", eng_w=0.35,
+        p1="#1246d6", p2="#d5dae2", p3="#15171c", wheel="#1246d6", fork="#d9ad3b", frame="#8d939c",
+        seat="#151517", rider=("#1246d6", "#16181e", "#d5dae2"), rider_accent="#1246d6",
+        fair=scaled(ZX_FAIR, 0.97, 0.99),
+        tank=scaled(ZX_TANK, 0.98, 1.01),
+        tail=[(-0.080, .848, .650, .765, .148, .115, 3.0, 3.0),
+              (-0.270, .860, .695, .792, .145, .108, 3.2, 3.2),
+              (-0.480, .915, .775, .855, .128, .092, 3.2, 3.2),
+              (-0.670, .970, .855, .918, .092, .065, 3.0, 3.0),
+              (-0.830, 1.015, .925, .972, .048, .035, 2.6, 2.6),
+              (-0.900, 1.022, .965, .992, .012, .012, 2.0, 2.0)],
+        screen=ZX_SCREEN, tank_color="p2",
+        livery=[("p3", [((0, 0.0, 0.34), (0, 0.2, -1))]),
+                ("p2", [((0, 0.42, 0.56), (0, -0.5, 1)), ((0, 0.72, 0.0), (0, -1, 0)),
+                        ((0, 0.0, 0.75), (0, 0, -1))])],
+        tail_livery=[("p3", [((0, 0, 0.82), (0, 0.12, -1))])],
+    ),
+    # S 1000 R*: üç renkli pist superbike, solungaç yan çıkışlar, aero kanatçıklar
+    "s1000rr": dict(
+        title="S 1000 R*", wb=1.44, rF=0.30, rR=0.315, rake=23.8, style="sport", body="s1000rr",
+        exhaust="stubby", swingarm="double", spokes=(7, "blade", 0.12), engine="i4", eng_w=0.36,
+        p1="#f0f2f6", p2="#1656c8", p3="#d81b2a", wheel="#16181c", fork="#c9a24f", frame="#26292f",
+        seat="#161618", rider=("#f0f2f6", "#16181c", "#d81b2a"), rider_accent="#1656c8",
+        fair=scaled(ZX_FAIR, 0.99, 0.99),
+        tank=scaled(ZX_TANK, 0.97, 0.99),
+        tail=scaled(ZX_TAIL, 0.96, 1.0, dz=0.01),
+        screen=ZX_SCREEN, tank_color="p1",
+        livery=[("p2", [((0, 0.25, 0.50), (0, 0.65, -1)), ((0, 0.0, 0.28), (0, 0.15, 1))]),
+                ("p3", [((0, 0.20, 0.56), (0, 0.65, -1)), ((0, 0.18, 0.49), (0, -0.65, 1))]),
+                ("p2", [((0, 0.0, 0.28), (0, 0.12, -1))])],
+        tail_livery=[("p3", [((0, 0, 0.83), (0, 0.12, -1))])],
+    ),
+    # N*nja H2R: süperşarjlı pist canavarı, yeşil kafes şasi, çift kat dev karbon kanatlar
+    "h2r": dict(
+        title="N*nja H2R", wb=1.45, rF=0.30, rR=0.32, rake=24.5, style="sport", body="h2r",
+        exhaust="side", swingarm="single", spokes=(5, "y", 0.30), engine="i4", eng_w=0.37,
+        p1="#1b1e24", p2="#4ae024", p3="#101216", wheel="#181a1f", fork="#d2a538", frame="#4ae024",
+        seat="#141416", rider=("#14161a", "#14161a", "#4ae024"), rider_accent="#4ae024",
+        fair=scaled(ZX_FAIR, 1.02, 1.01),
+        tank=scaled(ZX_TANK, 1.02, 1.02),
+        tail=[(-0.080, .855, .655, .770, .148, .112, 3.2, 3.2),
+              (-0.280, .875, .705, .802, .142, .102, 3.2, 3.2),
+              (-0.500, .935, .795, .872, .118, .082, 3.2, 3.2),
+              (-0.700, 1.000, .885, .948, .078, .055, 3.0, 3.0),
+              (-0.860, 1.045, .958, 1.002, .038, .028, 2.6, 2.6),
+              (-0.925, 1.052, .995, 1.022, .010, .010, 2.0, 2.0)],
+        screen=[(0.755, .875, .888, .145, .55), (0.655, .900, .995, .145, .65), (0.565, .908, 1.052, .120, .8),
+                (0.520, .905, 1.062, .092, .9)],
+        tank_color="p1",
+        livery=[("p3", [((0, 0.0, 0.36), (0, 0.25, -1))]),
+                ("p2", [((0, 0.35, 0.56), (0, 0.85, -1)), ((0, 0.35, 0.52), (0, -0.85, 1)),
+                        ((0, 0.58, 0.0), (0, -1, 0))])],
+        tail_livery=[("p2", [((0, 0, 0.84), (0, 0.10, -1)), ((0, 0, 0.81), (0, -0.10, 1))])],
+    ),
 }
 
 
@@ -291,7 +369,7 @@ def build(bid):
     HT = HB + UP * 0.14
     STEER_M = Matrix.Translation(HB) @ Matrix.Rotation(RAKE, 4, "X")
     SP = V((0, RA.y + 0.58 * k, 0.44))  # salıncak pivotu
-    naked = S["body"] == "mt"
+    naked = S["body"] in ("mt", "mt07")
     sport = S["style"] == "sport"
 
     root = empty(f"PMG_{bid}", size=0.5)
@@ -524,6 +602,59 @@ def build(bid):
                     y0 = 0.30 - j * 0.05
                     body.region(fpid, [Pl(y0, 0.46, -1, -0.5), Pl(y0 - 0.022, 0.46, 1, 0.5), Zmin(0.34),
                                        Zmax(0.58)] + Xin(sx, 0.2, 1.0), VOID, inset=0.003, depth=-0.02)
+        elif S["body"] == "r1":
+            # M-şekilli merkezi ram-air girişi, kaş altında gizli çift projektör + keskin DRL kaşları
+            body.region(fpid, [Ymin(0.83), Zmin(0.715), Zmax(0.78)] + Xmid(0.042), VOID, inset=0.004, depth=-0.035)
+            for sx in (-1, 1):
+                # Üst kaş DRL şeridi
+                body.region(fpid, [Ymin(0.79), Pl(0.85, 0.772, 0.38, 1), Pl(0.85, 0.792, 0.42, -1)]
+                            + Xin(sx, 0.055, 0.18), DRL, inset=0.002, depth=-0.003)
+                # Alt gizli projektör gözleri
+                body.region(fpid, [Ymin(0.82), Zmin(0.69), Zmax(0.732)] + Xin(sx, 0.07, 0.13), HEAD, inset=0.002)
+                # Yan sıcak hava kanalı
+                body.region(fpid, [Pl(0.28, 0.47, 1, 0.28), Pl(0.43, 0.47, -1, -0.18), Zmin(0.38),
+                                   Pl(0.36, 0.56, -0.25, -1)] + Xin(sx, 0.18, 1.0), VOID, inset=0.006, depth=-0.025)
+                # Kuyruk yan geçit kanatçıkları
+                body.rbox((sx * 0.14, ky(-0.62), 0.90), (0.014, 0.28, 0.055), P1, rot=ry(sx * 16) @ rx(14),
+                          bevel=0.004, segs=1)
+        elif S["body"] == "s1000rr":
+            # Yırtıcı çift LED far, merkez hava yarık, köpekbalığı solungaçları + MotoGP kanatçık
+            body.region(fpid, [Ymin(0.84), Zmin(0.72), Zmax(0.775)] + Xmid(0.032), VOID, inset=0.003, depth=-0.032)
+            for sx in (-1, 1):
+                body.region(fpid, [Ymin(0.80), Pl(0.86, 0.745, 0.35, 1), Pl(0.86, 0.795, 0.35, -1)]
+                            + Xin(sx, 0.048, 0.165), LENS, inset=0.003, depth=-0.006)
+                body.region(fpid, [Ymin(0.80), Pl(0.86, 0.758, 0.35, 1), Pl(0.86, 0.782, 0.35, -1)]
+                            + Xin(sx, 0.06, 0.15), HEAD, inset=0.002)
+                # Üç eğik solungaç yarığı
+                for j in range(3):
+                    y0 = 0.36 - j * 0.045
+                    body.region(fpid, [Pl(y0, 0.49, -1, -0.35), Pl(y0 - 0.02, 0.49, 1, 0.35), Zmin(0.39),
+                                       Zmax(0.58)] + Xin(sx, 0.19, 1.0), VOID, inset=0.003, depth=-0.022)
+                # MotoGP ön yan kanatçık (tek parça karbon bıçak)
+                body.rbox((sx * 0.29, ky(0.62), 0.69), (0.14, 0.13, 0.011), CARBON,
+                          rot=ry(sx * -12) @ rx(-8), bevel=0.003, segs=1)
+                body.rbox((sx * 0.355, ky(0.62), 0.705), (0.010, 0.13, 0.055), CARBON, bevel=0.003, segs=1)
+        elif S["body"] == "h2r":
+            # Süperşarjlı pist canavarı: burun hava kanalı, far yok (pist kapağı + ince yeşil DRL),
+            # üst ayna kanatları + dev yan karbon aero kanatlar + açık yeşil kafes borular
+            body.region(fpid, [Ymin(0.83), Zmin(0.70), Zmax(0.785)] + Xmid(0.065), VOID, inset=0.004, depth=-0.04)
+            for sx in (-1, 1):
+                body.region(fpid, [Ymin(0.80), Pl(0.86, 0.782, 0.35, 1), Pl(0.86, 0.802, 0.35, -1)]
+                            + Xin(sx, 0.055, 0.175), DRL, inset=0.002)
+                # Büyük yan süperşarj egzoz yarığı
+                body.region(fpid, [Pl(0.24, 0.48, 1, 0.25), Pl(0.46, 0.48, -1, -0.2), Zmin(0.38),
+                                   Pl(0.35, 0.60, -0.2, -1)] + Xin(sx, 0.18, 1.0), VOID, inset=0.006, depth=-0.03)
+                # Alt büyük karbon kanatlar
+                body.rbox((sx * 0.31, ky(0.58), 0.66), (0.17, 0.16, 0.012), CARBON,
+                          rot=ry(sx * -14) @ rx(-10), bevel=0.004, segs=1)
+                body.rbox((sx * 0.39, ky(0.58), 0.685), (0.012, 0.16, 0.075), CARBON, bevel=0.003, segs=1)
+                # Üst ayna yerine büyük karbon aero kanat
+                body.rbox((sx * 0.26, ky(0.64), 0.90), (0.20, 0.11, 0.012), CARBON,
+                          rot=ry(sx * 18) @ rx(-6), bevel=0.004, segs=1)
+                # Görünür yeşil trellis (kafes) yan boruları
+                body.sweep([(sx * 0.15, ky(0.34), 0.72), (sx * 0.21, ky(0.18), 0.64), (sx * 0.18, ky(-0.02), 0.56)],
+                           0.015, FRAME, seg=10)
+                body.sweep([(sx * 0.15, ky(0.34), 0.72), (sx * 0.18, ky(0.12), 0.52)], 0.012, FRAME, seg=8)
         # Panel çizgileri: üst/yan kaporta ayrımı ve karın
         body.groove(fpid, (0, ky(0.42), 0.62), (0, 1, 0.55), DARK)
         body.groove(fpid, (0, 0, 0.255), (0, 0.15, 1), DARK)
@@ -550,16 +681,17 @@ def build(bid):
                   rot=rx(-55), bevel=0.01)
         body.rbox((0, ky(S["screen"][-1][0]) - 0.085, S["screen"][-1][1] - 0.005), (0.13, 0.004, 0.075), TFT,
                   rot=rx(-55), bevel=0.0, segs=1)
-        # Aynalar (kaporta üstünde)
-        for sx in (-1, 1):
-            fy = ky(S["fair"][5][0]) + 0.01
-            fz = S["fair"][5][1] - 0.08
-            ms = V((sx * (S["fair"][5][4] - 0.06), fy, fz))
-            body.sweep_sec([ms, ms + V((sx * 0.06, -0.02, 0.05))], rrect(0.016, 0.03, 0.006, 1), DARK, up=(0, 1, 0))
-            mc = ms + V((sx * 0.12, -0.035, 0.07))
-            body.rbox(mc, (0.13, 0.05, 0.065), P1 if bid != "zx4rr" else P3, bevel=0.022, segs=3)
-            body.rbox(mc + V((0, -0.024, 0)), (0.115, 0.006, 0.052), CHROME, bevel=0.012, segs=2)
-            body.rbox(mc + V((sx * 0.02, 0.022, -0.015)), (0.07, 0.01, 0.008), AMBER, bevel=0.003, segs=1)
+        # Aynalar (kaporta üstünde; pist H2R'de üst aero kanat olduğu için ayna yok)
+        if S["body"] != "h2r":
+            for sx in (-1, 1):
+                fy = ky(S["fair"][5][0]) + 0.01
+                fz = S["fair"][5][1] - 0.08
+                ms = V((sx * (S["fair"][5][4] - 0.06), fy, fz))
+                body.sweep_sec([ms, ms + V((sx * 0.06, -0.02, 0.05))], rrect(0.016, 0.03, 0.006, 1), DARK, up=(0, 1, 0))
+                mc = ms + V((sx * 0.12, -0.035, 0.07))
+                body.rbox(mc, (0.13, 0.05, 0.065), P1 if bid != "zx4rr" else P3, bevel=0.022, segs=3)
+                body.rbox(mc + V((0, -0.024, 0)), (0.115, 0.006, 0.052), CHROME, bevel=0.012, segs=2)
+                body.rbox(mc + V((sx * 0.02, 0.022, -0.015)), (0.07, 0.01, 0.008), AMBER, bevel=0.003, segs=1)
     else:
         # MT: çıplak; far ünitesi, depo kulakları, motor altı spoyler
         head_c = V((0, ky(0.66), 0.88))
@@ -591,6 +723,20 @@ def build(bid):
         body.rbox(head_c + V((0, -0.185, 0.105)), (0.11, 0.004, 0.06), TFT, rot=rx(-30), bevel=0.0, segs=1)
         # Motor altı küçük spoyler
         body.rbox((0, eb.y + 0.02, 0.17), (0.26, 0.32, 0.05), MATTE, rot=rx(-6), bevel=0.02, segs=2)
+        if S["body"] == "mt07":
+            # MT-07'ye özgü ön yan hava kanalları + cyan vurgu şeritleri + merkezi projektör halkası
+            body.cyl(head_c + V((0, 0.022, -0.036)), head_c + V((0, 0.044, -0.036)), 0.028, m=HEAD, seg=18)
+            for sx in (-1, 1):
+                # Geniş yan hava kepçeleri (depo önünden radyatör yanına)
+                body.rbox((sx * 0.225, ky(0.37), 0.76), (0.048, 0.22, 0.13), P3, rot=ry(sx * -10) @ rx(14),
+                          bevel=0.016, segs=2)
+                body.rbox((sx * 0.246, ky(0.36), 0.755), (0.012, 0.19, 0.028), P2, rot=ry(sx * -10) @ rx(14),
+                          bevel=0.004, segs=1)
+                # Radyatör yan koruma kapağı
+                body.rbox((sx * 0.185, ky(0.38), 0.52), (0.032, 0.08, 0.24), P3, rot=rx(-12), bevel=0.01, segs=2)
+                # İnce yan V-şekilli DRL şeritleri (maskeye gömülü)
+                body.rbox((sx * 0.082, head_c.y + 0.012, head_c.z + 0.008), (0.014, 0.032, 0.062), DRL,
+                          rot=ry(sx * -22) @ rx(12), bevel=0.004, segs=1)
 
     # Depo
     tpid = loft(S["tank"], tank_m)

@@ -44,6 +44,8 @@ export class Bike {
     this.model.traverse((o) => { if (!root && o.userData?.pmg) root = o; });
     const ud = root?.userData || {};
     this.quad = !!ud.quad;
+    this.offroad = !!spec.offroad;
+    this.scooter = !!spec.scooter;
     if (this.quad) {
       this.knuckles = [find("Knuckle_L"), find("Knuckle_R")];
       this.wheelsF = [find("Wheel_FL"), find("Wheel_FR")];
@@ -233,8 +235,8 @@ export class Bike {
     }
 
     const engineBrake = gas < 0.05 && v > 1 ? 0.5 + 1.4 * Math.min(1, r) : 0;
-    // Toprak ve çimde motor zorlanır (balon lastikli ATV pek etkilenmez)
-    const roughR = this.rough * (this.quad ? 0.25 + 0.001 * v * v : 0.8 + 0.006 * v * v);
+    // Toprak ve çimde motor zorlanır (balon lastikli ATV ve dişli lastikli Cross pek etkilenmez)
+    const roughR = this.rough * (this.quad || this.offroad ? 0.25 + 0.001 * v * v : 0.8 + 0.006 * v * v);
     const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake + roughR;
     // yokuş: yerçekiminin yol boyu payı (grade = eğim, + yokuş yukarı)
     this.accel = drive - resist - brakeA - G * this.grade;
