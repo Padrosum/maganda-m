@@ -8,6 +8,10 @@ kirlenen motoru inip köpük ve suyla yıkama, Lülülü diyen hamam böceği,
 
 Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 
+**Oyna:** https://motoricem.org/ · [p3ge](https://github.com/Padrosum/p3ge) motoru ile yapılmıştır.
+
+[![Bir kahve ısmarla](https://img.shields.io/badge/Bir%20kahve%20%C4%B1smarla-buymeacoffee.com%2Fpadrosum-ffd400?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/padrosum)
+
 ## Şehir hayatı
 
 - **Maganda trafiği** (`web/src/traffic.js`): araçların %20'si maganda;
@@ -402,6 +406,11 @@ blender -b -P blender/scene.py   # vitrin: altı motor başlangıç ızgarasınd
 python3 tools/icons.py           # renderlardan web simgeleri ve kapak
 blender blender/pmg_sahne.blend  # sahneyi Blender'da açmak için
 ```
+
+## Destek
+
+Oyun ücretsiz ve açık kaynak. Beğendiysen geliştiriciye bir kahve
+ısmarlayabilirsin: https://buymeacoffee.com/padrosum
 
 ## Lisans
 
