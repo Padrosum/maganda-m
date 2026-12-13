@@ -155,8 +155,8 @@ body.narrow .plate { display: none; }
 .nav.next { right: var(--pad-r); }
 
 #garage footer { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
-#bike-list { display: flex; flex-wrap: wrap; gap: 2px 4px; max-width: calc(58 * var(--vw)); }
-#bike-list button { background: none; border: 0; padding: 8px 10px; font-size: 18px; color: var(--dusk); border-radius: 4px; }
+#bike-list { display: flex; flex-wrap: wrap; gap: 2px 3px; max-width: calc(60 * var(--vw)); }
+#bike-list button { background: none; border: 0; padding: 6px 8px; font-size: 16px; color: var(--dusk); border-radius: 4px; white-space: nowrap; }
 #bike-list button[aria-current="true"] { color: var(--chalk); box-shadow: inset 0 -3px 0 var(--livery); }
 .go { display: flex; align-items: flex-end; gap: 18px; }
 .settings { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
@@ -182,7 +182,9 @@ body.short #bike-spec dd { font-size: 18px; }
 body.short #bike-bars { gap: 4px 12px; }
 body.short #bike-bars span { font-size: 14px; }
 body.short #bike-best { margin-top: 8px; }
-body.short #bike-list button { padding: 6px 7px; font-size: 16px; }
+body.short #bike-list { flex-wrap: nowrap; overflow-x: auto; max-width: calc(56 * var(--vw)); scrollbar-width: none; }
+body.short #bike-list::-webkit-scrollbar { display: none; }
+body.short #bike-list button { flex: 0 0 auto; padding: 6px 7px; font-size: 15px; }
 body.short .primary { padding: 10px 30px; font-size: 24px; }
 body.short .speed { font-size: 50px; }
 body.short #time { font-size: 28px; }

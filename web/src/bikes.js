@@ -8,8 +8,9 @@
 //   top      son hız (m/s)            accel  kalkış ivmesi (m/s², 1. vites)
 //   brake    fren (m/s²)              agility yatış yayı (rad/s; yüksek = çevik)
 //   maxLean  en büyük yatış (°)        cgB/cgH ağırlık merkezi: arka akstan ileri / yerden (m)
-//   redline, idle  devir              engine ses karakteri: vtwin | i4 | v4 | twin | single
+//   redline, idle  devir              engine ses karakteri: vtwin | i4 | v4 | twin | single | scooter
 // quad: ATV (dört teker, yatmaz; maxLean yalnız otopilotun yanal ivme sınırı)
+// offroad: cross/arazi motoru (toprak ve çimde az yavaşlar)
 
 export const BIKES = [
   {
@@ -25,12 +26,40 @@ export const BIKES = [
     phys: { top: 46, accel: 5.0, brake: 11.5, agility: 8.6, maxLean: 45, cgB: 0.64, cgH: 0.62, redline: 13000, idle: 1400, engine: "twin" },
   },
   {
+    id: "mt07", name: "M*-07", kind: "Naked", color: "#00c4d4", cc: 689, hp: 73, kg: 184,
+    phys: { top: 61, accel: 8.8, brake: 12.5, agility: 8.2, maxLean: 47, cgB: 0.65, cgH: 0.63, redline: 10500, idle: 1250, engine: "twin" },
+  },
+  {
     id: "panigale", name: "Pan*gale V4", kind: "Superbike", color: "#e2243c", cc: 1103, hp: 215, kg: 191,
     phys: { top: 83, accel: 10.8, brake: 14, agility: 7.2, maxLean: 52, cgB: 0.68, cgH: 0.63, redline: 15500, idle: 1400, engine: "v4" },
   },
   {
+    id: "r1", name: "Y*F-R1M", kind: "Superbike", color: "#1246d6", cc: 998, hp: 200, kg: 201,
+    phys: { top: 84, accel: 10.7, brake: 14.0, agility: 7.4, maxLean: 52, cgB: 0.67, cgH: 0.63, redline: 14500, idle: 1300, engine: "v4" },
+  },
+  {
+    id: "s1000rr", name: "S 1000 R*", kind: "Superbike", color: "#d81b2a", cc: 999, hp: 210, kg: 197,
+    phys: { top: 85, accel: 11.0, brake: 14.2, agility: 7.5, maxLean: 52, cgB: 0.67, cgH: 0.63, redline: 14600, idle: 1300, engine: "i4" },
+  },
+  {
+    id: "h2r", name: "N*nja H2R", kind: "Pist Hyperbike", color: "#4ae024", cc: 998, hp: 310, kg: 216,
+    phys: { top: 96, accel: 11.8, brake: 14.5, agility: 6.8, maxLean: 51, cgB: 0.70, cgH: 0.63, redline: 14500, idle: 1300, engine: "i4" },
+  },
+  {
     id: "hayabusa", name: "Hay*busa", kind: "Hyperbike", color: "#d8d4cc", cc: 1340, hp: 187, kg: 264,
     phys: { top: 83, accel: 10.2, brake: 13, agility: 5.6, maxLean: 46, cgB: 0.76, cgH: 0.6, redline: 11000, idle: 1100, engine: "i4" },
+  },
+  {
+    id: "cross", name: "CR* 450", kind: "Cross (Arazi)", color: "#e0241c", cc: 449, hp: 58, kg: 112, offroad: true,
+    phys: { top: 44, accel: 8.6, brake: 11.5, agility: 8.8, maxLean: 46, cgB: 0.60, cgH: 0.68, redline: 11500, idle: 1600, engine: "single" },
+  },
+  {
+    id: "bluebird", name: "Bl*ebird 50", kind: "Retro Scooter", color: "#58b4e6", cc: 50, hp: 5, kg: 92, scooter: true,
+    phys: { top: 24, accel: 4.4, brake: 9.5, agility: 8.4, maxLean: 36, cgB: 0.68, cgH: 0.56, redline: 8200, idle: 1700, engine: "scooter" },
+  },
+  {
+    id: "xmax", name: "X-M*x 250", kind: "Maxi Scooter", color: "#4a78c8", cc: 249, hp: 23, kg: 181, scooter: true,
+    phys: { top: 40, accel: 6.0, brake: 11.0, agility: 7.4, maxLean: 40, cgB: 0.72, cgH: 0.57, redline: 8800, idle: 1500, engine: "scooter" },
   },
   {
     id: "chopper", name: "Chopper", kind: "Cruiser", color: "#d2452e", cc: 1450, hp: 70, kg: 290,
@@ -68,9 +97,9 @@ export function ratings(b) {
   const p = b.phys;
   const clamp = (x) => Math.max(0.08, Math.min(1, x));
   return {
-    "Hız": clamp(p.top / 84),
-    "İvme": clamp((p.accel - 4) / 7),
-    "Viraj": b.car ? 0.45 : b.quad ? 0.55 : clamp(((p.maxLean - 30) / 22) * 0.55 + ((p.agility - 4) / 4.6) * 0.45),
+    "Hız": clamp(p.top / 94),
+    "İvme": clamp((p.accel - 3.5) / 8.3),
+    "Viraj": b.car ? 0.45 : b.quad ? 0.55 : clamp(((p.maxLean - 30) / 22) * 0.55 + ((p.agility - 4) / 4.8) * 0.45),
     "Ön kaldırma": b.quad ? 0.08 : clamp((p.accel * p.cgH) / (9.81 * p.cgB) - 0.15),
   };
 }

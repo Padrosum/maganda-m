@@ -6,7 +6,8 @@
 
 const FIRING = {
   vtwin: [0, 315],
-  single: [0], // tek silindir (ATV): tok, seyrek patlama
+  single: [0], // tek silindir (ATV/Cross): tok, seyrek patlama
+  scooter: [0], // CVT scooter: yumuşak vızıltı
   twin: [0, 180],
   i4: [0, 180, 360, 540],
   v4: [0, 90, 290, 380],
@@ -63,7 +64,7 @@ export class EngineSound {
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
     const pulses = FIRING[this.type] ?? FIRING.vtwin;
-    const width = this.type === "vtwin" || this.type === "single" ? 0.0025 : this.type === "twin" ? 0.0018 : 0.0009;
+    const width = this.type === "scooter" ? 0.0042 : this.type === "vtwin" || this.type === "single" ? 0.0025 : this.type === "twin" ? 0.0018 : 0.0009;
     for (let i = 0; i < len; i++) {
       const ph = i / len;
       let v = -0.25;
@@ -87,9 +88,9 @@ export class EngineSound {
   update(rpm, load, speed = 0) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const cyclesPerSec = rpm / 60 / 2; // dört zamanlı: çevrim = iki devir
+    const cyclesPerSec = (rpm / 60 / 2) * (this.type === "scooter" ? 1.45 : 1); // dört zamanlı: çevrim = iki devir
     this.src.playbackRate.setTargetAtTime(cyclesPerSec / this.baseRate, t, 0.04);
-    const bright = this.type === "vtwin" ? 0.15 : 0.32;
+    const bright = this.type === "vtwin" ? 0.15 : this.type === "scooter" ? 0.22 : 0.32;
     this.lp.frequency.setTargetAtTime(420 + load * 1500 + rpm * bright, t, 0.06);
     this.gain.gain.setTargetAtTime(0.13 + load * 0.13, t, 0.08);
     const w = Math.min(1, speed / 75);
