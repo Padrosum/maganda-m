@@ -348,6 +348,18 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
   pointer-events: auto; padding: 12px 22px; border-radius: 4px; border: 1px solid #ff9f3a; background: rgba(70, 40, 12, 0.88);
   font-size: 20px; font-weight: 600; }
 #feed-prompt[hidden], #cat-meter[hidden] { display: none; }
+/* Dokunmatik besleme düğmesi: yürüme ve sürüş katmanlarının üstünde */
+#feed-touch { position: fixed; z-index: 21; left: 50%; top: 56%; transform: translateX(-50%); display: none;
+  width: 104px; height: 104px; border-radius: 50%; border: 2px solid #ff9f3a; background: rgba(110, 58, 12, 0.82);
+  color: #fff; font-size: 18px; font-weight: 700; touch-action: none; pointer-events: auto;
+  flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: 0 4px 18px rgba(0,0,0,.45);
+  animation: feedpulse 1.2s ease-in-out infinite; }
+#feed-touch span { font-size: 34px; line-height: 1; }
+@keyframes feedpulse { 50% { box-shadow: 0 0 0 10px rgba(255,159,58,.25), 0 4px 18px rgba(0,0,0,.45); } }
+@media (pointer: coarse) {
+  #feed-touch:not([hidden]) { display: flex; }
+  #feed-prompt { display: none !important; }
+}
 #cat-meter { position: absolute; right: calc(var(--pad-r, 16px) + 4px); top: 262px; padding: 4px 10px; border-radius: 4px;
   background: rgba(10, 8, 16, .55); font-size: 18px; font-weight: 700; color: #ffcf8a; }
 #cat-meter small { font-weight: 500; opacity: .7; }
