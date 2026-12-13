@@ -73,6 +73,11 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   G ya da "Kediyi besle": kedi mırlar, başında kalp çıkar, sayaç artar.
   **10 kedi** doyunca ara sahne (`blender/cutscene.py`): altın heykelin
   önünde Başkan Adrian tebrik eder ve kurdeleli **İmpala**'yı hediye eder.
+  Sahne kaçarsa (sayfa yenilendi, sayaç 10'u geçti) sürüşe çıkınca oynar.
+- **Başkan'ın gözyaşları**: beşinci yaya ezilince ara sahne
+  (`blender/cutscene_office.py` → `cutscene_office.glb`): Başkan Adrian makam
+  odasında, arkasında Atatürk posteri ve Türk bayrağı, elinde kalp çerçevede
+  "Motoriçe'm" fotoğrafıyla ağlar.
   `?nonpc=1` kapatır.
 - **Lülülü**: garajın olduğu arsada dolaşan çizgi film hamam böceği; ara ara
   konuşma balonuyla ve sentezlenmiş "lülülü" sesiyle öter, motor yaklaşınca
@@ -107,6 +112,10 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   arkasındaki satıcı Kara Panter (tespihli, kasketli, altın zincirli)
   yaklaşınca başıyla takip eder, el sallar, hırlar ve laf atar (*"Hoş geldin
   abi!"*, *"Buz gibi bira var!"*, ayrılırken *"İçtiysen sürme abi!"*).
+  Motordan inip (F) yürüyerek **içeri girilir**: kapı açık, damalı karo, ada
+  reyonu (kuruyemiş), dondurma dolabı, gazete standı, duvarda maç açık TV,
+  saat ve logo. Kara Panter'in gözleri sarı; içeri girince "Hoş geldin abi,
+  içeri buyur!" der.
 - **Teraslar**: banklar ve dürbüne ek olarak tenteli çay ocağı (tabelalı),
   çay masaları ve tabureler, piknik masaları, çiçeklikler, ağaçlar.
 - **Dokular** (`web/src/textures.js`, `?notex=1` kapatır): indirme yok, açılışta
@@ -188,7 +197,8 @@ yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
 | `blender/rider.py` | Ortak sürücü: iskelet, gövde, pozlar (motora göre uyarlanır) |
 | `blender/city.py` | Şehir: yol ağı, bulvarlar, kavşak ışıkları, bordürlü adalar, binalar, boş arsalar, kordon, iskele, tepe ve yayla yolları → `assets/city.glb`, `city.json`, `track.json` |
 | `blender/cars.py` | Trafik araçları (sedan, hatchback, SUV, taksi, dolmuş) → `assets/cars.glb` |
-| `blender/tekel.py` | Kara Panter Tekel bayii, satıcı Kara Panter ve rozet logo → `assets/tekel.glb`, `web/assets/kara-panter.png` |
+| `blender/tekel.py` | Kara Panter Tekel bayii (içi gezilebilir), satıcı Kara Panter ve rozet logo → `assets/tekel.glb`, `web/assets/kara-panter.png` |
+| `blender/cutscene_office.py` | Başkan Adrian'ın makam odasında ağladığı ara sahne → `assets/cutscene_office.glb` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |
 | `blender/scene.py` | Vitrin sahnesi (`blender/pmg_sahne.blend`), kapak ve simge görselleri |

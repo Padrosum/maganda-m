@@ -36,7 +36,7 @@ GOLD = mat("KP_Gold", (0.95, 0.62, 0.08), metal=0.85, rough=0.35)
 GOLD_E = mat("KP_Gold_Glow", (1.0, 0.68, 0.14), emit=(1.0, 0.62, 0.1), strength=3.0)
 BLACK = mat("KP_Black", (0.006, 0.006, 0.008), rough=0.7)
 SIGN_BG = mat("KP_Sign", (0.01, 0.01, 0.012), rough=0.4, coat=0.6)
-EYE = mat("KP_Eye", (0.12, 0.9, 0.12), emit=(0.14, 0.95, 0.1), strength=1.6)
+EYE = mat("KP_Eye", (1.0, 0.8, 0.08), emit=(1.0, 0.78, 0.05), strength=1.8)  # sarı panter gözü
 WHITE = mat("KP_White", (0.92, 0.92, 0.9), rough=0.6)
 NOSE = mat("KP_Nose", (0.09, 0.07, 0.08), rough=0.5)
 FUR = mat("KP_Fur", (0.03, 0.03, 0.036), rough=0.55, coat=0.25, coat_rough=0.3)
@@ -58,6 +58,14 @@ COUNTER_TOP = mat("Tekel_Counter_Top", (0.82, 0.8, 0.76), rough=0.25)
 REGISTER = mat("Tekel_Register", (0.15, 0.15, 0.17), rough=0.4)
 SCREEN = mat("Tekel_Screen", (0.2, 0.6, 0.3), emit=(0.2, 0.9, 0.4), strength=2)
 NEON_R = mat("Tekel_Neon_Red", (1, 0.1, 0.1), emit=(1, 0.1, 0.08), strength=5)
+MAT_RUG = mat("Tekel_Rug", (0.08, 0.08, 0.08), rough=0.95)
+TILE_D = mat("Tekel_Tile_Dark", (0.2, 0.19, 0.18), rough=0.35, emit=(1.0, 0.92, 0.75), strength=0.05)
+TV = mat("Tekel_TV", (0.02, 0.02, 0.025), rough=0.3)
+PITCH = mat("Tekel_TV_Pitch", (0.1, 0.6, 0.15), emit=(0.15, 0.75, 0.2), strength=1.6)
+FREEZER = mat("Tekel_Freezer", (0.93, 0.93, 0.95), rough=0.4)
+ICE = [mat(f"Ice_{i}", c, rough=0.5) for i, c in enumerate([(0.95, 0.4, 0.6), (0.5, 0.3, 0.15), (0.95, 0.9, 0.6), (0.4, 0.7, 0.95)])]
+PAPER = mat("Tekel_Newspaper", (0.88, 0.87, 0.82), rough=0.9)
+TEA = mat("Tekel_Tea", (0.6, 0.15, 0.02), rough=0.1, alpha=0.8)
 PLASTIC = mat("Tekel_Plastic", (0.95, 0.95, 0.93), rough=0.5)
 CRATE_Y = mat("Tekel_Crate_Y", (0.95, 0.72, 0.08), rough=0.55)
 CRATE_G = mat("Tekel_Crate_G", (0.08, 0.45, 0.18), rough=0.55)
@@ -127,7 +135,7 @@ def almond(cx, cy, w, h, tilt, n=10):
 
 
 def logo(b, M, depth=0.0, ring=True):
-    """Rozet: siyah çerçeve, altın zemin, siyah panter başı, yeşil gözler,
+    """Rozet: siyah çerçeve, altın zemin, siyah panter başı, sarı gözler,
     beyaz dişler. Yarıçap 1, yüzü +Y."""
     y = depth
     if ring:
@@ -227,12 +235,15 @@ for a, c in spans:
         shop.box((a + w_ * k / n, -0.1, 1.7), (0.06, 0.12, 2.2), FRAME)
 # kapı: çerçeve ve cam
 dx0, dx1 = DOOR_X - DOOR_W / 2, DOOR_X + DOOR_W / 2
-for xc in (dx0, dx1, DOOR_X):
+# kapı açık (içeri girilir): sürgülü cam kanat sağdaki vitrinin arkasına çekilmiş
+for xc in (dx0, dx1):
     shop.box((xc, -0.1, 1.4), (0.07, 0.12, 2.8), FRAME)
 shop.box((DOOR_X, -0.1, 2.78), (DOOR_W, 0.12, 0.08), FRAME)
-shop.box((DOOR_X, -0.12, 1.4), (DOOR_W, 0.03, 2.75), GLASS)
-for sg in (-1, 1):  # kapı kolları
-    shop.box((DOOR_X + sg * 0.15, 0.0, 1.1), (0.03, 0.06, 0.5), GOLD)
+shop.box((dx1 + DOOR_W / 2 - 0.1, -0.24, 1.4), (DOOR_W - 0.1, 0.03, 2.7), GLASS)
+for xc in (dx1 - 0.05 + 0.04, dx1 + DOOR_W - 0.15):
+    shop.box((xc, -0.24, 1.4), (0.05, 0.05, 2.7), FRAME)
+shop.box((dx1 + 0.2, -0.29, 1.1), (0.03, 0.06, 0.5), GOLD)  # kapı kolu
+shop.box((DOOR_X, -0.6, 0.11), (DOOR_W - 0.2, 0.8, 0.02), MAT_RUG)  # paspas
 # camda "7/24 AÇIK" neon
 text_mesh(props, "7/24 AÇIK", 0.42, Matrix.Translation((-1.0, -0.07, 2.35)), NEON_R, 0.01)
 
@@ -338,6 +349,51 @@ for lv in range(4):
     props.box((1.4, -1.2, 0.3 + lv * 0.4), (1.2, 0.5, 0.03), FRAME)
     for j in range(5):
         props.box((0.95 + j * 0.22, -1.2, 0.45 + lv * 0.4), (0.18, 0.12, 0.26), SNACK[(j + lv) % 4])
+
+# ---------- İçerisi (gezilebilir): yer karoları, ada reyonu, dondurma dolabı, TV, saat ----------
+# Oyunda çarpışma: blender/city.py TEKEL_WALLS bu yerleşimi izler.
+for i in range(-5, 6):
+    for j in range(1, 9):
+        if (i + j) % 2 == 0:
+            shop.box((i + 0.0, -j + 0.5, 0.101), (1.0, 1.0, 0.002), TILE_D)
+# ada reyonu: iki yüzlü, cips ve kuruyemiş
+GX, GY = 1.8, -5.0
+props.box((GX, GY, 0.7), (2.4, 0.7, 1.4), FRAME)
+for lv in range(4):
+    z = 0.25 + lv * 0.33
+    for side in (-1, 1):
+        props.box((GX, GY + side * 0.36, z), (2.3, 0.06, 0.02), SHELF)
+        for j in range(11):
+            props.box((GX - 1.05 + j * 0.21, GY + side * 0.34, z + 0.13), (0.16, 0.1, 0.24), SNACK[(j + lv + side) % 4])
+text_mesh(props, "KURUYEMİŞ", 0.22, Matrix.Translation((GX, GY + 0.36, 1.55)), GOLD_E, 0.01)
+props.box((GX, GY, 1.55), (2.4, 0.7, 0.3), BLACK)
+# dondurma dolabı (arka sağ köşe): beyaz sandık, camlı üst, renkli kutular
+IX, IY = 4.6, -7.4
+props.box((IX, IY, 0.45), (1.4, 0.8, 0.9), FREEZER)
+for j in range(6):
+    for k in range(3):
+        props.box((IX - 0.55 + j * 0.22, IY - 0.25 + k * 0.25, 0.9), (0.18, 0.2, 0.06), ICE[(j + k) % 4])
+props.box((IX, IY, 0.96), (1.36, 0.76, 0.02), GLASS)
+text_mesh(props, "DONDURMA", 0.16, Matrix.Translation((IX, IY + 0.41, 0.6)), ICE[3], 0.01)
+# gazete standı (kapının solunda)
+NX, NY = -0.8, -0.7
+props.box((NX, NY, 0.45), (0.9, 0.35, 0.9), FRAME)
+for k in range(3):
+    props.box((NX, NY + 0.1 - k * 0.1, 0.55 + k * 0.18), (0.8, 0.06, 0.3), PAPER, rot=Matrix.Rotation(-0.35, 4, "X"))
+# duvarda TV (tezgâhın üstünde, maç), saat, logo
+props.box((-3.6, yb + 0.28, 3.2), (1.4, 0.08, 0.8), TV)
+props.box((-3.6, yb + 0.33, 3.2), (1.28, 0.01, 0.68), PITCH)
+props.box((-3.6, yb + 0.34, 3.2), (0.01, 0.005, 0.68), WHITE)
+props.cyl((-3.6, yb + 0.335, 3.2), (-3.6, yb + 0.34, 3.2), 0.12, m=WHITE, seg=16)
+props.cyl((-3.6, yb + 0.333, 3.2), (-3.6, yb + 0.341, 3.2), 0.11, m=PITCH, seg=16)
+props.cyl((x1 - 0.25, -1.5, 3.3), (x1 - 0.2, -1.5, 3.3), 0.28, m=WHITE, seg=24)
+props.box((x1 - 0.31, -1.5, 3.38), (0.01, 0.02, 0.16), BLACK)
+props.box((x1 - 0.31, -1.44, 3.3), (0.01, 0.12, 0.02), BLACK)
+logo(props, Matrix.Translation((1.6, yb + 0.25, 3.45)) @ Matrix.Scale(0.42, 4))
+text_mesh(props, "KARA PANTER", 0.3, Matrix.Translation((3.6, yb + 0.25, 3.45)), GOLD_E, 0.015)
+# tezgâhta çay bardağı
+props.cyl((-2.0, CY + 0.15, 1.1), (-2.0, CY + 0.15, 1.2), 0.03, 0.035, m=TEA, seg=8)
+props.cyl((-2.0, CY + 0.15, 1.1), (-2.0, CY + 0.15, 1.105), 0.05, m=WHITE, seg=10)
 
 # ---------- Dışarısı: bira kasaları, plastik masa-sandalye ----------
 def crate(b, x, y, z, m):
