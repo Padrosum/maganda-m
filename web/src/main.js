@@ -45,6 +45,9 @@ import { Grass } from "./grass.js";
 import { Tekel } from "./tekel.js";
 import { Fx } from "./fx.js";
 import { speak, hush } from "./voice.js";
+import { Body, J } from "./body.js";
+import { Blood } from "./gore.js";
+import { Radio, STATIONS } from "./radio.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -273,6 +276,27 @@ const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT,
 const input = new Input();
 const engine = new EngineSound();
 const sfx = new Sfx(engine);
+// ---------- Radyo: üç istasyon, oyunda bestelenmiş şarkılar (Q ya da 📻) ----------
+const radio = new Radio(engine);
+let radioShowT = 0;
+function showRadio() {
+  const el = $("radio-name"), S = radio.info;
+  el.innerHTML = S ? `<b>📻 ${S.name}</b><small>♪ ${S.song}</small>` : "<b>📻 Radyo kapalı</b>";
+  el.classList.add("show");
+  radioShowT = 2.8;
+}
+function cycleRadio() {
+  if (!engine.ctx) startAudio();
+  radio.cycle();
+  store.set("radio", radio.station);
+  showRadio();
+}
+/** Radyonun ses düzeyi sahneye göre; her karede çağrılır */
+function radioLevel(dt) {
+  const v = { ride: 1, walk: 0.35, dead: 0.3, map: 0.6, garage: 0.55, paused: 0.5, cutscene: 0 }[mode] ?? 0.6;
+  radio.setLevel(v);
+  if (radioShowT > 0 && (radioShowT -= dt) <= 0) $("radio-name").classList.remove("show");
+}
 // Reklam panoları, yayalar, Lülülü
 new Billboards(scene, renderer, billboardSpots(cityData));
 teaSigns(scene, cityData.views || []);
@@ -359,6 +383,183 @@ function autoGfx(fps) {
 }
 const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
+// ---------- Yaya ezme, kan ve can (PCG'den) ----------
+// Adrian Padros, Ablası için canını bile verir.
+const GORE = !params.has("nogore");
+const blood = new Blood(scene, (x, z) => cityMap.groundAt(x, z), { mobile });
+const corpses = []; // {body, ped, t}
+const hex = (c) => `#${c.getHexString()}`;
+const PLAYER_LOOK = { shirt: "#1d1a24", pants: "#22252c", skin: "#e0b090", hair: "#15100c" };
+let hp = 100, hurtAt = -10, dead = null, runOvers = 0, shownHp = -1, goreFrame = 0;
+function renderHp(hit = false) {
+  const v = Math.ceil(hp);
+  const el = $("hp-meter");
+  el.hidden = !(mode === "ride" || mode === "walk" || mode === "dead");
+  if (v !== shownHp) {
+    shownHp = v;
+    el.style.setProperty("--hp", `${v}%`);
+    el.querySelector("span").textContent = `Can ${v}`;
+    el.classList.toggle("low", v <= 30);
+  }
+  if (hit) { el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit"); }
+}
+/** Hasar al: kırmızı kenar, can çubuğu; sıfırda ölürsün */
+function hurt(n) {
+  if (dead || n <= 0) return;
+  hp = Math.max(0, hp - n);
+  hurtAt = clock;
+  const v = $("hurt");
+  v.style.transition = "none";
+  v.style.opacity = String(Math.min(0.85, 0.2 + n / 40));
+  requestAnimationFrame(() => { v.style.transition = "opacity 1.4s"; v.style.opacity = "0"; });
+  buzz([40, 30, 60]);
+  renderHp(true);
+  if (hp <= 0) die();
+}
+/** Ölüm: sürerken kaza ragdoll'u, yürürken kendi gövden yere yığılır */
+function die() {
+  dead = { t: 0, body: null, from: mode };
+  $("dead").hidden = false;
+  $("crash-prompt").hidden = true;
+  input.release();
+  if (mode === "walk") {
+    walk.leave();
+    const body = new Body(scene, PLAYER_LOOK, { shadows: !mobile });
+    body.pose({ amp: 0.3 });
+    body.place(walk.pos.x, cityMap.groundAt(walk.pos.x, walk.pos.z), walk.pos.z, walk.yaw);
+    body.toRagdoll({ x: walk.hitV?.[0] || 0, y: 1.5, z: walk.hitV?.[1] || 0 });
+    body.render();
+    if (GORE) blood.pool(body);
+    dead.body = body;
+    camYaw = walk.yaw + Math.PI;
+    camPos.copy(camera.position);
+    mode = "dead";
+  } else if (!ragdoll.active && !bike.car) {
+    crashRider("wall", new THREE.Vector3(-Math.sin(bike.yaw) * bike.speed, 1, -Math.cos(bike.yaw) * bike.speed));
+  } else if (bike.car) engine.suspend(true);
+  speak("Ah...", { force: true, rate: 0.8 });
+  report("dead", { from: dead.from });
+}
+function revive() {
+  const from = dead.from;
+  if (dead.body) {
+    blood.forget(dead.body);
+    dead.body.dispose(scene);
+  }
+  dead = null;
+  hp = 100;
+  $("dead").hidden = true;
+  const fade = $("fade");
+  fade.classList.remove("flash");
+  void fade.offsetWidth;
+  fade.classList.add("flash");
+  if (from === "walk") {
+    // ambulans motorun yanına bırakır
+    mountBike();
+  } else {
+    if (bike.car) { engine.suspend(bike.wrecked); }
+    if (bike.crashed > 0 || ragdoll.active) getUp();
+  }
+  toast("Ambulans yetişti", "Canın yerine geldi · dikkatli sür");
+  renderHp();
+}
+/** Yayayı ez: ragdoll olur, savrulur, kan fışkırır */
+function runOver(ped, vx, vz, speed) {
+  crowd.knockDown(ped);
+  const gy = cityMap.groundAt(ped.x, ped.z);
+  const body = new Body(scene, { shirt: hex(ped.shirt), pants: hex(ped.skirt ? ped.skin : ped.pants), skin: hex(ped.skin), hair: hex(ped.hair) }, { shadows: !mobile });
+  body.pose({ phase: ped.phase, amp: 1, panic: 0.6, t: clock });
+  body.place(ped.x, gy, ped.z, ped.yaw);
+  const k = bike.car ? 1.0 : 0.85;
+  body.toRagdoll({ x: vx * k, y: 1.6 + speed * 0.2, z: vz * k });
+  const dir = new THREE.Vector3(vx, speed * 0.35, vz).normalize();
+  body.impulse(J.pelvis, dir, speed * 0.35);
+  body.impulse(J.head, new THREE.Vector3(-dir.x, 0.6, -dir.z).normalize(), speed * 0.15);
+  body.render();
+  corpses.push({ body, ped, t: 0 });
+  if (GORE) {
+    const pel = body.joint(J.pelvis);
+    blood.burst(pel.x, pel.y + 0.2, pel.z, dir, Math.round(12 + speed * 1.4), 0.6 + speed / 20);
+    blood.pool(body);
+  }
+  // en eski cesetler kaldırılır
+  while (corpses.length > (mobile ? 6 : 12)) removeCorpse(corpses[0]);
+  engine.thump(0.8);
+  sfx.carCrash?.(0.25 + Math.min(0.5, speed / 40));
+  buzz([50, 30, 50]);
+  kick = Math.max(kick, 0.8 + speed / 25);
+  crowd.scare(ped.x, ped.z);
+  runOvers++;
+  toast(runOvers === 1 ? "Yaya ezdin!" : `${runOvers}. yaya!`, bike.car ? "Maganda!" : "Yavaşla, kendin de uçarsın");
+  report("runover", { v: +speed.toFixed(1), n: runOvers });
+}
+function removeCorpse(c) {
+  blood.forget(c.body);
+  c.body.dispose(scene);
+  corpses.splice(corpses.indexOf(c), 1);
+  const P = mode === "walk" ? walk.pos : bike.object.position;
+  crowd.revive(c.ped, P.x, P.z);
+}
+/** Sürerken önündeki yayaları yokla */
+function checkRunOver() {
+  if (bike.crashed > 0 || bike.speed < 3) return;
+  const p = bike.object.position;
+  const fx_ = -Math.sin(bike.yaw), fz_ = -Math.cos(bike.yaw);
+  const sp = bike.speed * bike.dir;
+  for (const o of bike.car ? [1.7, 0.4, -1.2] : [0.6]) {
+    const ped = crowd.hitTest(p.x + fx_ * o * Math.sign(sp || 1), p.z + fz_ * o * Math.sign(sp || 1), bike.car ? 1.15 : 0.75);
+    if (!ped) continue;
+    runOver(ped, fx_ * sp, fz_ * sp, bike.speed);
+    bike.speed *= bike.car ? 0.9 : 0.75;
+    if (bike.car) { bike.damage = Math.min(99, bike.damage + 2); renderDamage(true); }
+    else {
+      hurt(4 + bike.speed * 0.3);
+      // hızlı motorla yayaya çarpmak sürücüyü de fırlatır
+      if (bike.speed > 10 && Math.random() < 0.4 && !params.has("nocrash") && !dead) {
+        crashRider("ped", new THREE.Vector3(fx_ * sp, 0, fz_ * sp));
+        toast("Yayaya çarpıp uçtun", "Kalkıp motora bin");
+      }
+    }
+    return;
+  }
+}
+/** Yürürken trafikteki araç çarparsa */
+let walkHitAt = -10;
+function checkWalkerHit() {
+  const c = traffic.collide(walk.pos.x, walk.pos.z, 0.35);
+  if (!c) return;
+  const v = Math.hypot(c.car[0], c.car[1]);
+  walk.pos.x = c.x + c.nx * 0.2;
+  walk.pos.z = c.z + c.nz * 0.2;
+  if (v < 3 || clock - walkHitAt < 0.8) return;
+  walkHitAt = clock;
+  walk.hitV = [c.car[0] * 0.9 + c.nx * 2, c.car[1] * 0.9 + c.nz * 2];
+  if (GORE) blood.burst(walk.pos.x, (walk.gy ?? 0) + 1.0, walk.pos.z, new THREE.Vector3(c.nx, 0.5, c.nz).normalize(), Math.round(8 + v), 0.8);
+  engine.thump(0.8);
+  sfx.carCrash?.(0.4);
+  toast("Araba çarptı!", "Karşıdan karşıya geçerken bak");
+  hurt(v * 6);
+}
+/** Cesetler, kan, canın yenilenmesi, ölüm sayacı */
+function updateGore(dt) {
+  for (const c of [...corpses]) {
+    c.t += dt;
+    c.body.step(dt, cityMap);
+    if (!c.body.sleeping || c.t < 0.1) c.body.render();
+    const pel = c.body.joint(J.pelvis);
+    const P = camera.position;
+    if (c.t > 90 || (c.t > 25 && Math.hypot(pel.x - P.x, pel.z - P.z) > 90)) removeCorpse(c);
+  }
+  blood.update(dt);
+  if (dead) {
+    dead.t += dt;
+    if (dead.body) { dead.body.step(dt, cityMap); dead.body.render(); }
+    if (dead.t > 3.6) revive();
+  } else if (hp < 100 && clock - hurtAt > 6) {
+    hp = Math.min(100, hp + dt * 5);
+  }
+  if ((goreFrame++ & 7) === 0 || dead) renderHp();
+}
 let honk = false, hornCool = 0, hudFrame = 0;
 function playerHorn() {
   if (hornCool > 0 || (mode !== "ride" && mode !== "walk")) return;
@@ -501,7 +702,7 @@ function feedCat() {
   store.set("cats.fed", catsFed);
   renderCatMeter(true);
   report("feed", { n: catsFed });
-  if (catsFed === CAT_GOAL && !store.get("unlock.impala")) {
+  if (catsFed >= CAT_GOAL && !store.get("unlock.impala")) {
     toast("10 kedi doydu!", "Başkan Adrian seni heykelin başında bekliyor");
     setTimeout(() => playCutscene(), 1800);
   } else if (catsFed < CAT_GOAL) toast(`Kedi doydu (${catsFed}/${CAT_GOAL})`, catsFed === 1 ? "Altay'da 10 kedi doyur, Başkan'ın sürprizi var" : "Mırrr...");
@@ -518,7 +719,8 @@ const CUT_LINES = [
   [8.6, "Başkan Adrian", "Ve bu da benden sana küçük bir hediye..."],
   [11.2, "Başkan Adrian", "Bu İmpala artık senin! Garajda seni bekliyor."],
 ];
-let cut = null, cutPending = false, cutSkip = false;
+// 10 kedi doymuş ama ara sahne izlenmemişse (sayfa yenilendi, sahne kaçtı) sürüşe çıkınca oynar
+let cut = null, cutPending = catsFed >= CAT_GOAL && !store.get("unlock.impala"), cutSkip = false;
 async function playCutscene() {
   if (cut) return;
   if (mode !== "ride" || bike.crashed) { cutPending = true; return; } // yürürken: motora binince başlar
@@ -529,6 +731,7 @@ async function playCutscene() {
   $("hud").hidden = true;
   $("touch").hidden = true;
   $("feed-prompt").hidden = true;
+  $("hp-meter").hidden = true;
   $("cutscene").hidden = false;
   $("cut-sub").textContent = "";
   $("toast").classList.remove("show");
@@ -592,6 +795,7 @@ function endCutscene() {
   $("touch").hidden = !mobile;
   cut = null;
   mode = "ride";
+  renderHp();
   engine.suspend(false);
   store.set("unlock.impala", 1);
   renderGarage();
@@ -717,6 +921,7 @@ function carCrash(close, wall, vx, vz) {
   buzz([80, 40, 120]);
   kick = 1 + sev * 2;
   if (sev > 0.35) ouch();
+  if (sev > 0.15) hurt(sev * 28);
   report("carcrash", { v: +close.toFixed(1), dmg: Math.round(bike.damage), car: !!wall.car });
   if (bike.damage >= 100 && !bike.wrecked) {
     bike.wrecked = true;
@@ -766,9 +971,15 @@ function crashRider(reason, vel) {
   ouch();
   const spin = reason === "loop" ? -0.6 : 1;
   ragdoll.start(bike.model, vel, spin);
+  const sp = Math.hypot(vel.x, vel.z);
+  if (GORE && ragdoll.active && sp > 6) {
+    const h = ragdoll.hips;
+    blood.burst(h.x, h.y + 0.3, h.z, new THREE.Vector3(vel.x, 2, vel.z).normalize(), Math.round(sp * 0.8), 0.6);
+  }
+  hurt(reason === "loop" ? 10 : Math.max(8, (sp - 5) * 3.2));
 }
 function getUp() {
-  if (getUpBusy || !bike.crashed) return;
+  if (getUpBusy || (dead && dead.t < 3.6) || (!bike.crashed && !ragdoll.active)) return;
   getUpBusy = true;
   $("crash-prompt").hidden = true;
   // kararma yalnız görsel: sıfırlama hemen yapılır (zamanlayıcıya bağlı değil)
@@ -799,6 +1010,7 @@ function getUp() {
 }
 $("crash-prompt").addEventListener("click", () => (bike.wrecked ? repairCar() : getUp()));
 $("horn").addEventListener("pointerdown", (e) => { e.stopPropagation(); playerHorn(); });
+$("radio").addEventListener("pointerdown", (e) => { e.stopPropagation(); cycleRadio(); });
 const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
@@ -848,6 +1060,10 @@ async function selectBike(id) {
 
 function placeAtSpawn() {
   fx?.clear();
+  for (const c of [...corpses]) removeCorpse(c);
+  blood.clear();
+  hp = 100;
+  renderHp();
   ragdoll.stop();
   bike.repair?.();
   $("crash-prompt").hidden = true;
@@ -972,6 +1188,9 @@ function startRide() {
   if (view.rot) askMotion(); // iPhone yön kilidi açık: tutuşu sensörden bul
   startAudio();
   mode = "ride";
+  // son dinlenen istasyon sürüşe çıkınca çalar
+  const st = Number(store.get("radio", -1));
+  if (!radio.playing && st >= 0 && st < STATIONS.length) { radio.tune(st); showRadio(); }
   $("garage").hidden = true;
   $("pause-menu").hidden = true;
   $("hud").hidden = false;
@@ -1040,6 +1259,7 @@ addEventListener("keydown", (e) => {
     if (e.code === "KeyH") playerHorn(); // diğer yürüme tuşlarını Walk işler
   } else if (e.code === "KeyM") openMap();
   else if (e.code === "KeyH") playerHorn();
+  else if (e.code === "KeyQ" && (mode === "ride" || mode === "garage")) cycleRadio();
   else if (e.code === "KeyE" && mode === "ride") { if (bike.wrecked) repairCar(); else if (bike.crashed) getUp(); else startWash(); }
   else if (e.code === "Escape" || e.code === "KeyP") pause(mode === "ride");
   else if (e.code === "KeyR" && mode === "ride") { placeAtSpawn(); placeCamera(0, true); }
@@ -1134,6 +1354,17 @@ function placeCamera(dt, snap = false) {
     camera.updateProjectionMatrix();
     return;
   }
+  if (mode === "dead" && dead?.body) {
+    const h = dead.body.joint(J.pelvis);
+    camYaw += dt * 0.3;
+    tmp.set(h.x + Math.sin(camYaw) * 4.5, h.y + 3.2, h.z + Math.cos(camYaw) * 4.5);
+    const kc = cityMap.clampCamera(h.x, h.z, tmp.x, tmp.z, tmp.y);
+    if (kc < 1) { tmp.x = h.x + (tmp.x - h.x) * kc; tmp.z = h.z + (tmp.z - h.z) * kc; }
+    camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 2));
+    camera.position.copy(camPos);
+    camera.lookAt(h);
+    return;
+  }
   if (ragdoll.active) {
     // Kaza: kamera düşen sürücüye döner, yavaşça çevresinde dolanır
     const h = ragdoll.hips;
@@ -1222,6 +1453,7 @@ function handleEvents() {
         ouch();
         const f = -Math.sin(bike.yaw) * bike.speed, g = -Math.cos(bike.yaw) * bike.speed;
         ragdoll.start(bike.model, new THREE.Vector3(f * 0.6, 0.5, g * 0.6), -0.6);
+        hurt(10);
       }
       if (bike.crashReason !== "loop") continue;
       engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
@@ -1245,14 +1477,24 @@ function step(dt) {
     traffic.update(dt, bike, false);
     fx?.update(dt, bike, ZERO, surface, false);
     walk.update(dt);
+    if (!params.has("nocrash")) checkWalkerHit();
     updateLife(dt);
+    updateGore(dt);
     checkCats();
+    return null;
+  }
+  if (mode === "dead") {
+    traffic.update(dt, bike, false);
+    fx?.update(dt, bike, ZERO, surface, false);
+    updateLife(dt);
+    updateGore(dt);
     return null;
   }
   clock += dt;
   traffic.update(dt, bike, mode === "ride");
   updateLife(dt);
   if (mode === "garage") {
+    if (!$("hp-meter").hidden) renderHp();
     bike.update(dt, ZERO);
     followGround(dt);
     fx?.update(dt, bike, ZERO, surface, false);
@@ -1260,7 +1502,7 @@ function step(dt) {
   }
   if (AUTO) pilot.drive(bike, input, dt);
   else input.update(dt);
-  bike.update(dt, bike.wrecked ? ZERO : input);
+  bike.update(dt, bike.wrecked || dead ? ZERO : input);
   carSmoke(dt);
   handleEvents();
   fx?.update(dt, bike, input, surface, true);
@@ -1268,7 +1510,7 @@ function step(dt) {
   ragdoll.update(dt);
   if (ragdoll.active) {
     const ready = bike.crashed > 1.2 && ragdoll.settled;
-    if (ready && $("crash-prompt").hidden && !getUpBusy) $("crash-prompt").hidden = false;
+    if (ready && $("crash-prompt").hidden && !getUpBusy && !dead) $("crash-prompt").hidden = false;
     if (ready && AUTO && bike.crashed > 2.5) getUp();
   }
   const p = bike.object.position;
@@ -1304,6 +1546,8 @@ function step(dt) {
     }
   }
   followGround(dt);
+  if (mode === "ride" && !dead) checkRunOver();
+  updateGore(dt);
   if (mode === "ride") {
     checkPois();
     checkCats();
@@ -1424,6 +1668,7 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const loc = step(dt);
+  radioLevel(dt);
   waterTime.value = now / 1000;
   if (camera.position.y > 20) flagWave(now / 1000); // yalnız tepeye yakınken dalgalandır
   if (grass) {
@@ -1492,6 +1737,7 @@ window.pmg = {
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
   freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, feedCat, playCutscene, endCutscene, get cut() { return cut; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
-  ragdoll, getUp,
+  radio, cycleRadio, ragdoll, getUp, blood, corpses, hurt, runOver,
+  get hp() { return hp; }, set hp(v) { hp = v; renderHp(); }, get dead() { return dead; }, get runOvers() { return runOvers; },
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };

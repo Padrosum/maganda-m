@@ -373,3 +373,30 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 #dmg-meter i { display: block; height: 5px; border-radius: 2px; background: rgba(255,255,255,.15); overflow: hidden; margin-bottom: 3px; }
 #dmg-meter i::after { content: ""; display: block; height: 100%; width: var(--dmg, 0%); background: linear-gradient(90deg, #f0c030, #e03020); }
 #dmg-meter.hit { animation: shake .35s; }
+
+/* Can, yaralanma, ölüm (PCG'den) */
+#hp-meter { position: fixed; z-index: 12; left: var(--pad-x); top: calc(var(--pad-t) + 74px); width: min(220px, calc(30 * var(--vw)));
+  font-size: 14px; font-weight: 600; color: #ffd8d8; text-shadow: 0 2px 8px rgba(0,0,0,.55); pointer-events: none; }
+#hp-meter[hidden] { display: none; }
+#hp-meter i { display: block; height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; margin-bottom: 3px; }
+#hp-meter i::after { content: ""; display: block; height: 100%; width: var(--hp, 100%); background: linear-gradient(90deg, #c0182a, #ff4d5e);
+  transition: width .25s; }
+#hp-meter.low i::after { animation: hplow 0.8s infinite alternate; }
+#hp-meter.hit { animation: shake .35s; }
+@keyframes hplow { to { filter: brightness(1.8); } }
+#hurt { position: fixed; inset: 0; z-index: 11; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(170, 0, 0, .75) 100%); }
+#dead { position: fixed; inset: 0; z-index: 24; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(60,0,0,.15), rgba(40,0,0,.6)); animation: deadin 1s ease-out; }
+#dead[hidden] { display: none; }
+#dead b { font-size: 72px; font-weight: 800; letter-spacing: .06em; color: #e8283a; text-shadow: 0 4px 0 #000, 0 0 30px rgba(0,0,0,.6); }
+#dead small { font-size: 20px; color: #fff; opacity: .85; }
+@keyframes deadin { from { opacity: 0; } }
+@media (pointer: coarse) { #hp-meter { top: calc(var(--pad-t) + 64px); width: 140px; font-size: 12px; } #dead b { font-size: 44px; } }
+
+/* Radyo istasyon adı */
+#radio-name { position: fixed; z-index: 13; left: 50%; top: calc(var(--pad-t) + 58px); transform: translate(-50%, -6px); text-align: center;
+  pointer-events: none; opacity: 0; transition: opacity .3s, transform .3s; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+#radio-name.show { opacity: 1; transform: translate(-50%, 0); }
+#radio-name b { display: block; font-size: 24px; font-weight: 700; color: #ffd36a; }
+#radio-name small { font-size: 16px; color: #fff; opacity: .85; }
