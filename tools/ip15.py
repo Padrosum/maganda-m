@@ -4,7 +4,7 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(_
 from cdp import Browser
 import os
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "renders")
-URL = "http://localhost:8080/"
+URL = "http://localhost:8080/?nocut=1"
 ok = True
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
 PTRS = """((sel, type, sx, sy, pid) => document.querySelector(sel).dispatchEvent(new PointerEvent(type,

@@ -30,7 +30,7 @@ def errors(b):
 
 if which in ("all", "desktop"):
     with Browser(1280, 720) as b:
-        b.open(URL)
+        b.open(URL + "?nocut=1")
         b.wait_for("window.pmg && pmg.bike && document.getElementById('loading').classList.contains('done')", 120)
         b.sleep(3)
         b.screenshot(f"{OUT}/test_garaj.png")
@@ -115,7 +115,7 @@ if which in ("all", "desktop"):
 
 if which in ("all", "mobile"):
     with Browser(844, 390, mobile=True, scale=2) as b:
-        b.open(URL)
+        b.open(URL + "?nocut=1")
         b.wait_for("window.pmg && pmg.bike && document.getElementById('loading').classList.contains('done')", 180)
         b.sleep(4)
         b.screenshot(f"{OUT}/test_mobil_garaj.png")

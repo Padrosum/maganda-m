@@ -16,9 +16,10 @@ blender -b -P blender/tekel.py -- --logo
 blender -b -P blender/billboard_abla.py
 blender -b -P blender/cutscene.py # impala.glb gerekir
 blender -b -P blender/cutscene_office.py
+blender -b -P blender/cutscene_intro.py # bluebird.glb gerekir
 mkdir -p web/assets
 for b in $BIKES; do cp "assets/$b.glb" web/assets/; done
-cp assets/city.glb assets/city.json assets/cars.glb assets/track.json assets/tekel.glb assets/billboard_abla.glb assets/cutscene.glb assets/cutscene_office.glb web/assets/
+cp assets/city.glb assets/city.json assets/cars.glb assets/track.json assets/tekel.glb assets/billboard_abla.glb assets/cutscene.glb assets/cutscene_office.glb assets/cutscene_intro.glb web/assets/
 if [ "$1" = "--preview" ]; then
   for b in $BIKES; do blender -b -P blender/preview.py -- "$b"; done
   blender -b -P blender/preview.py -- city
