@@ -57,6 +57,20 @@ export class Sfx {
     this.bassG.connect(bassLP).connect(this.bus);
     this.nextBeat = 0;
     this.beat = 0;
+    // Yağmur ambiansı: sürekli yumuşak bant geçiren gürültü
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = this.noise;
+    rainSrc.loop = true;
+    this.rainLP = ctx.createBiquadFilter();
+    this.rainLP.type = "lowpass";
+    this.rainLP.frequency.value = 1850;
+    const rainHP = ctx.createBiquadFilter();
+    rainHP.type = "highpass";
+    rainHP.frequency.value = 420;
+    this.rainG = ctx.createGain();
+    this.rainG.gain.value = 0;
+    rainSrc.connect(rainHP).connect(this.rainLP).connect(this.rainG).connect(this.bus);
+    rainSrc.start();
     this.ready = true;
     return true;
   }
@@ -515,5 +529,36 @@ export class Sfx {
     n.connect(nbp).connect(ng).connect(out);
     o.start(t); lfo.start(t); n.start(t, Math.random());
     o.stop(t + dur + 0.02); lfo.stop(t + dur + 0.02); n.stop(t + dur + 0.02);
+  }
+
+  /** Yağmur hışırtısı: intensity 0..1 */
+  rain(intensity = 0) {
+    if (!this.ready && intensity < 0.03) return;
+    if (!this.#init()) return;
+    const t = this.ctx.currentTime;
+    const g = Math.max(0, Math.min(1, intensity)) * 0.16;
+    this.rainG.gain.setTargetAtTime(g, t, 0.25);
+    this.rainLP.frequency.setTargetAtTime(1250 + intensity * 1450, t, 0.3);
+  }
+
+  /** Uzak gök gürültüsü: fırtınada şimşek sonrası derin gürleme */
+  thunder() {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.25 + Math.random() * 0.6;
+    const dur = 2.6 + Math.random() * 1.4;
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    n.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(160, t);
+    lp.frequency.exponentialRampToValueAtTime(48, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.42, t + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(lp).connect(g).connect(this.bus);
+    n.start(t, Math.random());
+    n.stop(t + dur + 0.05);
   }
 }

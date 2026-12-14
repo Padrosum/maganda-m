@@ -117,6 +117,7 @@ export class Bike {
     this.gearIdx = 0;
     this.gear = 1;
     this.shiftT = 0;
+    this.wetness = 0;
     this.rpm = this.phys.idle;
     this.throttle = 0;
     this.accel = 0;
@@ -191,8 +192,9 @@ export class Bike {
 
     let drive = 0;
     if (this.shiftT <= 0 && r < 1.0) drive = gas * P.accel * tq(r) * (this.gearTop[0] / this.gearTop[g]) ** 0.75;
-    // Ön havadayken yalnız arka fren: yarısı kadar etkili
-    const brakeA = brake * P.brake * (this.pitch > 0.05 ? 0.5 : 1);
+    // Ön havadayken yalnız arka fren: yarısı kadar etkili; ıslak asfaltta fren mesafesi biraz uzar
+    const wetGrip = 1 - 0.14 * (this.wetness || 0);
+    const brakeA = brake * P.brake * wetGrip * (this.pitch > 0.05 ? 0.5 : 1);
 
     // ---------------- Ön kaldırma (yunuslama) ----------------
     // Torklar arka aks çevresinde, kütle başına (m²/s²).
@@ -260,7 +262,8 @@ export class Bike {
 
     // ---------------- Yatış ve dönüş (+ ani viraj kayması / drift) ----------------
     const vs = this.speed;
-    const wantDrift = (input.drift ?? 0) > 0.5 && vs > 5.5 && !air && (Math.abs(input.steer) > 0.08 || this.drift > 0.25);
+    const wet = this.wetness || 0;
+    const wantDrift = (input.drift ?? 0) > 0.5 && vs > (5.5 - 1.2 * wet) && !air && (Math.abs(input.steer) > 0.08 || this.drift > 0.25);
     const prevDrift = this.drift;
     this.drift += ((wantDrift ? 1 : 0) - this.drift) * Math.min(1, (wantDrift ? 7 : 6) * dt);
     if (wantDrift) {
@@ -303,9 +306,9 @@ export class Bike {
     this.yawRate = yawRate;
     this.yaw += yawRate * dt;
 
-    // Görsel arka kayma açısı: burun viraj içine, arka dışa savrulur
+    // Görsel arka kayma açısı: burun viraj içine, arka dışa savrulur (ıslak yolda daha akıcı)
     const slipTarget = this.drift > 0.02
-      ? Math.sign(yawRate || input.steer) * (0.20 + 0.24 * Math.min(1, Math.abs(input.steer))) * this.drift * smooth(5, 14, vs)
+      ? Math.sign(yawRate || input.steer) * (0.20 + 0.24 * Math.min(1, Math.abs(input.steer))) * (1 + 0.18 * wet) * this.drift * smooth(5, 14, vs)
       : 0;
     this.slip += (slipTarget - this.slip) * Math.min(1, (this.drift > 0.05 ? 8 : 7.5) * dt);
 
