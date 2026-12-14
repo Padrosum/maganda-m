@@ -204,8 +204,11 @@ const showProgress = () => {
 const load = (url, track = false) =>
   new Promise((res, rej) => {
     if (track) progress[url] = 0;
-    loader.load(url, res, (e) => {
-      if (track && e.total) { progress[url] = e.loaded / e.total; showProgress(); }
+    loader.load(url, (gltf) => {
+      if (track) { progress[url] = 1; showProgress(); }
+      res(gltf);
+    }, (e) => {
+      if (track && e.total) { progress[url] = Math.min(1, e.loaded / e.total); showProgress(); }
     }, rej);
   });
 const bikeCache = new Map();
