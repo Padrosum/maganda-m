@@ -753,6 +753,12 @@ const CUT_LINES = [
   [11.2, "Başkan Adrian", "Bu İmpala artık senin! Garajda seni bekliyor."],
 ];
 // 10 kedi doymuş ama ara sahne izlenmemişse (sayfa yenilendi, sahne kaçtı) sürüşe çıkınca oynar
+/** Giriş: Adrian Padros motorun yanında (blender/cutscene_intro.py). Garajdan önce, geçilebilir. */
+const GIRIS_LINES = [
+  [0.4, "Adrian Padros", "Motoriçem'i çok seviyorum."],
+  [4.0, "Adrian Padros", "Ona bir motor aldım."],
+  [7.6, "Adrian Padros", "Onun her zaman yanında olacağım."],
+];
 /** Beş yaya ezilince: Başkan Adrian makam odasında Motoriçe'si için ağlar (blender/cutscene_office.py) */
 const OFFICE_LINES = [
   [0.4, "Başkan Adrian", "Beş... Beş can, Altay'ın kaldırımlarında..."],
@@ -788,16 +794,50 @@ const CUTS = {
     },
     done() { toast("Başkan Adrian çok üzgün", "Yayalara dikkat et, yavaş sür"); },
   },
+  giris: {
+    url: "./assets/cutscene_intro.glb", lines: GIRIS_LINES, where: "garage",
+    voice: { female: false, pitch: 0.82, rate: 0.96 },
+    // açık sokak: şehrin ve makam odasının uzağında, kendi ışığıyla
+    place(root) {
+      root.position.set(-3000, 0, 3000);
+      for (const [x, y, z, i] of [[0.3, 2.5, 3.2, 14], [2.2, 1.7, 0.4, 6], [-1.4, 2.3, -1.6, 5]]) {
+        const l = new THREE.PointLight("#ffd2a8", i, 18, 2);
+        l.position.set(x, y, z);
+        root.add(l);
+      }
+    },
+    done() {},
+  },
 };
-let cut = null, cutPending = catsFed >= CAT_GOAL && !store.get("unlock.impala") ? "odul" : null, cutSkip = false;
+let cut = null, cutPending = catsFed >= CAT_GOAL && !store.get("unlock.impala") ? "odul" : null, cutSkip = false, cutGen = 0, cutBusy = false;
+function abortCutscene() {
+  cutGen++;
+  cutBusy = false;
+  cutSkip = false;
+  hush();
+  if (cut) {
+    scene.remove(cut.root);
+    camera.fov = cut.fov0;
+    camera.updateProjectionMatrix();
+    cut = null;
+  }
+  $("cutscene").hidden = true;
+  if (bike) bike.object.visible = true;
+}
 async function playCutscene(id = "odul") {
-  if (cut) return;
-  if (mode !== "ride" || bike.crashed) { cutPending = id; return; } // yürürken: motora binince başlar
-  cutPending = null;
+  if (cut || cutBusy) return;
   const C = CUTS[id];
+  if (!C) return;
+  if (C.where === "garage") {
+    if (mode !== "garage") return;
+  } else if (mode !== "ride" || bike.crashed) { cutPending = id; return; } // yürürken: motora binince başlar
+  cutPending = null;
   const prev = mode;
+  const gen = ++cutGen;
+  cutBusy = true;
   mode = "cutscene";
   input.release();
+  $("garage").hidden = true;
   $("hud").hidden = true;
   $("touch").hidden = true;
   $("feed-prompt").hidden = true;
@@ -807,7 +847,25 @@ async function playCutscene(id = "odul") {
   $("cut-sub").textContent = "";
   $("toast").classList.remove("show");
   toastTimer = 0;
-  const gltf = await load(C.url);
+  bike.object.visible = false;
+  let gltf;
+  try {
+    gltf = await load(C.url);
+  } catch (e) {
+    console.error(e);
+    if (gen !== cutGen) return;
+    cutBusy = false;
+    bike.object.visible = true;
+    $("cutscene").hidden = true;
+    mode = prev;
+    if (prev === "garage") $("garage").hidden = false;
+    else { $("hud").hidden = false; $("touch").hidden = !mobile; }
+    return;
+  }
+  if (gen !== cutGen || mode !== "cutscene") {
+    if (gen === cutGen) { cutBusy = false; bike.object.visible = true; }
+    return;
+  }
   const root = gltf.scene;
   C.place(root);
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -826,8 +884,8 @@ async function playCutscene(id = "odul") {
   const fov0 = camera.fov;
   if (camObj) camera.fov = camObj.fov;
   camera.updateProjectionMatrix();
-  bike.object.visible = false;
   cut = { mixer, t: 0, dur, line: -1, root, camObj, fov0, prev, C };
+  cutBusy = false;
   engine.suspend(true);
   if (cutSkip) endCutscene();
 }
@@ -847,7 +905,8 @@ function updateCutscene(dt) {
     const [, who, text] = L[i] || [];
     if (text) {
       $("cut-sub").innerHTML = `<b>${who}:</b> ${text}`;
-      speak(text, { force: true, rate: 1.0, pitch: 0.9 });
+      const v = cut.C.voice || {};
+      speak(text, { force: true, female: v.female ?? true, rate: v.rate ?? 1.0, pitch: v.pitch ?? 0.9 });
     }
   }
   if (cut.t > cut.dur + 0.8) endCutscene();
@@ -861,11 +920,19 @@ function endCutscene() {
   camera.updateProjectionMatrix();
   bike.object.visible = true;
   $("cutscene").hidden = true;
-  $("hud").hidden = false;
-  $("touch").hidden = !mobile;
   const C = cut.C;
+  const prev = cut.prev;
   cut = null;
-  mode = "ride";
+  if (prev === "garage") {
+    mode = "garage";
+    $("garage").hidden = false;
+    $("hud").hidden = true;
+    $("touch").hidden = true;
+  } else {
+    mode = "ride";
+    $("hud").hidden = false;
+    $("touch").hidden = !mobile;
+  }
   renderHp();
   engine.suspend(false);
   placeCamera(0, true);
@@ -1254,6 +1321,7 @@ addEventListener("pointerup", () => (orbitDrag = null));
 
 function startRide() {
   if (isLocked(byId[currentId], store)) { $("unlock-code").focus(); return; }
+  if (mode === "cutscene" || cut || cutBusy) abortCutscene();
   // Android (S25): tam ekran + yatay kilit; iOS'ta yok sayılır
   goLandscape();
   if (view.rot) askMotion(); // iPhone yön kilidi açık: tutuşu sensörden bul
@@ -1753,7 +1821,10 @@ await selectBike(currentId);
 placeCamera(0, true);
 $("loading").classList.add("done");
 if (params.has("nomenu")) startRide();
-else renderGarage();
+else {
+  renderGarage();
+  if (!params.has("nocut") && !params.has("auto")) playCutscene("giris");
+}
 
 let last = performance.now();
 let frames = 0, frameTime = 0, statAt = 0, lowFpsFor = 0;
