@@ -96,6 +96,8 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
 #pedals { position: absolute; right: var(--pad-r); bottom: var(--pad-b); display: flex; gap: 12px; align-items: flex-end; }
 #pedals button { border: 2px solid var(--line); background: var(--glass); border-radius: 4px;
   }
+#drift { width: 74px; height: 86px; font-size: 20px; }
+#drift.on { background: rgba(255, 180, 40, 0.42); border-color: var(--sodium); color: #fff; }
 #brake { width: 86px; height: 86px; font-size: 21px; }
 #brake.on { background: rgba(255, 77, 94, 0.45); border-color: var(--redline); }
 #gas { position: relative; width: 118px; height: 156px; font-size: 28px; font-weight: 600; overflow: hidden;

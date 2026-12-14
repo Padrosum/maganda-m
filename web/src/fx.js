@@ -229,7 +229,10 @@ export class Fx {
       // Patlama: yüksek devirde gaz aniden kesilince ya da gazsız vites küçültünce
       if (!bike.crashed) {
         if (this.lastGas > 0.7 && gas < 0.1 && rr > 0.55 && bike.speed > 4) this.backfire(2 + (Math.random() * 2 | 0));
-        for (const e of bike.events) if (e === "downshift" && gas < 0.2 && bike.speed > 6 && Math.random() < 0.7) this.backfire(1 + (Math.random() * 2 | 0));
+        for (const e of bike.events) {
+          if (e === "downshift" && gas < 0.2 && bike.speed > 6 && Math.random() < 0.7) this.backfire(1 + (Math.random() * 2 | 0));
+          if (e === "driftExit" && rr > 0.45) this.backfire(1);
+        }
       }
       this.lastGas = gas;
 
@@ -248,17 +251,20 @@ export class Fx {
       const hard = surface === "asphalt" || surface === "cobble" || surface === "sidewalk";
       const braking = !bike.crashed && brake > 0.5 && bike.speed > 5 && bike.pitch < 0.03;
       const launch = !bike.crashed && gas > 0.9 && bike.speed > 0.3 && bike.speed < 7 && bike.gear === 1 && bike.pitch < 0.05;
-      if ((braking || launch) && hard) {
-        this.skids.add(gx, gy, gz);
-        skid = braking ? Math.min(1, bike.speed / 20) : 0.8;
-        if (Math.random() < dt * (launch ? 40 : 18 * skid)) {
-          this.soft.emit(4, gx, gy + 0.15, gz, sy * (launch ? 2.5 : 0.5) + (Math.random() - 0.5), 0.6, cy * (launch ? 2.5 : 0.5) + (Math.random() - 0.5), 1.2 + Math.random());
+      const drifting = !bike.crashed && (bike.drift ?? 0) > 0.22 && bike.speed > 5 && bike.pitch < 0.05;
+      if ((braking || launch || drifting) && hard) {
+        this.skids.add(gx, gy, gz, drifting && bike.car ? 0.14 : 0.09);
+        const driftSkid = drifting ? Math.min(1, 0.5 + 0.5 * bike.drift) : 0;
+        skid = Math.max(braking ? Math.min(1, bike.speed / 20) : 0, launch ? 0.8 : 0, driftSkid);
+        const smokeRate = drifting ? 32 * bike.drift : launch ? 40 : 18 * skid;
+        if (Math.random() < dt * smokeRate) {
+          this.soft.emit(4, gx, gy + 0.15, gz, sy * (launch ? 2.5 : drifting ? 1.4 : 0.5) + (Math.random() - 0.5), 0.6, cy * (launch ? 2.5 : drifting ? 1.4 : 0.5) + (Math.random() - 0.5), 1.2 + Math.random());
         }
       } else this.skids.cut();
 
       // Toprakta toz
       if (surface === "dirt" && bike.speed > 4 && bike.pitch < 0.2) {
-        this.dustAcc += dt * Math.min(this.mobile ? 40 : 60, bike.speed * 2.5 + brake * 20);
+        this.dustAcc += dt * Math.min(this.mobile ? 40 : 60, bike.speed * 2.5 + brake * 20 + (bike.drift ?? 0) * 35);
         while (this.dustAcc > 1) {
           this.dustAcc--;
           this.soft.emit(3, gx + (Math.random() - 0.5) * 0.4, gy + 0.1, gz + (Math.random() - 0.5) * 0.4,

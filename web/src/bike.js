@@ -129,6 +129,10 @@ export class Bike {
     this.reverse = false;
     this.revHold = 0;
     this.latG = 0;
+    this.drift = 0; // 0..1 kayma (drift) yoğunluğu
+    this.slip = 0; // arka kayma açısı (rad, + sola kayma)
+    this.driftHold = 0; // kaymada geçirilen süre (çıkış tutuşu için)
+    this.driftBoost = 0; // kaymadan temiz çıkışta kısa itiş (sn)
   }
 
   /** İlerleme yönü: geri giderken -1 */
@@ -237,22 +241,38 @@ export class Bike {
     const engineBrake = gas < 0.05 && v > 1 ? 0.5 + 1.4 * Math.min(1, r) : 0;
     // Toprak ve çimde motor zorlanır (balon lastikli ATV ve dişli lastikli Cross pek etkilenmez)
     const roughR = this.rough * (this.quad || this.offroad ? 0.25 + 0.001 * v * v : 0.8 + 0.006 * v * v);
-    const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake + roughR;
+    const driftDrag = this.drift * (1.6 + 2.5 * Math.abs(this.slip));
+    const exitBoost = this.driftBoost > 0 && gas > 0.4 ? 2.4 : 0;
+    if (this.driftBoost > 0) this.driftBoost = Math.max(0, this.driftBoost - dt);
+    const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake + roughR + driftDrag;
     // yokuş: yerçekiminin yol boyu payı (grade = eğim, + yokuş yukarı)
-    this.accel = drive - resist - brakeA - G * this.grade;
+    this.accel = drive + exitBoost - resist - brakeA - G * this.grade;
     this.speed = Math.max(0, v + this.accel * dt);
     if (this.speed < 0.05 && gas < 0.05) this.speed = 0;
 
-    // Devir: debriyaj kayması kalkışta devri yukarıda tutar
+    // Devir: debriyaj kayması kalkışta ve driftte devri yukarıda tutar
     const idle = P.idle, red = P.redline;
-    let rpm = idle + (red - idle) * Math.min(1.02, r);
+    let rpm = idle + (red - idle) * Math.min(1.02, r + this.drift * gas * 0.14);
     if (g === 0 && r < 0.35) rpm = Math.max(rpm, idle + gas * (red - idle) * 0.42);
     if (r >= 1.0 && gas > 0.2) rpm = red * (0.97 + 0.03 * Math.random()); // devir kesici
     this.rpm += (rpm - this.rpm) * Math.min(1, 12 * dt);
     this.throttle += (gas - this.throttle) * Math.min(1, 8 * dt);
 
-    // ---------------- Yatış ve dönüş ----------------
+    // ---------------- Yatış ve dönüş (+ ani viraj kayması / drift) ----------------
     const vs = this.speed;
+    const wantDrift = (input.drift ?? 0) > 0.5 && vs > 5.5 && !air && (Math.abs(input.steer) > 0.08 || this.drift > 0.25);
+    const prevDrift = this.drift;
+    this.drift += ((wantDrift ? 1 : 0) - this.drift) * Math.min(1, (wantDrift ? 7 : 6) * dt);
+    if (wantDrift) {
+      this.driftHold += dt;
+    } else {
+      if (prevDrift > 0.4 && this.driftHold > 0.35 && gas > 0.4 && vs > 8) {
+        this.driftBoost = 0.28;
+        this.events.push("driftExit");
+      }
+      this.driftHold = 0;
+    }
+
     if (this.quad) {
       this.#quadTurn(dt, input, vs, air);
       this.#move(dt);
@@ -260,10 +280,11 @@ export class Bike {
       return;
     }
     const leanAuth = smooth(1.5, 9, vs);
-    let target = input.steer * this.maxLean * leanAuth;
+    const driftLean = 1 + 0.14 * this.drift;
+    let target = input.steer * this.maxLean * leanAuth * driftLean;
     if (air) target *= 0.35;
-    const w = P.agility * (1 - 0.25 * smooth(30, 80, vs)); // çok hızlıyken daha ağır
-    const leanAcc = w * w * (target - this.lean) - 2 * 0.95 * w * this.leanVel;
+    const w = P.agility * (1 + 0.35 * this.drift) * (1 - 0.25 * smooth(30, 80, vs)); // driftte daha çevik
+    const leanAcc = w * w * (target - this.lean) - 2 * 0.92 * w * this.leanVel;
     this.leanVel += leanAcc * dt;
     this.lean += this.leanVel * dt;
 
@@ -271,13 +292,25 @@ export class Bike {
     const yawLean = (G * Math.tan(this.lean)) / v1;
     const yawKin = (vs * Math.tan(input.steer * this.steerMax)) / this.wheelbase;
     let yawRate = THREE.MathUtils.lerp(yawKin, yawLean, smooth(2, 7, vs));
+    // Kaymada arka teker tutuşu bırakır: daha dar viraj yarıçapı ve anlık dönüş
+    if (this.drift > 0.01) {
+      const steerKick = input.steer * 0.95 * this.drift * smooth(5, 16, vs);
+      yawRate = yawRate * (1 + 0.52 * this.drift) + steerKick;
+    }
     if (air) yawRate *= 0.4;
-    yawRate = Math.max(-2.4, Math.min(2.4, yawRate));
+    const yawCap = 2.4 + 1.05 * this.drift;
+    yawRate = Math.max(-yawCap, Math.min(yawCap, yawRate));
     this.yawRate = yawRate;
     this.yaw += yawRate * dt;
 
-    // Gidon görseli: hızda küçük ve dönüşten türer, yavaşta doğrudan girdi
-    const dHigh = Math.atan((yawRate * this.wheelbase) / v1) - this.leanVel * 0.05;
+    // Görsel arka kayma açısı: burun viraj içine, arka dışa savrulur
+    const slipTarget = this.drift > 0.02
+      ? Math.sign(yawRate || input.steer) * (0.20 + 0.24 * Math.min(1, Math.abs(input.steer))) * this.drift * smooth(5, 14, vs)
+      : 0;
+    this.slip += (slipTarget - this.slip) * Math.min(1, (this.drift > 0.05 ? 8 : 7.5) * dt);
+
+    // Gidon görseli: driftte hafif ters direksiyon (counter-steer)
+    const dHigh = Math.atan((yawRate * this.wheelbase) / v1) - this.leanVel * 0.05 - this.slip * 0.6;
     const dLow = input.steer * this.steerMax;
     const dVis = THREE.MathUtils.lerp(dLow, dHigh, smooth(1, 6, vs));
     this.steer += (Math.max(-this.steerMax, Math.min(this.steerMax, dVis)) - this.steer) * Math.min(1, 12 * dt);
@@ -290,21 +323,28 @@ export class Bike {
     this.#visuals(dt, input);
   }
 
-  /** ATV dönüşü: gidon geometrisi, yanal tutunma sınırı, gövde yuvarlanması */
+  /** ATV / araba dönüşü: gidon geometrisi, yanal tutunma sınırı, gövde yuvarlanması ve el freni kayması */
   #quadTurn(dt, input, vs, air) {
-    const dEff = (input.steer * this.steerMax) / (1 + vs / 16); // hızda gidon hassaslaşır
+    const steerMul = 1 + 0.42 * this.drift;
+    const dEff = (input.steer * this.steerMax * steerMul) / (1 + vs / (16 + 10 * this.drift));
     let yawRate = (vs * Math.tan(dEff)) / this.wheelbase;
-    const latMax = 0.78 * G;
+    if (this.drift > 0.01) yawRate += input.steer * 0.85 * this.drift * smooth(5, 16, vs);
+    const latMax = (0.78 + 0.55 * this.drift) * G;
     if (vs > 0.5) yawRate = Math.max(-latMax / vs, Math.min(latMax / vs, yawRate));
     if (air) yawRate *= 0.4;
     this.yawRate = yawRate;
     this.yaw += yawRate * dt;
+    const slipScale = this.car ? 1.25 : 1.05;
+    const slipTarget = this.drift > 0.02
+      ? Math.sign(yawRate || input.steer) * (0.24 + 0.28 * Math.min(1, Math.abs(input.steer))) * slipScale * this.drift * smooth(5, 14, vs)
+      : 0;
+    this.slip += (slipTarget - this.slip) * Math.min(1, (this.drift > 0.05 ? 8 : 7) * dt);
     const lat = (vs * yawRate) / G; // yanal ivme (g)
     this.latG += (lat - this.latG) * Math.min(1, 6 * dt);
     this.lean += (-this.latG * 0.08 - this.lean) * Math.min(1, 6 * dt); // gövde dışa yatar
     this.leanVel = 0;
-    const dVis = input.steer * this.steerMax;
-    this.steer += (dVis - this.steer) * Math.min(1, 12 * dt);
+    const dVis = input.steer * this.steerMax - this.slip * 0.55;
+    this.steer += (Math.max(-this.steerMax, Math.min(this.steerMax, dVis)) - this.steer) * Math.min(1, 12 * dt);
     const suspT = Math.max(-0.04, Math.min(0.025, this.accel * 0.003));
     this.susp += (suspT - this.susp) * Math.min(1, 6 * dt);
   }
@@ -347,7 +387,7 @@ export class Bike {
   #move(dt) {
     const o = this.object;
     const v = this.speed * this.dir;
-    o.rotation.y = this.yaw;
+    o.rotation.y = this.yaw + this.slip;
     o.position.x += -Math.sin(this.yaw) * v * dt;
     o.position.z += -Math.cos(this.yaw) * v * dt;
   }
@@ -464,6 +504,8 @@ export class Bike {
     this.yaw += d * 0.85;
     this.yawRate *= 0.3;
     this.leanVel *= 0.4;
+    this.drift *= 0.3;
+    this.slip *= 0.3;
     this.events.push("hit");
   }
 }
