@@ -3,8 +3,8 @@ import { pt, rect, screenAngle } from "./orient.js";
 //
 // Dokunmatik direksiyon üç biçimde: "drag" (sol yarıda yatay kaydır),
 // "buttons" (sol başparmakta iki düğme), "tilt" (telefonu eğ).
-// Sağda FREN ve GAZ; GAZ'a basılıyken başparmağı yukarı kaydırmak ön kaldırır.
-// Klavye: ← → / A D dön, ↑ / W gaz, ↓ / S fren, boşluk ön kaldır.
+// Sağda KAY, FREN ve GAZ; GAZ'a basılıyken başparmağı yukarı kaydırmak ön kaldırır.
+// Klavye: ← → / A D dön, ↑ / W gaz, ↓ / S fren, boşluk ön kaldır, Shift kaydır.
 
 const clamp = (x, a = -1, b = 1) => Math.max(a, Math.min(b, x));
 
@@ -14,6 +14,7 @@ export class Input {
     this.gas = 0;
     this.brake = 0;
     this.lift = 0;
+    this.drift = 0;
     this.mode = "drag";
     this.keys = new Set();
     this.drag = null; // { id, x0 }
@@ -23,6 +24,7 @@ export class Input {
     this.touchLift = 0;
     this.gasHeld = false;
     this.brakeHeld = false;
+    this.driftHeld = false;
     this.firstGesture = null;
     this.tilt = null;
 
@@ -79,6 +81,8 @@ export class Input {
     hold($("steer-left"), () => (this.btn.left = true), () => (this.btn.left = false));
     hold($("steer-right"), () => (this.btn.right = true), () => (this.btn.right = false));
     hold($("brake"), () => (this.brakeHeld = true), () => (this.brakeHeld = false));
+    const driftEl = $("drift");
+    if (driftEl) hold(driftEl, () => (this.driftHeld = true), () => (this.driftHeld = false));
     const gasEl = $("gas");
     hold(gasEl, (e) => { this.gasHeld = true; this.gasTouch = { id: e.pointerId, y0: pt(e).y }; },
       () => { this.gasHeld = false; this.gasTouch = null; this.touchLift = 0; gasEl.style.setProperty("--lift", 0); });
@@ -96,10 +100,11 @@ export class Input {
 
   release() {
     this.keys.clear();
-    this.gasHeld = this.brakeHeld = false;
+    this.gasHeld = this.brakeHeld = this.driftHeld = false;
     this.btn.left = this.btn.right = false;
     this.drag = this.gasTouch = null;
     this.dragValue = this.touchLift = 0;
+    this.drift = 0;
   }
 
   setMode(mode) {
@@ -162,7 +167,8 @@ export class Input {
 
     this.gas = this.gasHeld || k.has("ArrowUp") || k.has("KeyW") ? 1 : 0;
     this.brake = this.brakeHeld || k.has("ArrowDown") || k.has("KeyS") ? 1 : 0;
-    const kbLift = k.has("Space") || k.has("ShiftLeft") ? 1 : 0;
+    this.drift = this.driftHeld || k.has("ShiftLeft") || k.has("ShiftRight") ? 1 : 0;
+    const kbLift = k.has("Space") ? 1 : 0;
     const liftT = Math.max(kbLift, this.touchLift);
     this.lift += (liftT - this.lift) * Math.min(1, (liftT > this.lift ? 6 : 10) * dt);
   }
