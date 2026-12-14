@@ -48,6 +48,7 @@ import { speak, hush } from "./voice.js";
 import { Body, J } from "./body.js";
 import { Blood } from "./gore.js";
 import { Radio, STATIONS } from "./radio.js";
+import { Weather } from "./weather.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -143,7 +144,8 @@ scene.add(sky);
   pmrem.dispose();
 }
 
-scene.add(new THREE.HemisphereLight("#a0a8e6", "#3a2520", 0.7));
+const hemi = new THREE.HemisphereLight("#a0a8e6", "#3a2520", 0.7);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight("#ffb27c", 2.6);
 sun.castShadow = true;
 const SM = mobile ? 1024 : 2048; // 16 m'lik gölge kutusuna 2048 yeter (0,8 cm/teksel)
@@ -283,6 +285,10 @@ const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT,
 const input = new Input();
 const engine = new EngineSound();
 const sfx = new Sfx(engine);
+const weather = new Weather({ scene, sky, sun, hemi, renderer, bloom, city, sfx, mobile });
+if (params.has("time")) weather.setTime(+params.get("time"));
+if (params.has("weather")) weather.setWeather(params.get("weather"));
+if (params.has("time") || params.has("weather")) { weather.autoCycle = false; weather.autoWeather = false; }
 // ---------- Radyo: üç istasyon, oyunda bestelenmiş şarkılar (Q ya da 📻) ----------
 const radio = new Radio(engine);
 let radioShowT = 0;
@@ -1309,11 +1315,30 @@ $("pause").addEventListener("click", () => pause(true));
 $("resume").addEventListener("click", () => pause(false));
 $("restart").addEventListener("click", () => { pause(false); placeAtSpawn(); placeCamera(0, true); });
 $("to-garage").addEventListener("click", toGarage);
+$("weather-btn").addEventListener("click", () => {
+  const w = weather.cycleWeather();
+  toast(weather.label, `Hava: ${w} (T: vakit değiştir)`);
+});
+$("weather-btn").addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  const n = weather.cycleTime();
+  toast(weather.label, `Vakit: ${n}`);
+});
 document.addEventListener("visibilitychange", () => { if (document.hidden) pause(true); });
 addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement) return; // kod yazılırken oyun tuşları çalışmasın
   if (mode === "cutscene") { if (e.code === "Enter" || e.code === "Escape" || e.code === "Space") endCutscene(); return; }
   if (e.code === "KeyG" && (mode === "ride" || mode === "walk")) { feedCat(); return; }
+  if (e.code === "KeyT" && (mode === "ride" || mode === "walk" || mode === "garage")) {
+    const n = weather.cycleTime();
+    toast(weather.label, `Vakit: ${n}`);
+    return;
+  }
+  if (e.code === "KeyY" && (mode === "ride" || mode === "walk" || mode === "garage")) {
+    const w = weather.cycleWeather();
+    toast(weather.label, `Hava: ${w}`);
+    return;
+  }
   if (mode === "garage") {
     if (e.code === "Enter") startRide();
     if (e.code === "ArrowLeft") cycle(-1);
@@ -1541,6 +1566,7 @@ function step(dt) {
   if (mode === "paused" || mode === "map") return null;
   if (mode === "cutscene") { updateCutscene(dt); animals.update(dt, null); return null; }
   if (mode === "walk") {
+    weather.update(dt, bike, camera, true);
     traffic.update(dt, bike, false);
     fx?.update(dt, bike, ZERO, surface, false);
     walk.update(dt);
@@ -1558,6 +1584,7 @@ function step(dt) {
     return null;
   }
   clock += dt;
+  weather.update(dt, bike, camera, mode === "ride" || mode === "walk");
   traffic.update(dt, bike, mode === "ride");
   updateLife(dt);
   if (mode === "garage") {
@@ -1648,6 +1675,7 @@ function followGround(dt) {
   const fx = -Math.sin(bike.yaw), fz = -Math.cos(bike.yaw);
   const y = cityMap.groundAt(p.x, p.z);
   surface = cityMap.ground.surf;
+  bike.wetness = weather.wetness;
   bike.rough = surface === "dirt" || surface === "grass" ? 1 : surface === "cobble" ? 0.25 : 0;
   const yF = cityMap.groundAt(p.x + fx * 0.8, p.z + fz * 0.8), yB = cityMap.groundAt(p.x - fx * 0.8, p.z - fz * 0.8);
   const g = Math.max(-0.4, Math.min(0.4, (yF - yB) / 1.6));
@@ -1752,7 +1780,7 @@ renderer.setAnimationLoop((now) => {
   }
 
   const p = bike.object.position;
-  sun.position.copy(p).addScaledVector(SUN_DIR, 60);
+  sun.position.copy(p).addScaledVector(weather.sunDir, 60);
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
   if (mode !== "paused" && mode !== "map" && mode !== "walk" && mode !== "cutscene") placeCamera(dt);
@@ -1804,7 +1832,7 @@ window.pmg = {
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
   freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
-  radio, cycleRadio, ragdoll, getUp, blood, corpses, hurt, runOver,
+  radio, cycleRadio, weather, ragdoll, getUp, blood, corpses, hurt, runOver,
   get hp() { return hp; }, set hp(v) { hp = v; renderHp(); }, get dead() { return dead; }, get runOvers() { return runOvers; },
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },
 };
