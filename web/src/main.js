@@ -770,7 +770,7 @@ function renderMoney(pop = false) {
   const el = $("money-meter");
   const show = (mode === "ride" || mode === "walk") && !dead;
   el.hidden = !show;
-  el.querySelector("b").textContent = Math.round(money);
+  el.querySelector("b").textContent = `${Math.round(money)} ₺`;
   if (pop) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
 }
 function addMoney(delta) {
