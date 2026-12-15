@@ -276,6 +276,7 @@ export class Bike {
       if (prevDrift > 0.4 && this.driftHold > 0.35 && gas > 0.4 && vs > 8) {
         this.driftBoost = 0.28;
         this.events.push("driftExit");
+        if (this.driftHold >= 0.45) this.events.push({ drift: { time: this.driftHold, speed: vs } });
       }
       this.driftHold = 0;
     }

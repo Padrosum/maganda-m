@@ -766,17 +766,37 @@ $("feed-touch").addEventListener("pointerdown", (e) => { e.preventDefault(); e.s
 // ---------- Ekonomi (₺), Tekel alışverişi & Mini Şehir Görevleri + Navigasyon ----------
 let money = Number(store.get("money", 150));
 if (!Number.isFinite(money) || money < 0) money = 150;
+let earnTimer = 0, lastDriftPay = -10;
 function renderMoney(pop = false) {
   const el = $("money-meter");
   const show = (mode === "ride" || mode === "walk") && !dead;
   el.hidden = !show;
-  el.querySelector("b").textContent = `${Math.round(money)} ₺`;
+  const txt = `${Math.round(money)} ₺`;
+  el.querySelector("b").textContent = txt;
+  const gm = $("garage-money");
+  if (gm) gm.querySelector("b").textContent = txt;
   if (pop) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
 }
-function addMoney(delta) {
+function showEarn(delta, label = "") {
+  if (!delta || delta <= 0) return;
+  const ep = $("earn-pop");
+  if (!ep) return;
+  ep.textContent = label ? `+${Math.round(delta)} ₺ · ${label}` : `+${Math.round(delta)} ₺`;
+  ep.classList.add("show");
+  earnTimer = 2.2;
+}
+function flashEds() {
+  const f = $("eds-flash");
+  if (!f) return;
+  f.style.transition = "none";
+  f.style.opacity = "0.52";
+  requestAnimationFrame(() => { f.style.transition = "opacity 0.45s"; f.style.opacity = "0"; });
+}
+function addMoney(delta, label = "") {
   money = Math.max(0, Math.round(money + delta));
   store.set("money", money);
   renderMoney(delta > 0);
+  if (delta > 0 && label && (mode === "ride" || mode === "walk")) showEarn(delta, label);
 }
 let lastShopLabel = "", lastCourierLabel = "";
 function hideShopPrompts() {
@@ -787,6 +807,8 @@ function hideShopPrompts() {
   $("mission-hud").hidden = true;
   $("nav-hud").hidden = true;
   $("money-meter").hidden = true;
+  $("earn-pop")?.classList.remove("show");
+  earnTimer = 0;
 }
 function activeActor() {
   if (mode === "walk") return { x: walk.pos.x, z: walk.pos.z, yaw: walk.yaw, speed: 0 };
@@ -1424,8 +1446,42 @@ function renderGarage() {
   const locked = isLocked(b, store);
   $("unlock").hidden = !locked;
   $("start").disabled = locked;
-  if (locked) $("bike-best").textContent = b.id === "impala" ? "Altay'da 10 kedi besle, Başkan sana hediye etsin. Ya da kodu gir." : "";
+  renderMoney();
+  const buyBtn = $("buy-bike");
+  if (buyBtn && locked && b.price) {
+    const poor = money < b.price;
+    buyBtn.hidden = false;
+    buyBtn.classList.toggle("poor", poor);
+    buyBtn.textContent = poor ? `Satın al · ${b.price} ₺ (${b.price - money} ₺ eksik)` : `Satın al · ${b.price} ₺`;
+  } else if (buyBtn) buyBtn.hidden = true;
+  if (locked) {
+    $("bike-best").textContent = b.id === "impala"
+      ? "Altay'da 10 kedi besle, parayla al ya da kodu gir."
+      : "Kurye, tepe tırmanışı veya akrobasiyle para biriktir — ya da kodu gir.";
+  }
 }
+function buyBike(id = currentId) {
+  const b = byId[id];
+  if (!b || !isLocked(b, store) || !b.price) return false;
+  if (money < b.price) {
+    const f = $("unlock");
+    f.classList.remove("bad");
+    void f.offsetWidth;
+    f.classList.add("bad");
+    sfx.nope();
+    buzz(60);
+    toast("Para yetersiz", `${b.name} için ${b.price - money} ₺ daha gerekli`);
+    return false;
+  }
+  addMoney(-b.price);
+  store.set(`unlock.${b.id}`, 1);
+  sfx.mission(true);
+  renderGarage();
+  toast(`${b.name} satın alındı!`, `Kalan cüzdan: ${money} ₺`);
+  buzz([20, 40, 20]);
+  return true;
+}
+$("buy-bike").addEventListener("click", () => buyBike());
 // Kilit kodu: "sena" (büyük/küçük harf fark etmez) kilitli araçların hepsini açar
 $("unlock").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1435,7 +1491,7 @@ $("unlock").addEventListener("submit", (e) => {
     $("unlock-code").value = "";
     $("unlock-code").blur();
     renderGarage();
-    toast("Kilit açıldı", "GS 1200, İmpala ve Cabrio artık senin");
+    toast("Kilit açıldı", "Tüm kilitli motorlar ve araçlar artık senin");
     buzz([20, 40, 20]);
   } else {
     f.classList.remove("bad");
@@ -1776,9 +1832,21 @@ function handleEvents() {
       report("crash", { bike: currentId });
     } else if (e.wheelie && mode === "ride") {
       const { dist } = e.wheelie;
-      if (dist > bestWheelie(currentId) && dist > 8) {
-        store.set(`wheelie.${currentId}`, dist.toFixed(1));
+      const isBest = dist > bestWheelie(currentId) && dist > 8;
+      if (isBest) store.set(`wheelie.${currentId}`, dist.toFixed(1));
+      if (!AUTO && dist >= 12) {
+        const base = Math.min(60, Math.max(10, Math.round(dist / 3 / 5) * 5));
+        const total = base + (isBest ? 25 : 0);
+        addMoney(total, isBest ? "Tek Teker Rekoru" : `${Math.round(dist)} m Tek Teker`);
+        if (isBest) toast(`${Math.round(dist)} m ön kaldırma · +${total} ₺`, "Bu motorla en uzunu");
+      } else if (isBest) {
         toast(`${Math.round(dist)} m ön kaldırma`, "Bu motorla en uzunu");
+      }
+    } else if (e.drift && mode === "ride" && !AUTO) {
+      if (clock - lastDriftPay > 2.5) {
+        const pay = Math.min(40, Math.max(10, Math.round((e.drift.time * 14 + e.drift.speed * 0.45) / 5) * 5));
+        lastDriftPay = clock;
+        addMoney(pay, "Temiz Drift");
       }
     }
   }
@@ -1800,7 +1868,8 @@ function step(dt) {
     {
       const mr = missions.update(dt, { x: walk.pos.x, z: walk.pos.z, speed: 0 }, { riding: false, crashed: false, dead: !!dead });
       if (mr.delivered) { hp = Math.min(100, hp + 15); renderHp(); }
-      if (mr.earned > 0) addMoney(mr.earned);
+      if (mr.earned > 0) addMoney(mr.earned, mr.delivered ? "Kurye Teslimatı" : "");
+      if (earnTimer > 0 && (earnTimer -= dt) <= 0) $("earn-pop")?.classList.remove("show");
       updateMissionUi();
     }
     return null;
@@ -1877,7 +1946,19 @@ function step(dt) {
     {
       const mr = missions.update(dt, { x: p.x, z: p.z, speed: bike.speed }, { riding: true, crashed: bike.crashed > 0, dead: !!dead });
       if (mr.delivered) { hp = Math.min(100, hp + 15); renderHp(); }
-      if (mr.earned > 0) addMoney(mr.earned);
+      if (mr.eds && !AUTO) {
+        flashEds();
+        toast(
+          mr.eds.record ? `EDS Rekoru! ${mr.eds.kmh} km/s · +${mr.eds.pay} ₺` : `EDS Flaş! ${mr.eds.kmh} km/s · +${mr.eds.pay} ₺`,
+          mr.eds.name
+        );
+      }
+      if (mr.earned > 0 && !AUTO) {
+        const lbl = mr.eds ? (mr.eds.record ? `EDS Rekoru ${mr.eds.kmh} km/s` : `EDS ${mr.eds.kmh} km/s`)
+          : mr.hillDone ? "Tepe Tırmanışı" : mr.delivered ? "Kurye Teslimatı" : "";
+        addMoney(mr.earned, lbl);
+      }
+      if (earnTimer > 0 && (earnTimer -= dt) <= 0) $("earn-pop")?.classList.remove("show");
       updateMissionUi();
     }
     if (cutPending && !bike.crashed && !dead) playCutscene(cutPending);
@@ -2070,7 +2151,7 @@ window.pmg = {
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
   freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
-  missions, buyTekel, toggleCourier, nav,
+  missions, buyTekel, toggleCourier, nav, buyBike,
   get route() { return activeRoute; },
   get money() { return money; },
   set money(v) { money = Math.max(0, Math.round(v)); store.set("money", money); renderMoney(); },

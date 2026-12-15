@@ -645,4 +645,31 @@ export class Sfx {
       o.start(t + dt); o.stop(t + dt + 0.14);
     }
   }
+
+  /** EDS hız kamerası deklanşör + flaş tınısı */
+  cameraFlash() {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    // Kısa deklanşör tıkı (filtreli gürültü)
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass"; hp.frequency.value = 2400;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, t);
+    ng.gain.linearRampToValueAtTime(0.26, t + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+    n.connect(hp).connect(ng).connect(this.bus);
+    n.start(t, Math.random()); n.stop(t + 0.05);
+    // İnce yüksek flaş onayı
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(1480, t + 0.03);
+    o.frequency.exponentialRampToValueAtTime(1960, t + 0.14);
+    og.gain.setValueAtTime(0.001, t + 0.03);
+    og.gain.linearRampToValueAtTime(0.11, t + 0.045);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(og).connect(this.bus);
+    o.start(t + 0.03); o.stop(t + 0.24);
+  }
 }
