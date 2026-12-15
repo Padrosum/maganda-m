@@ -413,6 +413,35 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 /* Radyo istasyon adı */
 #radio-name { position: fixed; z-index: 13; left: 50%; top: calc(var(--pad-t) + 58px); transform: translate(-50%, -6px); text-align: center;
   pointer-events: none; opacity: 0; transition: opacity .3s, transform .3s; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+
+/* Kara Panter Tekel alışveriş & şehir görevleri */
+#energy-meter { position: fixed; z-index: 12; left: var(--pad-x); top: calc(var(--pad-t) + 104px);
+  padding: 4px 10px; border-radius: 4px; background: rgba(16, 48, 28, .78); border: 1px solid #38d399;
+  font-size: 13px; font-weight: 700; color: #a7f3d0; pointer-events: none; }
+#energy-meter[hidden], #mission-hud[hidden], #tekel-prompt[hidden], #courier-prompt[hidden], #tekel-touch-bar[hidden] { display: none; }
+#mission-hud { position: fixed; z-index: 12; left: 50%; top: calc(var(--pad-t) + 56px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: 4px;
+  background: rgba(12, 10, 18, .78); border: 1px solid #f2ae2e; color: #fff; font-size: 16px; font-weight: 600;
+  pointer-events: none; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+#mission-hud b { color: #f2ae2e; font-weight: 700; }
+#mission-hud.hill { border-color: #38bdf8; }
+#mission-hud.hill b { color: #7dd3fc; }
+#tekel-prompt, #courier-prompt { position: fixed; z-index: 21; left: 50%; transform: translateX(-50%);
+  pointer-events: auto; padding: 10px 20px; border-radius: 4px; font-size: 18px; font-weight: 600; color: #fff; }
+#tekel-prompt { bottom: calc(var(--pad-b) + 148px); border: 1px solid #f2ae2e; background: rgba(44, 30, 10, .9); }
+#courier-prompt { bottom: calc(var(--pad-b) + 198px); border: 1px solid #38bdf8; background: rgba(14, 34, 52, .9); }
+#tekel-touch-bar { position: fixed; z-index: 21; left: 50%; bottom: calc(var(--pad-b) + 88px); transform: translateX(-50%);
+  display: none; gap: 10px; pointer-events: auto; }
+#tekel-touch-bar button { padding: 12px 16px; border-radius: 999px; font-size: 15px; font-weight: 700; color: #fff;
+  box-shadow: 0 4px 16px rgba(0,0,0,.45); }
+#tekel-touch { border: 2px solid #f2ae2e; background: rgba(68, 44, 12, .9); }
+#courier-touch { border: 2px solid #38bdf8; background: rgba(16, 44, 68, .9); }
+@media (pointer: coarse) {
+  #tekel-touch-bar:not([hidden]) { display: flex; }
+  #tekel-prompt, #courier-prompt { display: none !important; }
+  #energy-meter { top: calc(var(--pad-t) + 92px); font-size: 11px; }
+  #mission-hud { top: calc(var(--pad-t) + 50px); font-size: 13px; padding: 4px 10px; }
+}
 #radio-name.show { opacity: 1; transform: translate(-50%, 0); }
 #radio-name b { display: block; font-size: 24px; font-weight: 700; color: #ffd36a; }
 #radio-name small { font-size: 16px; color: #fff; opacity: .85; }

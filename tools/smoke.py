@@ -103,6 +103,37 @@ if which in ("all", "desktop"):
         if not (rl["hasRally"] and rl["crowd"] >= 20 and rl["cheer"] > 0 and rl["poi"]):
             print("HATA: miting alanı"); ok = False
         b.screenshot("/tmp/pmg-miting-test.png")
+        # Tekel dükkan etkileşimi + Kurye teslimatı + Tepe Tırmanışı
+        ms = b.eval("""(()=>{
+            localStorage.removeItem('pmg.missions.deliveries');
+            localStorage.removeItem('pmg.missions.hillBest');
+            pmg.missions.deliveries = 0; pmg.missions.hillBest = Infinity;
+            pmg.missions.cancelDelivery(); pmg.missions.cancelHill();
+            pmg.tp(-163.9, 1.5, 0); pmg.hp = 50; pmg.simulate(0.2);
+            const shopBtn = !document.getElementById('tekel-prompt').hidden;
+            const courBtn = !document.getElementById('courier-prompt').hidden;
+            dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyG'}));
+            const hpAfter = pmg.hp, boost = pmg.bike.energyBoost;
+            const energyHud = !document.getElementById('energy-meter').hidden;
+            dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyB'}));
+            const order = pmg.missions.delivery ? pmg.missions.delivery.name : null;
+            const hudOn = !document.getElementById('mission-hud').hidden;
+            if (pmg.missions.delivery) {
+                const c = pmg.missions.delivery.center;
+                pmg.tp(c[0], c[1], 0); pmg.simulate(0.2);
+            }
+            const delivDone = pmg.missions.delivery === null && pmg.missions.deliveries === 1;
+            const hs = pmg.missions.hillStart, he = pmg.missions.hillEnd;
+            pmg.tp(hs.x, hs.z, hs.yaw); pmg.bike.speed = 12; pmg.simulate(0.15);
+            const hillOn = Boolean(pmg.missions.hill) && document.getElementById('mission-hud').classList.contains('hill');
+            pmg.tp(he.x, he.z, 0); pmg.bike.speed = 6; pmg.simulate(0.2);
+            const hillDone = pmg.missions.hill === null && Number.isFinite(pmg.missions.hillBest);
+            return {shopBtn, courBtn, hpAfter, boost, energyHud, order, hudOn, delivDone, hillOn, hillDone, hillBest: pmg.missions.hillBest};
+        })()""")
+        print("tekel & görevler:", json.dumps(ms))
+        if not (ms["shopBtn"] and ms["courBtn"] and ms["hpAfter"] > 50 and ms["boost"] > 0 and ms["energyHud"]
+                and ms["order"] and ms["hudOn"] and ms["delivDone"] and ms["hillOn"] and ms["hillDone"]):
+            print("HATA: tekel veya görevler"); ok = False
         print("konsol hataları:", errors(b) or "yok")
         ok &= not errors(b)
     with Browser(1280, 720) as b:

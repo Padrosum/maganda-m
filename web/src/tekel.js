@@ -10,6 +10,11 @@ const IDLE_LINES = ["Buz gibi bira var!", "Tekelimiz 7/24 açık abi!", "Soğuk 
 const HONK_LINES = ["Hoş geldin abi, kornaya basma gel!", "Buz gibi bira var, çek kenara!"];
 const BYE_LINES = ["İçtiysen sürme abi!", "İyi yolculuklar abi, içtiysen sürme!"];
 const INSIDE_LINES = ["Hoş geldin abi, içeri buyur!", "Bak abi, dondurma da var!", "Kuruyemiş taze abi, ada reyonunda!", "Maçı izliyoruz abi, otur bir çay iç!"];
+const SHOP_MENU = [
+  { id: "tea", name: "Demli Çay", hp: 35, boost: 8, line: "Tavşan kanı çay geldi abi, afiyet olsun!" },
+  { id: "soda", name: "Soğuk Gazoz", hp: 50, boost: 12, line: "Buz gibi gazoz! İç de hararetin düşsün!" },
+  { id: "panter", name: "Panter Enerji", hp: 70, boost: 18, line: "Kara Panter özel karışım! Gaza bas uç!" },
+];
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 
 export class Tekel {
@@ -22,7 +27,10 @@ export class Tekel {
     this.wave = 0;
     this.headYaw = 0;
     this.near = false;
+    this.inside = false;
     this.greetIdx = 0;
+    this.menuIdx = 0;
+    this.buyCool = 0;
     this.obj = null;
     if (!data || !gltf) return;
 
@@ -82,6 +90,7 @@ export class Tekel {
     if (!this.obj) return;
     this.t += dt;
     this.cool = Math.max(0, this.cool - dt);
+    this.buyCool = Math.max(0, this.buyCool - dt);
     this.wave = Math.max(0, this.wave - dt);
 
     const d = bike ? Math.hypot(bike.x - this.pos.x, bike.z - this.pos.z) : 1e9;
@@ -156,5 +165,41 @@ export class Tekel {
         this.cool = 5.0;
       }
     }
+  }
+
+  /** Tezgâh / dükkân etkileşimi: içeride yürürken ya da kapı önünde dururken */
+  canShop(who) {
+    if (!this.obj || !who) return false;
+    const dx = who.x - this.obj.position.x, dz = who.z - this.obj.position.z;
+    const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
+    const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    if (Math.abs(lx) < 5.6 && lz > 0.35 && lz < 8.3) return true;
+    return Math.hypot(dx, dz) < 12.5 && (who.speed ?? 0) < 1.5;
+  }
+
+  /** Sıradaki içecek/ürün */
+  nextItem() {
+    return SHOP_MENU[this.menuIdx % SHOP_MENU.length];
+  }
+
+  /** Çay / gazoz / Panter Enerji satın al */
+  buy() {
+    if (!this.obj || this.buyCool > 0) return null;
+    const item = this.nextItem();
+    this.menuIdx++;
+    this.buyCool = 0.8;
+    this.wave = 2.4;
+    this.cool = 4.5;
+    this.sfx?.sip?.();
+    this.bubbles?.say(item.line, this.inside ? this.pos : this.bubblePos, 1.95, GOLD, 3.4);
+    return item;
+  }
+
+  /** Kurye paketi verince Panter'in repliği */
+  sayMission(line) {
+    if (!this.obj) return;
+    this.wave = 2.2;
+    this.cool = 4.0;
+    this.bubbles?.say(line, this.inside ? this.pos : this.bubblePos, 1.95, GOLD, 3.6);
   }
 }

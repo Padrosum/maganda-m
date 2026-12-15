@@ -585,4 +585,48 @@ export class Sfx {
     n.start(t, Math.random());
     n.stop(t + 0.8);
   }
+
+  /** Tekel alışverişi: kapak açılma + ferah yudum + kasa çanı */
+  sip() {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    // Şişe kapağı "pıt"
+    const pop = ctx.createOscillator(), pg = ctx.createGain();
+    pop.type = "sine";
+    pop.frequency.setValueAtTime(620, t);
+    pop.frequency.exponentialRampToValueAtTime(1450, t + 0.045);
+    pg.gain.setValueAtTime(0.001, t);
+    pg.gain.linearRampToValueAtTime(0.22, t + 0.008);
+    pg.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    pop.connect(pg).connect(this.bus);
+    pop.start(t); pop.stop(t + 0.08);
+    // Kasa/çay bardağı çınlaması
+    for (const [dt, f] of [[0.09, 988], [0.17, 1319]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "triangle";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.001, t + dt);
+      g.gain.linearRampToValueAtTime(0.14, t + dt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.24);
+      o.connect(g).connect(this.bus);
+      o.start(t + dt); o.stop(t + dt + 0.26);
+    }
+  }
+
+  /** Kurye / Tepe Tırmanışı görevi: başlangıç veya başarı akoru */
+  mission(done = false) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const notes = done ? [523.25, 659.25, 783.99, 1046.5] : [440, 587.33];
+    notes.forEach((f, i) => {
+      const st = t + i * 0.075, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = done ? "triangle" : "sine";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(done ? 0.16 : 0.14, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, st + (done ? 0.36 : 0.2));
+      o.connect(g).connect(this.bus);
+      o.start(st); o.stop(st + (done ? 0.38 : 0.22));
+    });
+  }
 }
