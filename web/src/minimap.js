@@ -26,7 +26,7 @@ export class Minimap {
     drawCityBase(g, city, track, (x, z) => [(x - this.x0) * PX, (z - this.z0) * PX], PX);
   }
 
-  draw(x, z, yaw) {
+  draw(x, z, yaw, route = null) {
     const g = this.ctx, W = this.c.width, H = this.c.height;
     const R = Math.min(W, H) / 2;
     const s = R / VIEW / PX; // tuval pikseli -> ekran pikseli
@@ -40,21 +40,42 @@ export class Minimap {
     g.scale(s, s);
     g.drawImage(this.bg, -(x - this.x0) * PX, -(z - this.z0) * PX);
     g.restore();
-    // Yıkama noktaları: simgeler dik kalsın diye dönüşüm elle
+    // Yıkama noktaları ve aktif navigasyon rotası
     const cs = Math.cos(yaw), sn = Math.sin(yaw), k = R / VIEW;
     const toScr = (wx, wz) => {
       const dx = wx - x, dz = wz - z;
       return [W / 2 + (dx * cs - dz * sn) * k, H / 2 + (dx * sn + dz * cs) * k];
     };
+    if (this.target && route?.pts?.length >= 2) {
+      g.save();
+      g.beginPath();
+      g.arc(W / 2, H / 2, R - 2, 0, Math.PI * 2);
+      g.clip();
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      g.strokeStyle = "rgba(10,8,16,.75)";
+      g.lineWidth = 5;
+      g.beginPath();
+      route.pts.forEach(([wx, wz], i) => (i === 0 ? g.moveTo(...toScr(wx, wz)) : g.lineTo(...toScr(wx, wz))));
+      g.stroke();
+      g.strokeStyle = TARGET;
+      g.lineWidth = 2.6;
+      g.beginPath();
+      route.pts.forEach(([wx, wz], i) => (i === 0 ? g.moveTo(...toScr(wx, wz)) : g.lineTo(...toScr(wx, wz))));
+      g.stroke();
+      g.restore();
+    }
     for (const P of this.pois) {
       const [sx, sy] = toScr(P.center[0], P.center[1]);
       if (Math.hypot(sx - W / 2, sy - H / 2) < R - 9) poiIcon(g, P, sx, sy, 8, P === this.target);
     }
-    // Hedef: görünmüyorsa kenarda yön oku, altta mesafe
+    // Hedef: görünmüyorsa kenarda yön oku (rotadaki bir sonraki dönüşe bakar), altta yol mesafesi
     if (this.target) {
       const [tx, ty] = toScr(this.target.center[0], this.target.center[1]);
-      const d = Math.hypot(this.target.center[0] - x, this.target.center[1] - z);
-      const a = Math.atan2(ty - H / 2, tx - W / 2);
+      const aim = route?.wp || this.target.center;
+      const [ax, ay] = toScr(aim[0], aim[1]);
+      const d = route?.dist ?? Math.hypot(this.target.center[0] - x, this.target.center[1] - z);
+      const a = Math.atan2(ay - H / 2, ax - W / 2);
       if (Math.hypot(tx - W / 2, ty - H / 2) >= R - 9) {
         g.save();
         g.translate(W / 2 + Math.cos(a) * (R - 11), H / 2 + Math.sin(a) * (R - 11));

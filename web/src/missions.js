@@ -92,7 +92,7 @@ export class Missions {
     const tekelPos = d.tekel?.p || [-163.9, -6.6];
     const list = [];
     if (d.rally?.p) {
-      list.push({ kind: "rally", id: 0, name: "Miting Alanı", cargo: "Semaver çayı", center: d.rally.p, r: 22, par: 45 });
+      list.push({ kind: "rally", id: 0, name: "Miting Alanı", cargo: "Semaver çayı", center: d.rally.p, r: 22, par: 45, pay: 75 });
     }
     (d.villages || []).forEach((v, i) => {
       const dist = Math.hypot(v.c[0] - tekelPos[0], v.c[1] - tekelPos[1]);
@@ -104,6 +104,7 @@ export class Missions {
         center: v.c,
         r: 24,
         par: Math.max(42, Math.round(dist / 12) + 18),
+        pay: Math.max(80, Math.round(dist / 6.5 / 5) * 5),
       });
     });
     const summit = (d.views || []).find((v) => v.id === 3 || v.name === "Tepe Meydanı");
@@ -116,6 +117,7 @@ export class Missions {
         center: summit.center,
         r: 22,
         par: 75,
+        pay: 135,
       });
     }
     return list;
@@ -131,8 +133,8 @@ export class Missions {
     this.beacon.group.visible = true;
     this.onTarget?.({ kind: pick.kind, id: pick.id, name: pick.name, center: pick.center });
     this.sfx?.mission?.(false);
-    this.tekel?.sayMission?.(`${pick.cargo} hazır! ${pick.name}'na yetiştir!`);
-    this.toast?.(`Kurye: ${pick.name}`, `${pick.cargo} · ${pick.par} sn içinde ulaştır`);
+    this.tekel?.sayMission?.(`${pick.cargo} hazır! ${pick.name}'na yetiştir, ${pick.pay} ₺ kap!`);
+    this.toast?.(`Kurye: ${pick.name}`, `${pick.cargo} · ${pick.pay} ₺ (+hız bahşişi) · ${pick.par} sn`);
     return this.delivery;
   }
 
@@ -149,8 +151,9 @@ export class Missions {
     if (this.hill) return this.hill;
     this.hill = { t: 0 };
     this.finishBeacon.group.visible = true;
+    this.onTarget?.({ kind: "view", id: 3, name: this.hillEnd.name, center: [this.hillEnd.x, this.hillEnd.z] });
     this.sfx?.mission?.(false);
-    this.toast?.("Tepe Tırmanışı başladı!", `${this.hillEnd.name} zirvesine bas`);
+    this.toast?.("Tepe Tırmanışı başladı!", `${this.hillEnd.name} zirvesine bas (+75 ₺ / rekor +150 ₺)`);
     return this.hill;
   }
 
@@ -176,10 +179,11 @@ export class Missions {
       this.finishBeacon.beam.rotation.y -= dt * 1.1;
     }
 
-    if (!who || dead) return { delivered: false, hillDone: false };
+    if (!who || dead) return { delivered: false, hillDone: false, earned: 0 };
 
     let delivered = false;
     let hillDone = false;
+    let earned = 0;
 
     // 1) Aktif kurye teslimatı
     if (this.delivery) {
@@ -189,14 +193,19 @@ export class Missions {
       D.dist = dist;
       if (dist <= D.r && !crashed) {
         const spent = Math.max(0.1, D.total - D.timeLeft);
+        const ratio = D.total > 0 ? Math.max(0, D.timeLeft / D.total) : 0;
+        const tip = Math.round(ratio * 40 / 5) * 5;
+        const pay = (D.pay || 75) + tip;
+        earned += pay;
         this.deliveries++;
         this.store.set("missions.deliveries", this.deliveries);
         this.delivery = null;
         this.beacon.group.visible = false;
         this.onTarget?.(null);
         this.sfx?.mission?.(true);
-        this.toast?.(`Teslimat tamam! (${spent.toFixed(1)} sn)`, `${D.name} · Toplam ${this.deliveries} teslimat`);
-        delivered = true;
+        const tipStr = tip > 0 ? ` (${D.pay} + ${tip} bahşiş)` : "";
+        this.toast?.(`Teslimat tamam! +${pay} ₺`, `${D.name}${tipStr} · ${spent.toFixed(1)} sn`);
+        delivered = { pay, tip, spent };
       } else if (D.timeLeft <= 0) {
         this.delivery = null;
         this.beacon.group.visible = false;
@@ -216,6 +225,8 @@ export class Missions {
       if (de <= this.hillEnd.r && riding && !crashed) {
         const rec = this.hill.t;
         const best = rec < this.hillBest;
+        const pay = best ? 150 : 75;
+        earned += pay;
         if (best) {
           this.hillBest = rec;
           this.store.set("missions.hillBest", rec.toFixed(3));
@@ -223,16 +234,18 @@ export class Missions {
         this.hill = null;
         this.hillCool = 6;
         this.finishBeacon.group.visible = false;
+        if (!this.delivery) this.onTarget?.(null);
         this.sfx?.mission?.(true);
         const m = Math.floor(rec / 60), s = (rec - m * 60).toFixed(2).padStart(5, "0");
-        this.toast?.(`Tepe Zirvesi! ${m}:${s}`, best ? "Yeni tırmanış rekoru!" : "Güzel tırmanış");
-        hillDone = { t: rec, best };
+        this.toast?.(`Tepe Zirvesi! ${m}:${s} · +${pay} ₺`, best ? "Yeni tırmanış rekoru! (+75 ₺ bonus)" : "Zirve ödülü");
+        hillDone = { t: rec, best, pay };
       } else if (this.hill.t > 180) {
         this.cancelHill();
+        if (!this.delivery) this.onTarget?.(null);
         this.toast?.("Tırmanış zaman aşımı", "Tepe Yolu başlangıcından yeniden deneyebilirsin");
       }
     }
 
-    return { delivered, hillDone };
+    return { delivered, hillDone, earned };
   }
 }

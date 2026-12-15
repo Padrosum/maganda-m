@@ -10,6 +10,8 @@ export const SHOP = "#f2ae2e";
 export const TARGET = "#ff8a2a";
 export const OFFROAD = "#c9782e";
 export const RALLY = "#e94b82";
+export const VILLAGE = "#2dd4bf";
+export const HILL = "#38bdf8";
 
 const shopLogo = new Image();
 const logoListeners = [];
@@ -148,11 +150,52 @@ export function rallyIcon(g, x, y, r, color = RALLY, text = "") {
   label(g, x, y, r, text);
 }
 
+/** Yuvarlak rozet içinde köy evi (köy meydanı). */
+export function villageIcon(g, x, y, r, color = VILLAGE, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.56;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  g.beginPath();
+  g.moveTo(0, -d);
+  g.lineTo(d, -d * 0.1);
+  g.lineTo(d * 0.72, -d * 0.1);
+  g.lineTo(d * 0.72, d * 0.75);
+  g.lineTo(-d * 0.72, d * 0.75);
+  g.lineTo(-d * 0.72, -d * 0.1);
+  g.lineTo(-d, -d * 0.1);
+  g.closePath();
+  g.fill();
+  g.restore();
+  label(g, x, y, r, text);
+}
+
+/** Yuvarlak rozet içinde yarış bayrağı (Tepe Tırmanışı). */
+export function hillIcon(g, x, y, r, color = HILL, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.56;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  g.fillRect(-d * 0.55, -d * 0.75, Math.max(1.5, r * 0.14), d * 1.5);
+  g.beginPath();
+  g.moveTo(-d * 0.4, -d * 0.72);
+  g.lineTo(d * 0.72, -d * 0.35);
+  g.lineTo(-d * 0.4, d * 0.05);
+  g.closePath();
+  g.fill();
+  g.restore();
+  label(g, x, y, r, text);
+}
+
 export function poiIcon(g, p, x, y, r, target = false, text = "") {
   if (p.kind === "wash") washIcon(g, x, y, r, target ? TARGET : WASH, text);
   else if (p.kind === "offroad") offroadIcon(g, x, y, r, target ? TARGET : OFFROAD, text);
   else if (p.kind === "shop") shopIcon(g, x, y, r, target ? TARGET : SHOP, text);
   else if (p.kind === "rally") rallyIcon(g, x, y, r, target ? TARGET : RALLY, text);
+  else if (p.kind === "village") villageIcon(g, x, y, r, target ? TARGET : VILLAGE, text);
+  else if (p.kind === "hill") hillIcon(g, x, y, r, target ? TARGET : HILL, text);
   else viewIcon(g, x, y, r, target ? TARGET : VIEW, text);
 }
 
@@ -172,6 +215,20 @@ export function makePois(city) {
   const R = city.data.rally;
   if (R) list.push({ kind: "rally", id: 0, name: "Miting Alanı", sub: "Başkan Adrian konuşuyor",
     short: "MA", center: [R.p[0], R.p[1]], rect: R.rect, src: R });
+  (city.data.villages || []).forEach((v, i) => {
+    list.push({
+      kind: "village", id: i, name: `${v.name} Köyü`, sub: "Köy meydanı", short: v.name.slice(0, 2).toUpperCase(),
+      center: [v.c[0], v.c[1]], rect: [v.c[0] - v.r, v.c[1] - v.r, v.c[0] + v.r, v.c[1] + v.r], y: v.y || 0, src: v,
+    });
+  });
+  const tepe = (city.data.ribbons || []).find((r) => r.name === "Tepe Yolu") || city.data.ribbons?.[2];
+  if (tepe?.pts?.[0]) {
+    const tp = tepe.pts[0];
+    list.push({
+      kind: "hill", id: 0, name: "Tepe Tırmanışı", sub: "Zaman yarışı başlangıcı", short: "TT",
+      center: [tp[0], tp[1]], rect: [tp[0] - 12, tp[1] - 12, tp[0] + 12, tp[1] + 12], y: tp[2] || 0, src: tp,
+    });
+  }
   (city.ground?.offroad || []).forEach((r, i) => {
     const cx = (r[0] + r[2]) / 2 - 60, cz = r[1] + 45;
     list.push({ kind: "offroad", id: i, name: "Açık Arazi", sub: "Yol dışı serbest · ATV'ye uygun", short: "",
@@ -370,11 +427,12 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
 }
 
 export class BigMap {
-  constructor(root, city, track, { onTarget }) {
+  constructor(root, city, track, { onTarget, nav = null }) {
     this.root = root;
     this.city = city;
     this.track = track;
     this.onTarget = onTarget;
+    this.nav = nav;
     this.pois = makePois(city);
     this.canvas = root.querySelector("canvas");
     this.list = root.querySelector(".wash-list");
@@ -534,14 +592,22 @@ export class BigMap {
     g.restore();
     const { x, z, yaw } = this.bike;
     if (this.target) {
-      g.strokeStyle = TARGET;
-      g.lineWidth = 2;
-      g.setLineDash([3, 4]);
+      const route = this.nav ? this.nav.route(x, z, this.target.center[0], this.target.center[1], yaw) : null;
+      const pts = route?.pts?.length >= 2 ? route.pts : [[x, z], this.target.center];
+      g.save();
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      g.strokeStyle = "rgba(10,8,16,.75)";
+      g.lineWidth = 6;
       g.beginPath();
-      g.moveTo(...this.#p(x, z));
-      g.lineTo(...this.#p(...this.target.center));
+      pts.forEach(([px, pz], i) => (i === 0 ? g.moveTo(...this.#p(px, pz)) : g.lineTo(...this.#p(px, pz))));
       g.stroke();
-      g.setLineDash([]);
+      g.strokeStyle = TARGET;
+      g.lineWidth = 3;
+      g.beginPath();
+      pts.forEach(([px, pz], i) => (i === 0 ? g.moveTo(...this.#p(px, pz)) : g.lineTo(...this.#p(px, pz))));
+      g.stroke();
+      g.restore();
     }
     const r = Math.max(11, Math.min(18, s * 14));
     for (const P of this.pois) poiIcon(g, P, ...this.#p(...P.center), r, P === this.target, P.short);
@@ -619,7 +685,7 @@ export class BigMap {
     for (const P of pois) {
       const b = document.createElement("button");
       b.className = `wash-item ${P.kind}` + (P === this.target ? " on" : "");
-      const dot = P.kind === "wash" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "offroad" ? "◎" : "▲";
+      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "offroad" ? "◎" : "▲";
       b.innerHTML = `<span class="dot">${dot}</span><span class="nm">${P.name}<small>${P.sub}</small></span><span class="ds">${fmtDist(this.#dist(P, x, z))}</span>`;
       b.addEventListener("click", () => this.setTarget(P === this.target ? null : P));
       this.list.append(b);
