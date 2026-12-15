@@ -152,6 +152,57 @@ if which in ("all", "desktop"):
                 and ms["delivDone"] and ms["moneyAfterDeliv"] > ms["moneyAfterBuy"]
                 and ms["hillOn"] and ms["hillDone"] and ms["moneyAfterHill"] > ms["moneyAfterDeliv"]):
             print("HATA: tekel, para veya görevler"); ok = False
+        # Akrobasi (tek teker + drift) + EDS hız kamerası + garaj satın alma & sena kodu
+        st = b.eval("""(()=>{
+            pmg.missions.eds.forEach(c => { c.cool = 0; c.best = 0; localStorage.removeItem('pmg.eds.' + c.id); });
+            pmg.money = 100;
+            // EDS hız kamerası (137 km/s > 110 km/s -> +50 ₺ rekor)
+            pmg.tp(-85, -20, -Math.PI / 2); pmg.bike.speed = 38; pmg.bike.gearIdx = 4; pmg.simulate(0.1);
+            const afterEds = pmg.money;
+            // Gerçek tek teker (0'dan kalkıp 3 sn tek teker, sonra gaz kesip yere inme)
+            pmg.tp(-190, -20, -Math.PI / 2); pmg.bike.assist = true;
+            pmg.input.release(); pmg.input.gasHeld = true; pmg.input.touchLift = 1;
+            pmg.simulate(3.0); pmg.input.gasHeld = false; pmg.input.touchLift = 0; pmg.simulate(1.4);
+            const afterWheelie = pmg.money;
+            // Gerçek drift (geniş Göl Terası meydanında 0.7 sn temiz kayma + çıkış)
+            pmg.tp(-25, -380, Math.PI / 2); pmg.bike.speed = 13; pmg.bike.gearIdx = 1;
+            pmg.input.release(); pmg.input.gasHeld = true; pmg.input.driftHeld = true; pmg.input.keys.add('ArrowLeft');
+            pmg.simulate(0.7); pmg.input.driftHeld = false; pmg.input.keys.delete('ArrowLeft'); pmg.simulate(0.2);
+            pmg.input.release();
+            const afterDrift = pmg.money;
+            return {afterEds, afterWheelie, afterDrift};
+        })()""")
+        print("akrobasi & eds:", json.dumps(st))
+        if not (st["afterEds"] == 150 and st["afterWheelie"] > st["afterEds"] and st["afterDrift"] > st["afterWheelie"]):
+            print("HATA: akrobasi veya EDS bonusu"); ok = False
+        # Garaj kilitleri: parayla mt07 satın al, sonra sena koduyla h2r aç
+        b.eval("""(()=>{
+            localStorage.removeItem('pmg.unlock.sena');
+            for (const id of ['mt07','r1','s1000rr','h2r','gs1200','impala','cabrio']) localStorage.removeItem('pmg.unlock.' + id);
+            pmg.toGarage(); pmg.money = 500;
+        })()""")
+        b.eval("pmg.selectBike('mt07')"); b.sleep(1.2)
+        b.screenshot("/tmp/pmg-garaj-kilit.png")
+        gl = b.eval("""(()=>{
+            const mtLocked0 = document.getElementById('start').disabled;
+            const buyBtnVis = !document.getElementById('buy-bike').hidden;
+            document.getElementById('buy-bike').click();
+            const mtLocked1 = document.getElementById('start').disabled;
+            const moneyAfterBuy = pmg.money;
+            return {mtLocked0, buyBtnVis, mtLocked1, moneyAfterBuy};
+        })()""")
+        b.eval("pmg.selectBike('h2r')"); b.sleep(1.2)
+        gl.update(b.eval("""(()=>{
+            const h2rLocked0 = document.getElementById('start').disabled;
+            document.getElementById('unlock-code').value = 'sena';
+            document.getElementById('unlock').dispatchEvent(new Event('submit', {cancelable: true}));
+            const h2rLocked1 = document.getElementById('start').disabled;
+            return {h2rLocked0, h2rLocked1};
+        })()"""))
+        print("garaj kilit & satın alma:", json.dumps(gl))
+        if not (gl["mtLocked0"] and gl["buyBtnVis"] and not gl["mtLocked1"] and gl["moneyAfterBuy"] == 50
+                and gl["h2rLocked0"] and not gl["h2rLocked1"]):
+            print("HATA: garaj kilit/satın alma"); ok = False
         print("konsol hataları:", errors(b) or "yok")
         ok &= not errors(b)
     with Browser(1280, 720) as b:

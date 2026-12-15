@@ -5,6 +5,35 @@ import * as THREE from "three";
 
 const CARGOS = ["Semaver çayı", "Soğuk gazoz kasası", "Acil büfe paketi", "Kuruyemiş kolisi", "Sıcak poğaça"];
 
+const EDS_SPOTS = [
+  { id: "bulvar-bati", name: "Batı Bulvar EDS", road: [-85, -20], pole: [-85, -31.4], yaw: 0, minKmh: 110 },
+  { id: "bulvar-dogu", name: "Doğu Bulvar EDS", road: [195, -20], pole: [195, -31.4], yaw: 0, minKmh: 110 },
+  { id: "kuzey-bulvar", name: "Kuzey Bulvar EDS", road: [50, 115], pole: [61.4, 115], yaw: -Math.PI / 2, minKmh: 110 },
+];
+
+function makeEdsCamera() {
+  const g = new THREE.Group();
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b404c, roughness: 0.55, metalness: 0.4 });
+  const boxMat = new THREE.MeshStandardMaterial({ color: 0x1b1d24, roughness: 0.45, metalness: 0.2 });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xffd400 });
+  const lensMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xff3b4e });
+
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 4.6, 10), poleMat);
+  pole.position.y = 2.3;
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.45, 10), stripeMat);
+  stripe.position.y = 2.6;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.48), boxMat);
+  head.position.set(0, 4.65, 0.12);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 12), lensMat);
+  lens.rotation.x = Math.PI / 2;
+  lens.position.set(-0.1, 4.65, 0.37);
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), ledMat);
+  led.position.set(0.18, 4.78, 0.37);
+  g.add(pole, stripe, head, lens, led);
+  return { group: g, led };
+}
+
 function makeRing(color, r = 4.2, height = 9) {
   const g = new THREE.Group();
   const ring = new THREE.Mesh(
@@ -83,6 +112,16 @@ export class Missions {
     this.finishBeacon.group.position.set(this.hillEnd.x, city.groundAt(this.hillEnd.x, this.hillEnd.z), this.hillEnd.z);
     this.finishBeacon.group.visible = false;
     scene.add(this.finishBeacon.group);
+
+    // 3B EDS / Hız kameraları (ana bulvar kaldırımlarında)
+    this.eds = EDS_SPOTS.map((s) => {
+      const m = makeEdsCamera();
+      const gy = city.groundAt(s.pole[0], s.pole[1]);
+      m.group.position.set(s.pole[0], gy, s.pole[1]);
+      m.group.rotation.y = s.yaw;
+      scene.add(m.group);
+      return { ...s, best: Number(store.get(`eds.${s.id}`, 0)) || 0, cool: 0, mesh: m };
+    });
 
     this.t = 0;
   }
@@ -179,10 +218,11 @@ export class Missions {
       this.finishBeacon.beam.rotation.y -= dt * 1.1;
     }
 
-    if (!who || dead) return { delivered: false, hillDone: false, earned: 0 };
+    if (!who || dead) return { delivered: false, hillDone: false, eds: null, earned: 0 };
 
     let delivered = false;
     let hillDone = false;
+    let eds = null;
     let earned = 0;
 
     // 1) Aktif kurye teslimatı
@@ -246,6 +286,26 @@ export class Missions {
       }
     }
 
-    return { delivered, hillDone, earned };
+    // 3) EDS hız kameraları: ana bulvarlarda 110 km/s üstü geçişe flaş + hız rekoru bonusu
+    const kmh = Math.round((who.speed || 0) * 3.6);
+    for (const c of this.eds) {
+      if (c.cool > 0) c.cool = Math.max(0, c.cool - dt);
+      if (c.mesh?.led) c.mesh.led.visible = Math.floor(this.t * 3 + c.road[0]) % 2 === 0;
+      if (!riding || crashed || c.cool > 0 || kmh < c.minKmh) continue;
+      if (Math.hypot(who.x - c.road[0], who.z - c.road[1]) <= 11.5) {
+        c.cool = 8;
+        const record = kmh > c.best;
+        if (record) {
+          c.best = kmh;
+          this.store.set(`eds.${c.id}`, kmh);
+        }
+        const pay = record ? 50 : 20;
+        earned += pay;
+        this.sfx?.cameraFlash?.();
+        eds = { id: c.id, name: c.name, kmh, pay, record };
+      }
+    }
+
+    return { delivered, hillDone, eds, earned };
   }
 }

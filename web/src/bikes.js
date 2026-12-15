@@ -26,7 +26,7 @@ export const BIKES = [
     phys: { top: 46, accel: 5.0, brake: 11.5, agility: 8.6, maxLean: 45, cgB: 0.64, cgH: 0.62, redline: 13000, idle: 1400, engine: "twin" },
   },
   {
-    id: "mt07", name: "M*-07", kind: "Naked", color: "#00c4d4", cc: 689, hp: 73, kg: 184,
+    id: "mt07", name: "M*-07", kind: "Naked", color: "#00c4d4", cc: 689, hp: 73, kg: 184, code: true, price: 450,
     phys: { top: 61, accel: 8.8, brake: 12.5, agility: 8.2, maxLean: 47, cgB: 0.65, cgH: 0.63, redline: 10500, idle: 1250, engine: "twin" },
   },
   {
@@ -34,15 +34,15 @@ export const BIKES = [
     phys: { top: 83, accel: 10.8, brake: 14, agility: 7.2, maxLean: 52, cgB: 0.68, cgH: 0.63, redline: 15500, idle: 1400, engine: "v4" },
   },
   {
-    id: "r1", name: "Y*F-R1M", kind: "Superbike", color: "#1246d6", cc: 998, hp: 200, kg: 201,
+    id: "r1", name: "Y*F-R1M", kind: "Superbike", color: "#1246d6", cc: 998, hp: 200, kg: 201, code: true, price: 900,
     phys: { top: 84, accel: 10.7, brake: 14.0, agility: 7.4, maxLean: 52, cgB: 0.67, cgH: 0.63, redline: 14500, idle: 1300, engine: "v4" },
   },
   {
-    id: "s1000rr", name: "S 1000 R*", kind: "Superbike", color: "#d81b2a", cc: 999, hp: 210, kg: 197,
+    id: "s1000rr", name: "S 1000 R*", kind: "Superbike", color: "#d81b2a", cc: 999, hp: 210, kg: 197, code: true, price: 1100,
     phys: { top: 85, accel: 11.0, brake: 14.2, agility: 7.5, maxLean: 52, cgB: 0.67, cgH: 0.63, redline: 14600, idle: 1300, engine: "i4" },
   },
   {
-    id: "h2r", name: "N*nja H2R", kind: "Pist Hyperbike", color: "#4ae024", cc: 998, hp: 310, kg: 216,
+    id: "h2r", name: "N*nja H2R", kind: "Pist Hyperbike", color: "#4ae024", cc: 998, hp: 310, kg: 216, code: true, price: 1800,
     phys: { top: 96, accel: 11.8, brake: 14.5, agility: 6.8, maxLean: 51, cgB: 0.70, cgH: 0.63, redline: 14500, idle: 1300, engine: "i4" },
   },
   {
@@ -69,27 +69,27 @@ export const BIKES = [
     id: "atv", name: "ATV 450", kind: "Arazi (ATV)", color: "#d99a0b", cc: 449, hp: 42, kg: 175, quad: true,
     phys: { top: 30, accel: 7.4, brake: 10.5, agility: 6, maxLean: 36, cgB: 0.56, cgH: 0.64, redline: 10500, idle: 1500, engine: "single" },
   },
-  // Kilitli araçlar: garajda "sena" kodu açar. İmpala ayrıca 10 kedi besleyince Başkan'dan hediye.
+  // Kilitli araçlar: parayla satın alınabilir veya garajda "sena" kodu hepsini açar. İmpala ayrıca 10 kedi hediyesi.
   {
-    id: "gs1200", name: "GS 1200", kind: "Macera (Adventure)", color: "#1d4fa0", cc: 1254, hp: 136, kg: 249, code: true,
+    id: "gs1200", name: "GS 1200", kind: "Macera (Adventure)", color: "#1d4fa0", cc: 1254, hp: 136, kg: 249, code: true, price: 850,
     phys: { top: 63, accel: 7.8, brake: 12, agility: 6.0, maxLean: 44, cgB: 0.74, cgH: 0.66, redline: 9000, idle: 1000, engine: "twin" },
   },
   {
-    id: "impala", name: "İmpala '67", kind: "Klasik (1967)", color: "#a8b2c2", cc: 5700, hp: 250, kg: 1650, quad: true, car: true, code: true,
+    id: "impala", name: "İmpala '67", kind: "Klasik (1967)", color: "#a8b2c2", cc: 5700, hp: 250, kg: 1650, quad: true, car: true, code: true, price: 1500,
     phys: { top: 50, accel: 5.6, brake: 9, agility: 5, maxLean: 30, cgB: 1.5, cgH: 0.55, redline: 5200, idle: 650, engine: "vtwin" },
   },
   {
-    id: "cabrio", name: "Cabrio", kind: "Üstü açık", color: "#c41a1a", cc: 3000, hp: 340, kg: 1500, quad: true, car: true, code: true,
+    id: "cabrio", name: "Cabrio", kind: "Üstü açık", color: "#c41a1a", cc: 3000, hp: 340, kg: 1500, quad: true, car: true, code: true, price: 2200,
     phys: { top: 68, accel: 8.4, brake: 11, agility: 6, maxLean: 30, cgB: 1.25, cgH: 0.5, redline: 7000, idle: 800, engine: "i4" },
   },
 ];
 
-/** Kilit: "sena" kodu hepsini açar; İmpala kedi ödülüyle de açılır. */
+/** Kilit: "sena" kodu hepsini açar; her araç parayla (unlock.<id>) ve İmpala 10 kediyle de açılır. */
 export const CODE = "sena";
 export function isLocked(b, store) {
   if (!b.code) return false;
   if (store.get("unlock.sena")) return false;
-  return !(b.id === "impala" && store.get("unlock.impala"));
+  return !store.get(`unlock.${b.id}`);
 }
 
 /** Garajdaki çubuklar için 0..1 puanlar (katalog içinde göreli). */

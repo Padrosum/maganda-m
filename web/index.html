@@ -23,9 +23,11 @@
     <canvas id="view"></canvas>
 
     <div id="hurt" aria-hidden="true"></div>
+    <div id="eds-flash" aria-hidden="true"></div>
     <div id="radio-name" aria-live="polite"></div>
     <div id="hp-meter" hidden title="Can"><i></i><span>Can 100</span></div>
     <div id="money-meter" hidden title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b></div>
+    <div id="earn-pop" aria-live="polite"></div>
     <div id="energy-meter" hidden>⚡ Panter Enerji · <b>0</b> sn</div>
     <div id="mission-hud" hidden><b>Görev</b><span>0:00</span></div>
     <div id="nav-hud" hidden>
@@ -89,6 +91,7 @@
     <div id="garage">
       <header class="brand"><span class="plate" aria-hidden="true"><b>TR</b>63 MGD 66</span><span class="wordmark">MAGANDA</span><span class="sub">Motoriçe</span></header>
       <aside class="credits">
+        <div id="garage-money" title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b></div>
         <a class="made" href="https://github.com/Padrosum/p3ge" target="_blank" rel="noopener"><b>p3ge</b> motoru ile yapılmıştır</a>
         <a class="coffee" href="https://buymeacoffee.com/padrosum" target="_blank" rel="noopener"><span aria-hidden="true">☕</span> Bağış yap</a>
       </aside>
@@ -99,7 +102,8 @@
         <div id="bike-bars"></div>
         <p id="bike-best"></p>
         <form id="unlock" hidden autocomplete="off">
-          <p class="lock-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v10H5z" /></svg> <span>Bu araç kilitli. Kodu gir.</span></p>
+          <p class="lock-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v10H5z" /></svg> <span>Bu araç kilitli. Satın al ya da kodu gir.</span></p>
+          <button type="button" id="buy-bike" class="buy-btn">Satın al</button>
           <div class="lock-row">
             <input id="unlock-code" type="text" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="Kod" aria-label="Kilit kodu" maxlength="16" />
             <button type="submit" class="primary">Aç</button>
