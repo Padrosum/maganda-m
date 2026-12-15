@@ -43,6 +43,7 @@ import { Animals } from "./animals.js";
 import { detailCity } from "./textures.js";
 import { Grass } from "./grass.js";
 import { Tekel } from "./tekel.js";
+import { Rally } from "./rally.js";
 import { Fx } from "./fx.js";
 import { speak, hush } from "./voice.js";
 import { Body, J } from "./body.js";
@@ -220,13 +221,14 @@ const loadBike = (id, track = false) => {
 };
 
 let currentId = byId[params.get("bike")] ? params.get("bike") : byId[store.get("bike")] ? store.get("bike") : "zx6r";
-const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf] = await Promise.all([
+const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf] = await Promise.all([
   load("./assets/city.glb", true),
   fetch("./assets/track.json").then((r) => r.json()),
   fetch("./assets/city.json").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
+  load("./assets/rally.glb", true),
   loadBike(currentId, true),
 ]);
 
@@ -396,6 +398,7 @@ function autoGfx(fps) {
 }
 const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
+const rally = new Rally(scene, cityData.rally, rallyGltf, sfx, crowd.bubbles, { shadows: !mobile });
 const ablaBoard = ablaBoardGltf.scene;
 ablaBoard.position.set(ABLA_BOARD.x, ABLA_BOARD.y, ABLA_BOARD.z);
 ablaBoard.rotation.y = ABLA_BOARD.yaw;
@@ -603,6 +606,7 @@ function updateLife(dt) {
   roach.update(dt, who, honk, live); // garajda da motordan kaçar, ama konuşmaz
   animals.update(dt, live ? who : null, honk);
   tekel.update(dt, live ? who : null, honk);
+  rally.update(dt, live ? who : null, honk);
   honk = false;
   hornCool -= dt;
   const L = tmpListener.copy(camera.position);
@@ -625,7 +629,7 @@ function iconTexture(P, target) {
 }
 const POIS = makePois(cityMap);
 const pinMats = {};
-for (const kind of ["wash", "view", "shop", "offroad"]) {
+for (const kind of ["wash", "view", "shop", "offroad", "rally"]) {
   const P = { kind };
   pinMats[kind] = new THREE.SpriteMaterial({ map: iconTexture(P, false), sizeAttenuation: false, depthWrite: false });
   pinMats[kind + "T"] = new THREE.SpriteMaterial({ map: iconTexture(P, true), sizeAttenuation: false, depthWrite: false });
@@ -638,7 +642,7 @@ onShopLogo(() => {
 });
 const pins = POIS.map((P) => {
   const sp = new THREE.Sprite(pinMats[P.kind]);
-  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" ? 6.8 : P.kind === "offroad" ? 7 : 5), P.center[1]);
+  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" ? 6.8 : P.kind === "rally" ? 7.2 : P.kind === "offroad" ? 7 : 5), P.center[1]);
   sp.scale.setScalar(0.045);
   sp.renderOrder = 5;
   scene.add(sp);
@@ -691,6 +695,7 @@ function checkPois() {
     if (P.kind === "wash") toast(P.name, hit ? "Vardın. Dur ve motordan in" : "Motor yıkama");
     else if (P.kind === "shop") toast(P.name, hit ? "Vardın! Buz gibi bira içeride" : "Tekel bayii · 7/24");
     else if (P.kind === "offroad") toast(P.name, hit ? "Vardın. Yol dışına çık, tepelere tırman" : "Yol dışı serbest, ATV'ye uygun");
+    else if (P.kind === "rally") toast(P.name, hit ? "Vardın! Başkan Adrian kürsüde" : "Başkan Adrian konuşuyor");
     else toast(P.name, hit ? "Vardın. Manzaranın tadını çıkar" : "Seyir terası");
   }
   lastPoi = P || null;
@@ -1901,7 +1906,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   radio, cycleRadio, weather, ragdoll, getUp, blood, corpses, hurt, runOver,
   get hp() { return hp; }, set hp(v) { hp = v; renderHp(); }, get dead() { return dead; }, get runOvers() { return runOvers; },

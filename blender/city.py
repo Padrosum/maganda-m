@@ -541,11 +541,13 @@ def building(x0, y0, x1, y1, h, fm, z0=CURB):
 
 # Şehir merkezindeki parkın ortası: altın motor heykeli meydanı (ağaç dikilmez)
 GOLD_C = (-85.0, 67.2)
+# Kuzeybatı parkı (Park 0): Başkan Adrian & Motoriçe Miting Alanı (ağaç dikilmez)
+RALLY_C = (-270.0, 245.0)
 
 
 def tree(x, y, s=1.0, z=CURB, r_=None):
     r_ = r_ or rng  # yeni bölgeler rngX verir; eski şehrin rng dizisi (ışık zamanlamaları) kaymasın
-    if math.hypot(x - GOLD_C[0], y - GOLD_C[1]) < 12.5:
+    if math.hypot(x - GOLD_C[0], y - GOLD_C[1]) < 12.5 or math.hypot(x - RALLY_C[0], y - RALLY_C[1]) < 21.0:
         r_.uniform(-0.2, 0.2), r_.uniform(-0.2, 0.2)  # atlanan ağacın çekilişleri: dizi kaymasın
         return
     trees.cyl((x, y, z), (x, y, z + 2.4 * s), 0.14 * s, 0.1 * s, m=TRUNK, seg=6)
@@ -2231,7 +2233,9 @@ city = {
     "solid_curb": [1 if i in CURB_IDS else 0 for i in range(len(SOLIDS))],
     "parks": [rect3(r) for r in PARKS],
     "trees": [[round(x, 2), round(-y, 2), round(r, 2)] for x, y, r in TREES],
-    "walls": [rect3(r) for r in WALLS],
+    "walls": [rect3(r) for r in (WALLS + [
+        (RALLY_C[0] - 5.2, RALLY_C[1] + 1.4, RALLY_C[0] + 5.2, RALLY_C[1] + 7.2),
+    ])],
     "roads": [{"a": t3(edge_nodes(e)[0]), "b": t3(edge_nodes(e)[1]),
                "hw": BV_HW if is_blvd(e[0], e[1]) else ST_HW, "boulevard": is_blvd(e[0], e[1])} for e in EDGES],
     "segs": segs_json,
@@ -2270,6 +2274,11 @@ city = {
         "p": t3(TEKEL_SLOT["p"]),
         "yaw": round(math.atan2(-TEKEL_SLOT["n"].x, TEKEL_SLOT["n"].y), 4),
         "rect": rect3(TEKEL_SLOT["rect"]),
+    },
+    "rally": {
+        "p": t3(RALLY_C),
+        "yaw": 0.0,
+        "rect": rect3((RALLY_C[0] - 20.0, RALLY_C[1] - 20.0, RALLY_C[0] + 20.0, RALLY_C[1] + 20.0)),
     },
     # Gerçek arazi ızgarası (glb'deki ağın düğümleri, three koordinatları):
     # yol dışında yükseklik buradan okunur (motor/sürücü dağın içine düşmesin)

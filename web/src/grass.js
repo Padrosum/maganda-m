@@ -194,6 +194,8 @@ if (iB.w > 0.5 && hh > 0.9) vGC = mix(vec3(0.9, 0.85, 0.75), vec3(0.95, 0.75, 0.
           this.map.ground.at(x, z);
           if (this.map.ground.surf !== "dirt") break;
         }
+        const rl = this.map.data?.rally?.p;
+        if (rl && Math.abs(x - rl[0]) < 12.2 && z > rl[1] - 13.8 && z < rl[1] + 9.2) break;
         const y = t[1] * l1 + t[4] * l2 + t[7] * l3;
         const h = (kind ? 0.3 : 0.17) + sz * sz * (kind ? 0.4 : 0.26);
         out.push(x, y - 0.02, z, rot, h, kind, rand, !kind && fl < 0.018 ? 1 : 0);

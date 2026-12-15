@@ -561,4 +561,28 @@ export class Sfx {
     n.start(t, Math.random());
     n.stop(t + dur + 0.05);
   }
+
+  /** Miting kalabalığı coşkusu ve megafon/alkış tepkisi */
+  rallyCheer(d = 0) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const vol = Math.min(1, 22 / (8 + d)) * 0.22;
+    if (vol < 0.01) return;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.001, t);
+    out.gain.linearRampToValueAtTime(vol, t + 0.08);
+    out.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+    out.connect(this.bus);
+
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(850, t);
+    bp.frequency.linearRampToValueAtTime(1400, t + 0.35);
+    bp.Q.value = 1.6;
+    n.connect(bp).connect(out);
+    n.start(t, Math.random());
+    n.stop(t + 0.8);
+  }
 }
