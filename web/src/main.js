@@ -44,6 +44,7 @@ import { detailCity } from "./textures.js";
 import { Grass } from "./grass.js";
 import { Tekel } from "./tekel.js";
 import { Rally } from "./rally.js";
+import { Missions } from "./missions.js";
 import { Fx } from "./fx.js";
 import { speak, hush } from "./voice.js";
 import { Body, J } from "./body.js";
@@ -447,6 +448,7 @@ function hurt(n) {
 function die() {
   dead = { t: 0, body: null, from: mode };
   hideFeed();
+  hideShopPrompts();
   $("dead").hidden = false;
   $("crash-prompt").hidden = true;
   input.release();
@@ -652,15 +654,22 @@ let poiTarget = null, lastPoi = null;
 const bigMap = new BigMap($("map"), cityMap, track, {
   onTarget(P) {
     poiTarget = P;
-    // küçük harita kendi listesindeki aynı noktayı bilsin
-    minimap.target = P ? minimap.pois.find((q) => q.kind === P.kind && q.id === P.id) : null;
+    // küçük harita kendi listesindeki aynı noktayı bilsin (görev noktaları dâhil)
+    minimap.target = P ? minimap.pois.find((q) => q.kind === P.kind && q.id === P.id) || P : null;
     pins.forEach((sp, i) => (sp.material = POIS[i].kind === P?.kind && POIS[i].id === P?.id
       ? pinMats[POIS[i].kind + "T"] : pinMats[POIS[i].kind]));
   },
 });
+const missions = new Missions(scene, cityMap, store, {
+  sfx,
+  tekel,
+  toast,
+  onTarget: (P) => bigMap.setTarget(P),
+});
 function openMap() {
   if (mode !== "ride") return;
   mode = "map";
+  hideShopPrompts();
   input.release();
   engine.suspend(true);
   const p = bike.object.position;
@@ -690,10 +699,10 @@ function checkPois() {
   const p = bike.object.position;
   const P = POIS.find((q) => inRect(q.rect, p.x, p.z));
   if (P && P !== lastPoi) {
-    const hit = poiTarget && poiTarget.kind === P.kind && poiTarget.id === P.id;
+    const hit = poiTarget && poiTarget.kind === P.kind && poiTarget.id === P.id && !missions.delivery;
     if (hit) bigMap.setTarget(null);
     if (P.kind === "wash") toast(P.name, hit ? "Vardın. Dur ve motordan in" : "Motor yıkama");
-    else if (P.kind === "shop") toast(P.name, hit ? "Vardın! Buz gibi bira içeride" : "Tekel bayii · 7/24");
+    else if (P.kind === "shop") toast(P.name, hit ? "Vardın! Çay, gazoz ve kurye paketi içeride" : "Tekel bayii · 7/24");
     else if (P.kind === "offroad") toast(P.name, hit ? "Vardın. Yol dışına çık, tepelere tırman" : "Yol dışı serbest, ATV'ye uygun");
     else if (P.kind === "rally") toast(P.name, hit ? "Vardın! Başkan Adrian kürsüde" : "Başkan Adrian konuşuyor");
     else toast(P.name, hit ? "Vardın. Manzaranın tadını çıkar" : "Seyir terası");
@@ -747,6 +756,83 @@ function feedCat() {
 }
 $("feed-prompt").addEventListener("click", feedCat);
 $("feed-touch").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); feedCat(); });
+
+// ---------- Tekel alışverişi & Mini Şehir Görevleri ----------
+let lastShopLabel = "", lastCourierLabel = "";
+function hideShopPrompts() {
+  $("tekel-prompt").hidden = true;
+  $("courier-prompt").hidden = true;
+  $("tekel-touch-bar").hidden = true;
+  $("energy-meter").hidden = true;
+  $("mission-hud").hidden = true;
+}
+function activeActor() {
+  if (mode === "walk") return { x: walk.pos.x, z: walk.pos.z, speed: 0 };
+  if (mode === "ride" && bike) return { x: bike.object.position.x, z: bike.object.position.z, speed: bike.speed };
+  return null;
+}
+function buyTekel() {
+  const who = activeActor();
+  if (!who || dead || (mode === "ride" && bike.crashed) || !tekel.canShop(who)) return false;
+  const item = tekel.buy();
+  if (!item) return false;
+  hp = Math.min(100, hp + item.hp);
+  renderHp();
+  if (bike) bike.energyBoost = Math.max(bike.energyBoost || 0, item.boost);
+  toast(`${item.name} alındı`, `+${item.hp} can · ${item.boost} sn Panter Enerjisi`);
+  updateMissionUi();
+  return true;
+}
+function toggleCourier() {
+  if (missions.delivery) {
+    missions.cancelDelivery("Tekel'e uğrayıp yeniden alabilirsin");
+    updateMissionUi();
+    return true;
+  }
+  const who = activeActor();
+  if (!who || dead || (mode === "ride" && bike.crashed) || !tekel.canShop(who)) return false;
+  missions.startDelivery();
+  updateMissionUi();
+  return true;
+}
+function updateMissionUi() {
+  const who = activeActor();
+  const live = !!who && !dead && (mode === "walk" || (mode === "ride" && !bike.crashed));
+  const shopOk = live && tekel.canShop(who);
+  $("tekel-prompt").hidden = !shopOk;
+  $("courier-prompt").hidden = !shopOk;
+  $("tekel-touch-bar").hidden = !shopOk;
+  if (shopOk) {
+    const sl = `${tekel.nextItem().name} al <kbd>G</kbd>`;
+    if (sl !== lastShopLabel) { $("tekel-prompt").innerHTML = sl; lastShopLabel = sl; }
+    const cl = missions.delivery ? `Siparişi iptal et <kbd>B</kbd>` : `Kurye paketi al <kbd>B</kbd>`;
+    if (cl !== lastCourierLabel) { $("courier-prompt").innerHTML = cl; lastCourierLabel = cl; }
+    $("courier-touch").textContent = missions.delivery ? "Siparişi iptal" : "Kurye Görevi";
+  }
+  const eb = Math.ceil(bike?.energyBoost || 0);
+  const em = $("energy-meter");
+  em.hidden = !(live && eb > 0);
+  if (!em.hidden) em.querySelector("b").textContent = eb;
+  const mh = $("mission-hud");
+  if ((mode === "ride" || mode === "walk") && !dead && missions.delivery) {
+    const D = missions.delivery;
+    mh.classList.remove("hill");
+    mh.hidden = false;
+    mh.querySelector("b").textContent = `📦 ${D.name}`;
+    mh.querySelector("span").textContent = `${Math.ceil(D.timeLeft)} sn · ${Math.round(D.dist ?? 0)} m`;
+  } else if (mode === "ride" && !dead && missions.hill) {
+    mh.classList.add("hill");
+    mh.hidden = false;
+    mh.querySelector("b").textContent = "⛰️ Tepe Tırmanışı";
+    mh.querySelector("span").textContent = `${fmt(missions.hill.t)} · ${Math.round(missions.hill.dist ?? 0)} m`;
+  } else {
+    mh.hidden = true;
+  }
+}
+$("tekel-prompt").addEventListener("click", buyTekel);
+$("tekel-touch").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); buyTekel(); });
+$("courier-prompt").addEventListener("click", toggleCourier);
+$("courier-touch").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); toggleCourier(); });
 
 /** Ara sahne (Blender: blender/cutscene.py): altın motor heykelinin meydanında
  *  Başkan Adrian tebrik eder, kurdeleli İmpala'yı verir. */
@@ -847,6 +933,7 @@ async function playCutscene(id = "odul") {
   $("touch").hidden = true;
   $("feed-prompt").hidden = true;
   $("feed-touch").hidden = true;
+  hideShopPrompts();
   $("hp-meter").hidden = true;
   $("cutscene").hidden = false;
   $("cut-sub").textContent = "";
@@ -1352,6 +1439,9 @@ function startRide() {
 function toGarage() {
   ragdoll.stop();
   hideFeed();
+  hideShopPrompts();
+  missions.cancelHill();
+  missions.cancelDelivery();
   $("crash-prompt").hidden = true;
   mode = "garage";
   $("garage").hidden = false;
@@ -1367,6 +1457,7 @@ function pause(on) {
   if (on && mode !== "ride") return;
   if (!on && mode !== "paused") return;
   hideFeed();
+  if (on) hideShopPrompts();
   mode = on ? "paused" : "ride";
   if (on) hush();
   $("pause-menu").hidden = !on;
@@ -1401,7 +1492,8 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) pause
 addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement) return; // kod yazılırken oyun tuşları çalışmasın
   if (mode === "cutscene") { if (e.code === "Enter" || e.code === "Escape" || e.code === "Space") endCutscene(); return; }
-  if (e.code === "KeyG" && (mode === "ride" || mode === "walk")) { feedCat(); return; }
+  if (e.code === "KeyG" && (mode === "ride" || mode === "walk")) { if (feedTarget) feedCat(); else buyTekel(); return; }
+  if (e.code === "KeyB" && (mode === "ride" || mode === "walk")) { toggleCourier(); return; }
   if (e.code === "KeyT" && (mode === "ride" || mode === "walk" || mode === "garage")) {
     const n = weather.cycleTime();
     toast(weather.label, `Vakit: ${n}`);
@@ -1647,6 +1739,11 @@ function step(dt) {
     updateLife(dt);
     updateGore(dt);
     checkCats();
+    {
+      const mr = missions.update(dt, { x: walk.pos.x, z: walk.pos.z, speed: 0 }, { riding: false, crashed: false, dead: !!dead });
+      if (mr.delivered) { hp = Math.min(100, hp + 15); renderHp(); }
+      updateMissionUi();
+    }
     return null;
   }
   if (mode === "dead") {
@@ -1718,6 +1815,11 @@ function step(dt) {
   if (mode === "ride") {
     checkPois();
     checkCats();
+    {
+      const mr = missions.update(dt, { x: p.x, z: p.z, speed: bike.speed }, { riding: true, crashed: bike.crashed > 0, dead: !!dead });
+      if (mr.delivered) { hp = Math.min(100, hp + 15); renderHp(); }
+      updateMissionUi();
+    }
     if (cutPending && !bike.crashed && !dead) playCutscene(cutPending);
     // toprak yolda motor çok daha çabuk kirlenir
     dirtOf().ride(dt, bike.speed * (surface === "dirt" ? 4 : 1));
@@ -1908,6 +2010,7 @@ window.pmg = {
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
   freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
+  missions, buyTekel, toggleCourier,
   radio, cycleRadio, weather, ragdoll, getUp, blood, corpses, hurt, runOver,
   get hp() { return hp; }, set hp(v) { hp = v; renderHp(); }, get dead() { return dead; }, get runOvers() { return runOvers; },
   get orbit() { return orbit; }, set orbit(v) { orbit = v; },

@@ -134,6 +134,7 @@ export class Bike {
     this.slip = 0; // arka kayma açısı (rad, + sola kayma)
     this.driftHold = 0; // kaymada geçirilen süre (çıkış tutuşu için)
     this.driftBoost = 0; // kaymadan temiz çıkışta kısa itiş (sn)
+    this.energyBoost = 0; // Kara Panter Tekel içecek enerjisi (sn)
   }
 
   /** İlerleme yönü: geri giderken -1 */
@@ -174,24 +175,27 @@ export class Bike {
     // ---------------- Boylamsal ----------------
     const v = this.speed;
     const gas = input.gas, brake = input.brake;
+    if (this.energyBoost > 0) this.energyBoost = Math.max(0, this.energyBoost - dt);
+    const boostTop = this.energyBoost > 0 ? 1.14 : 1;
+    const boostDrive = this.energyBoost > 0 ? 1.28 : 1;
     let g = this.gearIdx;
     if (this.shiftT > 0) this.shiftT -= dt;
     // Otomatik vites
-    let r = v / this.gearTop[g];
+    let r = v / (this.gearTop[g] * boostTop);
     if (r > 0.97 && g < 5 && gas > 0.2 && this.shiftT <= 0) {
       g++;
       this.shiftT = 0.14;
       this.events.push("shift");
-    } else if (g > 0 && v < this.gearTop[g - 1] * 0.62) {
+    } else if (g > 0 && v < this.gearTop[g - 1] * boostTop * 0.62) {
       g--;
       this.events.push("downshift");
     }
     this.gearIdx = g;
     this.gear = g + 1;
-    r = v / this.gearTop[g];
+    r = v / (this.gearTop[g] * boostTop);
 
     let drive = 0;
-    if (this.shiftT <= 0 && r < 1.0) drive = gas * P.accel * tq(r) * (this.gearTop[0] / this.gearTop[g]) ** 0.75;
+    if (this.shiftT <= 0 && r < 1.0) drive = gas * P.accel * boostDrive * tq(r) * (this.gearTop[0] / this.gearTop[g]) ** 0.75;
     // Ön havadayken yalnız arka fren: yarısı kadar etkili; ıslak asfaltta fren mesafesi biraz uzar
     const wetGrip = 1 - 0.14 * (this.wetness || 0);
     const brakeA = brake * P.brake * wetGrip * (this.pitch > 0.05 ? 0.5 : 1);
