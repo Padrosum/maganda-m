@@ -12,7 +12,8 @@ blender -b -P blender/atv.py
 blender -b -P blender/car_ride.py
 blender -b -P blender/city.py
 blender -b -P blender/cars.py
-blender -b -P blender/tekel.py -- --logo
+blender -b -P blender/tekel.py
+blender -b -P blender/rally.py -- --logo
 blender -b -P blender/billboard_abla.py
 blender -b -P blender/cutscene.py # impala.glb gerekir
 blender -b -P blender/cutscene_office.py

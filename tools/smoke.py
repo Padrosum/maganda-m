@@ -85,13 +85,29 @@ if which in ("all", "desktop"):
         print("kaza:", json.dumps(k))
         if not (k["ragdoll"] and k["yatti"] and k["dugme"]) or k["devrik"] or k["ragdoll2"] or k["sonra"] != "ride":
             print("HATA: kaza"); ok = False
-        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 14 or m["hedef"] is None:
+        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 15 or m["hedef"] is None:
             print("HATA: harita"); ok = False
+        # Miting Alanı: harita POI + sahne + korna ile tezahürat
+        rl = b.eval("""(()=>{
+            pmg.tp(-270, -228, 0);
+            pmg.playerHorn();
+            pmg.simulate(1.0);
+            return {
+                hasRally: Boolean(pmg.rally && pmg.rally.obj),
+                crowd: pmg.rally ? pmg.rally.crowdUnits.length : 0,
+                cheer: pmg.rally ? pmg.rally.cheer : 0,
+                poi: pmg.bigMap.pois.some(p => p.kind === "rally" && p.name === "Miting Alanı")
+            };
+        })()""")
+        print("miting:", json.dumps(rl))
+        if not (rl["hasRally"] and rl["crowd"] >= 20 and rl["cheer"] > 0 and rl["poi"]):
+            print("HATA: miting alanı"); ok = False
+        b.screenshot("/tmp/pmg-miting-test.png")
         print("konsol hataları:", errors(b) or "yok")
         ok &= not errors(b)
     with Browser(1280, 720) as b:
         b.open(URL + "?auto=1&nomenu=1&bike=panigale&notraffic=1")
-        b.wait_for("window.pmg && pmg.simulate && pmg.bike", 120)
+        b.wait_for("window.pmg && pmg.simulate && pmg.bike && pmg.mode === 'ride'", 120)
         r = b.eval("pmg.simulate(240)")
         r.pop("hitAt", None)
         print("otopilot trafiksiz 240 sn:", json.dumps(r))
@@ -99,7 +115,7 @@ if which in ("all", "desktop"):
             print("HATA: otopilot turu (bordür)"); ok = False
     with Browser(1280, 720) as b:
         b.open(URL + "?auto=1&nomenu=1&bike=panigale&nocrash=1")  # otopilot sola dönüşte yol vermez; kaza ayrı denetlenir
-        b.wait_for("window.pmg && pmg.simulate && pmg.bike", 120)
+        b.wait_for("window.pmg && pmg.simulate && pmg.bike && pmg.mode === 'ride'", 120)
         r = b.eval("pmg.simulate(270)")
         r.pop("hitAt", None)
         t = b.eval("""(()=>{const c=pmg.traffic.cars; return {cars:c.length, moving:c.filter(x=>x.v>1).length,

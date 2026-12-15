@@ -9,6 +9,7 @@ export const VIEW = "#5fcf72";
 export const SHOP = "#f2ae2e";
 export const TARGET = "#ff8a2a";
 export const OFFROAD = "#c9782e";
+export const RALLY = "#e94b82";
 
 const shopLogo = new Image();
 const logoListeners = [];
@@ -128,10 +129,30 @@ export function offroadIcon(g, x, y, r, color = OFFROAD, text = "") {
   label(g, x, y, r, text);
 }
 
+/** Yuvarlak rozet içinde megafon/yıldız (miting alanı). */
+export function rallyIcon(g, x, y, r, color = RALLY, text = "") {
+  badge(g, x, y, r, color);
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rad = i % 2 === 0 ? r * 0.56 : r * 0.24;
+    if (i === 0) g.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else g.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  g.closePath();
+  g.fill();
+  g.restore();
+  label(g, x, y, r, text);
+}
+
 export function poiIcon(g, p, x, y, r, target = false, text = "") {
   if (p.kind === "wash") washIcon(g, x, y, r, target ? TARGET : WASH, text);
   else if (p.kind === "offroad") offroadIcon(g, x, y, r, target ? TARGET : OFFROAD, text);
   else if (p.kind === "shop") shopIcon(g, x, y, r, target ? TARGET : SHOP, text);
+  else if (p.kind === "rally") rallyIcon(g, x, y, r, target ? TARGET : RALLY, text);
   else viewIcon(g, x, y, r, target ? TARGET : VIEW, text);
 }
 
@@ -148,6 +169,9 @@ export function makePois(city) {
   const T = city.data.tekel;
   if (T) list.push({ kind: "shop", id: 0, name: "Kara Panter Tekel", sub: "Tekel bayii · 7/24",
     short: "KP", center: [T.p[0], T.p[1]], rect: T.rect, src: T });
+  const R = city.data.rally;
+  if (R) list.push({ kind: "rally", id: 0, name: "Miting Alanı", sub: "Başkan Adrian konuşuyor",
+    short: "MA", center: [R.p[0], R.p[1]], rect: R.rect, src: R });
   (city.ground?.offroad || []).forEach((r, i) => {
     const cx = (r[0] + r[2]) / 2 - 60, cz = r[1] + 45;
     list.push({ kind: "offroad", id: i, name: "Açık Arazi", sub: "Yol dışı serbest · ATV'ye uygun", short: "",
@@ -326,6 +350,12 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
   if (TK) {
     const [a, b] = m(TK.p[0] - 6, TK.p[1]), [c, d] = m(TK.p[0] + 6, TK.p[1] + 9);
     g.fillStyle = "rgba(242,174,46,.35)";
+    g.fillRect(a, b, c - a, d - b);
+  }
+  const RL = city.data.rally;
+  if (RL) {
+    const [a, b] = m(RL.rect[0], RL.rect[1]), [c, d] = m(RL.rect[2], RL.rect[3]);
+    g.fillStyle = "rgba(233,75,130,.32)";
     g.fillRect(a, b, c - a, d - b);
   }
   // Tur rotası
