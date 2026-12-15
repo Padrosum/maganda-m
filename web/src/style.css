@@ -276,6 +276,10 @@ body.short5 .wash-item { padding: 5px 8px; font-size: 16px; }
 .wash-item.shop.on .dot { background: #ff8a2a; }
 .wash-item.offroad .dot { background: #c9782e; color: #fff; font-size: 15px; }
 .wash-item.offroad.on .dot { background: #ff8a2a; }
+.wash-item.village .dot { background: #2dd4bf; color: #0c0a12; font-size: 12px; }
+.wash-item.village.on .dot { background: #ff8a2a; }
+.wash-item.hill .dot { background: #38bdf8; color: #0c0a12; font-size: 12px; }
+.wash-item.hill.on .dot { background: #ff8a2a; }
 
 /* Kir göstergesi ve yıkama çağrısı */
 #dirt-meter { position: absolute; right: var(--pad-r); top: calc(var(--pad-t) + 218px); width: 124px; font-size: 14px;
@@ -415,10 +419,14 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
   pointer-events: none; opacity: 0; transition: opacity .3s, transform .3s; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
 
 /* Kara Panter Tekel alışveriş & şehir görevleri */
-#energy-meter { position: fixed; z-index: 12; left: var(--pad-x); top: calc(var(--pad-t) + 104px);
+#money-meter { position: fixed; z-index: 12; left: var(--pad-x); top: calc(var(--pad-t) + 96px);
+  padding: 4px 10px; border-radius: 4px; background: rgba(14, 18, 12, .76); border: 1px solid #84cc16;
+  font-size: 15px; font-weight: 700; color: #d9f99d; font-variant-numeric: tabular-nums; pointer-events: none; }
+#money-meter.pop { animation: catpop .45s; }
+#energy-meter { position: fixed; z-index: 12; left: var(--pad-x); top: calc(var(--pad-t) + 128px);
   padding: 4px 10px; border-radius: 4px; background: rgba(16, 48, 28, .78); border: 1px solid #38d399;
   font-size: 13px; font-weight: 700; color: #a7f3d0; pointer-events: none; }
-#energy-meter[hidden], #mission-hud[hidden], #tekel-prompt[hidden], #courier-prompt[hidden], #tekel-touch-bar[hidden] { display: none; }
+#money-meter[hidden], #energy-meter[hidden], #mission-hud[hidden], #nav-hud[hidden], #tekel-prompt[hidden], #courier-prompt[hidden], #tekel-touch-bar[hidden] { display: none; }
 #mission-hud { position: fixed; z-index: 12; left: 50%; top: calc(var(--pad-t) + 56px); transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: 4px;
   background: rgba(12, 10, 18, .78); border: 1px solid #f2ae2e; color: #fff; font-size: 16px; font-weight: 600;
@@ -426,6 +434,15 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 #mission-hud b { color: #f2ae2e; font-weight: 700; }
 #mission-hud.hill { border-color: #38bdf8; }
 #mission-hud.hill b { color: #7dd3fc; }
+#nav-hud { position: fixed; z-index: 12; left: 50%; top: calc(var(--pad-t) + 96px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 5px 14px; border-radius: 999px;
+  background: rgba(14, 12, 22, .8); border: 1px solid rgba(255, 138, 42, .65); color: #fff;
+  pointer-events: none; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+#nav-arrow { width: 22px; height: 22px; fill: #ff8a2a; transform: rotate(var(--nav-deg, 0deg)); transition: transform .12s linear; flex: 0 0 auto; }
+.nav-txt { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
+.nav-txt b { color: #ffcf8a; font-weight: 700; }
+.nav-txt span { color: rgba(255,255,255,.85); font-size: 14px; font-variant-numeric: tabular-nums; }
+#tekel-prompt.poor { border-color: #ef4444; background: rgba(58, 16, 16, .9); color: #fecaca; }
 #tekel-prompt, #courier-prompt { position: fixed; z-index: 21; left: 50%; transform: translateX(-50%);
   pointer-events: auto; padding: 10px 20px; border-radius: 4px; font-size: 18px; font-weight: 600; color: #fff; }
 #tekel-prompt { bottom: calc(var(--pad-b) + 148px); border: 1px solid #f2ae2e; background: rgba(44, 30, 10, .9); }
@@ -435,12 +452,16 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 #tekel-touch-bar button { padding: 12px 16px; border-radius: 999px; font-size: 15px; font-weight: 700; color: #fff;
   box-shadow: 0 4px 16px rgba(0,0,0,.45); }
 #tekel-touch { border: 2px solid #f2ae2e; background: rgba(68, 44, 12, .9); }
+#tekel-touch.poor { border-color: #ef4444; background: rgba(74, 18, 18, .9); }
 #courier-touch { border: 2px solid #38bdf8; background: rgba(16, 44, 68, .9); }
 @media (pointer: coarse) {
   #tekel-touch-bar:not([hidden]) { display: flex; }
   #tekel-prompt, #courier-prompt { display: none !important; }
-  #energy-meter { top: calc(var(--pad-t) + 92px); font-size: 11px; }
-  #mission-hud { top: calc(var(--pad-t) + 50px); font-size: 13px; padding: 4px 10px; }
+  #money-meter { top: calc(var(--pad-t) + 84px); font-size: 13px; padding: 3px 8px; }
+  #energy-meter { top: calc(var(--pad-t) + 112px); font-size: 11px; }
+  #mission-hud { top: calc(var(--pad-t) + 48px); font-size: 13px; padding: 4px 10px; }
+  #nav-hud { top: calc(var(--pad-t) + 82px); padding: 4px 10px; }
+  .nav-txt { font-size: 13px; }
 }
 #radio-name.show { opacity: 1; transform: translate(-50%, 0); }
 #radio-name b { display: block; font-size: 24px; font-weight: 700; color: #ffd36a; }

@@ -629,4 +629,20 @@ export class Sfx {
       o.start(st); o.stop(st + (done ? 0.38 : 0.22));
     });
   }
+
+  /** Para yetersiz / reddedilme uyarısı */
+  nope() {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    for (const [dt, f] of [[0, 220], [0.09, 175]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sawtooth";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.001, t + dt);
+      g.gain.linearRampToValueAtTime(0.09, t + dt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.12);
+      o.connect(g).connect(this.bus);
+      o.start(t + dt); o.stop(t + dt + 0.14);
+    }
+  }
 }
