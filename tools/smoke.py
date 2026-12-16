@@ -85,7 +85,7 @@ if which in ("all", "desktop"):
         print("kaza:", json.dumps(k))
         if not (k["ragdoll"] and k["yatti"] and k["dugme"]) or k["devrik"] or k["ragdoll2"] or k["sonra"] != "ride":
             print("HATA: kaza"); ok = False
-        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 19 or m["hedef"] is None:
+        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 21 or m["hedef"] is None:
             print("HATA: harita"); ok = False
         # Miting Alanı: harita POI + sahne + korna ile tezahürat
         rl = b.eval("""(()=>{
@@ -103,55 +103,99 @@ if which in ("all", "desktop"):
         if not (rl["hasRally"] and rl["crowd"] >= 20 and rl["cheer"] > 0 and rl["poi"]):
             print("HATA: miting alanı"); ok = False
         b.screenshot("/tmp/pmg-miting-test.png")
-        # Tekel dükkan etkileşimi + Para + Kurye teslimatı + Tepe Tırmanışı + Navigasyon
+        # Tekel & Döner dükkânları (menü paneli) + Para + Görevler + Tepe Tırmanışı + Navigasyon
         ms = b.eval("""(()=>{
             localStorage.removeItem('pmg.missions.deliveries');
             localStorage.removeItem('pmg.missions.hillBest');
             localStorage.removeItem('pmg.money');
-            pmg.missions.deliveries = 0; pmg.missions.hillBest = Infinity; pmg.missions.orderIdx = 0;
-            pmg.tekel.menuIdx = 0;
-            pmg.missions.cancelDelivery(); pmg.missions.cancelHill();
+            pmg.missions.deliveries = 0; pmg.missions.hillBest = Infinity;
+            pmg.missions.cancelDelivery(); pmg.missions.cancelHill(); pmg.tipsy = 0;
             pmg.tp(-163.9, 1.5, 0); pmg.hp = 50;
             pmg.money = 10; pmg.simulate(0.2);
-            const poorShown = document.getElementById('tekel-prompt').classList.contains('poor');
+            const shopBtn = !document.getElementById('shop-prompt').hidden;
             dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyG'}));
+            const panel = pmg.shopPanel.open && pmg.shopPanel.shop.id;
+            const poorShown = document.querySelectorAll('#shop-panel .shop-item.poor').length > 0;
+            dispatchEvent(new KeyboardEvent('keydown', {code: 'Digit1'}));
             const deniedHp = pmg.hp;
-            pmg.money = 150; pmg.tekel.buyCool = 0; pmg.simulate(0.15);
-            const shopBtn = !document.getElementById('tekel-prompt').hidden;
-            const courBtn = !document.getElementById('courier-prompt').hidden;
-            dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyG'}));
+            pmg.money = 150; pmg.tekel.buyCool = 0; pmg.shopPanel.setTab('menu');
+            dispatchEvent(new KeyboardEvent('keydown', {code: 'Digit1'}));
             const moneyAfterBuy = pmg.money;
             const hpAfter = pmg.hp, boost = pmg.bike.energyBoost;
+            pmg.simulate(0.05);
             const energyHud = !document.getElementById('energy-meter').hidden;
+            // Bira (çakırkeyif) ve Volim (ayıltır)
+            pmg.money = 500; pmg.tekel.buyCool = 0;
+            pmg.buyItem(pmg.SHOPS.tekel.menu.find(x => x.id === 'beer'), 'tekel');
+            const tipsy = pmg.tipsy; pmg.simulate(0.05);
+            const tipsyHud = !document.getElementById('tipsy-meter').hidden;
+            pmg.tekel.buyCool = 0;
+            pmg.buyItem(pmg.SHOPS.tekel.menu.find(x => x.id === 'volim'), 'tekel');
+            const sober = pmg.tipsy === 0;
+            pmg.money = 135;
+            dispatchEvent(new KeyboardEvent('keydown', {code: 'Escape'}));
+            // Görevler sekmesi: kurye görevi al (2 durakta biten ilk görev değil, ilk kurye)
             dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyB'}));
+            const jobsTab = pmg.shopPanel.open && pmg.shopPanel.tab === 'jobs';
+            const job = pmg.missions.offers.tekel.find(j => j.stops.length === 1) || pmg.missions.offers.tekel[0];
+            pmg.takeJob(job); pmg.shopPanel.close();
             pmg.simulate(0.1);
-            const order = pmg.missions.delivery ? pmg.missions.delivery.name : null;
+            const order = pmg.missions.delivery ? pmg.missions.delivery.title : null;
             const hudOn = !document.getElementById('mission-hud').hidden;
             const navHudOn = !document.getElementById('nav-hud').hidden;
             const routePts = pmg.route ? pmg.route.pts.length : 0;
-            if (pmg.missions.delivery) {
+            let guard = 0;
+            while (pmg.missions.delivery && guard++ < 5) {
                 const c = pmg.missions.delivery.center;
                 pmg.tp(c[0], c[1], 0); pmg.simulate(0.2);
             }
             const moneyAfterDeliv = pmg.money;
             const delivDone = pmg.missions.delivery === null && pmg.missions.deliveries === 1;
+            const offersRefilled = pmg.missions.offers.tekel.length === 4;
+            // Maviş Döner: kapı önü çağrısı, dürüm, sıcak paket görevi
+            const d = pmg.city.data.doner;
+            pmg.tp(d.p[0], d.p[1] + 6, 0); pmg.simulate(0.2);
+            const donerBtn = !document.getElementById('shop-prompt').hidden && document.getElementById('shop-prompt').textContent.includes('Maviş');
+            pmg.openShop();
+            const donerPanel = pmg.shopPanel.open && pmg.shopPanel.shop.id === 'doner';
+            const m0 = pmg.money; pmg.doner.buyCool = 0; pmg.hp = 30;
+            pmg.buyItem(pmg.SHOPS.doner.menu.find(x => x.id === 'durum'), 'doner');
+            const durum = m0 - pmg.money === 70 && pmg.hp > 80;
+            pmg.shopPanel.close();
+            const hot = pmg.missions.offers.doner.find(j => j.kind === 'hot') || pmg.missions.offers.doner[0];
+            pmg.takeJob(hot); guard = 0;
+            const m1 = pmg.money;
+            while (pmg.missions.delivery && guard++ < 5) {
+                const c = pmg.missions.delivery.center;
+                pmg.tp(c[0], c[1], 0); pmg.simulate(0.2);
+            }
+            const donerJob = pmg.missions.delivery === null && pmg.money > m1;
+            // Kırılacak kasa: kaza = görev başarısız
+            pmg.tp(-120, -16, 0);
+            const fr = pmg.missions.offers.doner.find(j => j.fragile) || pmg.missions.offers.tekel.find(j => j.fragile);
+            pmg.takeJob(fr); pmg.bike.crashed = 1; pmg.simulate(0.05);
+            const fragileFail = pmg.missions.delivery === null;
+            pmg.getUp();
             const hs = pmg.missions.hillStart, he = pmg.missions.hillEnd;
             pmg.tp(hs.x, hs.z, hs.yaw); pmg.bike.speed = 12; pmg.simulate(0.15);
             const hillOn = Boolean(pmg.missions.hill) && document.getElementById('mission-hud').classList.contains('hill');
             pmg.tp(he.x, he.z, 0); pmg.bike.speed = 6; pmg.simulate(0.2);
             const hillDone = pmg.missions.hill === null && Number.isFinite(pmg.missions.hillBest);
             const moneyAfterHill = pmg.money;
-            return {poorShown, deniedHp, shopBtn, courBtn, moneyAfterBuy, hpAfter, boost, energyHud,
-                    order, hudOn, navHudOn, routePts, delivDone, moneyAfterDeliv, hillOn, hillDone,
+            return {shopBtn, panel, poorShown, deniedHp, moneyAfterBuy, hpAfter, boost, energyHud, tipsy, tipsyHud, sober,
+                    jobsTab, order, hudOn, navHudOn, routePts, delivDone, moneyAfterDeliv, offersRefilled,
+                    donerBtn, donerPanel, durum, donerJob, fragileFail, hillOn, hillDone,
                     moneyAfterHill, hillBest: pmg.missions.hillBest};
         })()""")
-        print("tekel, para & navigasyon:", json.dumps(ms))
-        if not (ms["poorShown"] and ms["deniedHp"] == 50 and ms["shopBtn"] and ms["courBtn"]
+        print("dükkânlar, para & görevler:", json.dumps(ms, ensure_ascii=False))
+        if not (ms["shopBtn"] and ms["panel"] == "tekel" and ms["poorShown"] and ms["deniedHp"] == 50
                 and ms["moneyAfterBuy"] == 135 and ms["hpAfter"] > 50 and ms["boost"] > 0 and ms["energyHud"]
+                and ms["tipsy"] > 0 and ms["tipsyHud"] and ms["sober"] and ms["jobsTab"]
                 and ms["order"] and ms["hudOn"] and ms["navHudOn"] and ms["routePts"] >= 2
-                and ms["delivDone"] and ms["moneyAfterDeliv"] > ms["moneyAfterBuy"]
-                and ms["hillOn"] and ms["hillDone"] and ms["moneyAfterHill"] > ms["moneyAfterDeliv"]):
-            print("HATA: tekel, para veya görevler"); ok = False
+                and ms["delivDone"] and ms["moneyAfterDeliv"] > 135 and ms["offersRefilled"]
+                and ms["donerBtn"] and ms["donerPanel"] and ms["durum"] and ms["donerJob"] and ms["fragileFail"]
+                and ms["hillOn"] and ms["hillDone"] and ms["moneyAfterHill"] > 0):
+            print("HATA: dükkânlar, para veya görevler"); ok = False
         # Akrobasi (tek teker + drift) + EDS hız kamerası + garaj satın alma & sena kodu
         st = b.eval("""(()=>{
             pmg.missions.eds.forEach(c => { c.cool = 0; c.best = 0; localStorage.removeItem('pmg.eds.' + c.id); });

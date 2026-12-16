@@ -28,7 +28,9 @@
     <div id="hp-meter" hidden title="Can"><i></i><span>Can 100</span></div>
     <div id="money-meter" hidden title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b></div>
     <div id="earn-pop" aria-live="polite"></div>
-    <div id="energy-meter" hidden>⚡ Panter Enerji · <b>0</b> sn</div>
+    <div id="energy-meter" hidden>⚡ Enerji · <b>0</b> sn</div>
+    <div id="tipsy-meter" hidden>🍺 Çakırkeyif · <b>0</b> sn</div>
+    <div id="tipsy-fx" aria-hidden="true"></div>
     <div id="mission-hud" hidden><b>Görev</b><span>0:00</span></div>
     <div id="nav-hud" hidden>
       <svg id="nav-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 15-6-3.5L6 18z" /></svg>
@@ -167,7 +169,8 @@
           <h2>Harita</h2>
           <button id="map-close" class="chip" aria-label="Haritayı kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="map-sub">Yıkama yerleri, seyir terasları, açık arazi ve Kara Panter Tekel. Birine dokun, hedef olsun. Sürükle, tekerlek ya da iki parmakla yakınlaş.</p>
+        <p class="map-sub">Dükkânlar, yıkama yerleri, seyir terasları ve köyler. Birine dokun, hedef olsun. Sürükle, tekerlek ya da iki parmakla yakınlaş.</p>
+        <div class="map-filter" role="toolbar" aria-label="Liste süzgeci"></div>
         <div class="wash-list"></div>
         <div class="map-actions">
           <button id="map-nearest" class="primary">En yakın yıkama</button>
@@ -195,12 +198,9 @@
     </div>
 
     <button id="feed-touch" class="touch-only" hidden aria-label="Kediyi besle"><span aria-hidden="true">🐱</span>Besle</button>
-    <button id="tekel-prompt" hidden>Demli Çay al <kbd>G</kbd></button>
-    <button id="courier-prompt" hidden>Kurye paketi al <kbd>B</kbd></button>
-    <div id="tekel-touch-bar" class="touch-only" hidden>
-      <button id="tekel-touch" type="button">Çay / Gazoz al</button>
-      <button id="courier-touch" type="button">Kurye Görevi</button>
-    </div>
+    <button id="shop-prompt" class="desk-only" type="button" hidden><b>Kara Panter Tekel</b><span>Menü ve görevler</span><kbd>G</kbd></button>
+    <button id="shop-touch" class="touch-only" type="button" hidden><span aria-hidden="true">🍺</span>Tekel</button>
+    <div id="shop-panel" hidden></div>
 
     <div id="loading"><span class="wordmark">MAGANDA</span><span class="load-sub">Motoriçe</span><div id="load-text">Yükleniyor</div><div class="load-made"><b>p3ge</b> motoru ile yapılmıştır</div></div>
     <div id="fade"></div>
@@ -211,6 +211,6 @@
       { "imports": { "three": "./vendor/three/build/three.module.js",
                      "three/addons/": "./vendor/three/addons/" } }
     </script>
-    <script type="module" src="./src/main.js?v=20261214i"></script>
+    <script type="module" src="./src/main.js?v=20261216d"></script>
   </body>
 </html>
