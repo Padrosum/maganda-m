@@ -49,6 +49,8 @@ import { Rally } from "./rally.js";
 import { Missions } from "./missions.js";
 import { Navigator } from "./nav.js";
 import { Fx } from "./fx.js";
+import { GRADES, SKY_MIAMI, installGrade, applyCityPalette } from "./grade.js";
+installGrade(); // CustomToneMapping kancası ilk gölgelendirici derlemesinden önce
 import { speak, hush } from "./voice.js";
 import { Body, J } from "./body.js";
 import { Blood } from "./gore.js";
@@ -385,6 +387,24 @@ for (const el of $("gfx").querySelectorAll("button")) {
   });
 }
 applyGfx(gfxTier);
+// Renk filtresi: Miami (varsayılan) ya da Doğal; ?grade=natural ile de seçilir
+let gradePref = GRADES[params.get("grade")] ? params.get("grade") : GRADES[store.get("grade")] ? store.get("grade") : "miami";
+function applyGrade(g) {
+  gradePref = GRADES[g] ? g : "miami";
+  renderer.toneMapping = GRADES[gradePref].tone;
+  weather.setPalette(gradePref === "miami" ? SKY_MIAMI : null);
+  applyCityPalette(city, gradePref);
+  document.body.dataset.grade = gradePref;
+  for (const el of $("grade").querySelectorAll("button")) el.setAttribute("aria-checked", String(el.dataset.grade === gradePref));
+}
+for (const el of $("grade").querySelectorAll("button")) {
+  el.addEventListener("click", () => {
+    store.set("grade", el.dataset.grade);
+    applyGrade(el.dataset.grade);
+  });
+}
+applyGrade(gradePref);
+texReady.then(() => applyCityPalette(city, gradePref, { rebase: true })); // ayrıntılı cepheler rengi sıfırlar
 /** 2 sn'lik FPS ölçümüyle otomatik kademe */
 function autoGfx(fps) {
   if (mobile || gfxPref !== "auto" || mode !== "ride") return;
@@ -2232,7 +2252,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, applyGrade, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   missions, buyTekel, toggleCourier, nav, buyBike, doner, burger, cigkofte, rally, shopPanel, openShop, buyItem, takeJob, SHOPS,
   get tipsy() { return tipsy; }, set tipsy(v) { tipsy = v; },
