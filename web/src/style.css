@@ -200,6 +200,9 @@ body.short .drag-hint { display: none; }
   font-size: max(14px, calc(17px * var(--ui))); color: var(--dusk); border-radius: 4px; white-space: nowrap; }
 #bike-list button[aria-current="true"] { color: var(--chalk); box-shadow: inset 0 -3px 0 var(--livery); }
 #bike-list button.locked::after { content: " 🔒"; font-size: .8em; }
+#bike-list button { position: relative; }
+#bike-list button.last::before { content: ""; position: absolute; top: 6px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--sodium); box-shadow: 0 0 6px var(--sodium); }
 #start { flex: 0 0 auto; height: var(--tap-l); padding: 0 calc(46px * var(--ui)); font-size: calc(28px * var(--ui) + 2px); border-radius: 6px; }
 #start:disabled { opacity: .45; cursor: not-allowed; }
 .buy-cta { flex: 0 0 auto; height: var(--tap-l); padding: 0 calc(26px * var(--ui)); font-size: calc(22px * var(--ui) + 2px); border-radius: 6px;
@@ -496,6 +499,17 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
   font-size: 14px; font-weight: 700; color: var(--sodium); pointer-events: none; white-space: nowrap;
   opacity: 0; transform: translateY(-6px); transition: opacity .25s, transform .25s; }
 #earn-pop.show { opacity: 1; transform: translateY(0); }
+#earn-pop.loss { color: var(--redline); border-right-color: var(--redline); }
+body.mag #earn-pop { top: calc(var(--pad-t) + 152px); }
+/* Para kaybı: cüzdan kırmızı titrer, düşen miktar aşağı süzülür */
+#money-meter.loss, #garage-money.loss { animation: moneyloss .6s ease-out; }
+#money-meter.loss b, #garage-money.loss b { animation: moneyred 1.1s ease-out; }
+@keyframes moneyloss { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-5px); } 35% { transform: translateX(4px); }
+  55% { transform: translateX(-3px); } 75% { transform: translateX(2px); } }
+@keyframes moneyred { 0%, 45% { color: var(--redline); } 100% { color: var(--sodium); } }
+#earn-pop.loss.show { animation: lossdrop .5s ease-out; }
+@keyframes lossdrop { 0% { transform: translateY(-10px); } 60% { transform: translateY(3px); } 100% { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { #money-meter.loss, #garage-money.loss, #earn-pop.loss.show { animation: none; } }
 #eds-flash { position: fixed; inset: 0; z-index: 15; pointer-events: none; background: #fff; opacity: 0; }
 #energy-meter { position: fixed; z-index: 12; left: var(--pad-x); top: calc(var(--pad-t) + 102px);
   padding: 3px 9px; border-radius: 3px; border-left: 3px solid var(--sodium); background: var(--glass);
@@ -587,6 +601,7 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
   #money-meter small { font-size: 10px; }
   #money-meter b { font-size: 21px; }
   #earn-pop { right: calc(var(--pad-r) + 108px); top: calc(var(--pad-t) + 114px); font-size: 12px; }
+  body.mag #earn-pop { top: calc(var(--pad-t) + 128px); }
   #energy-meter { top: calc(var(--pad-t) + 88px); font-size: 11px; }
   #mission-hud { top: calc(var(--pad-t) + 48px); font-size: 13px; padding: 4px 10px; }
   #nav-hud { top: calc(var(--pad-t) + 82px); padding: 4px 10px; }

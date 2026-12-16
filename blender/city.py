@@ -495,7 +495,8 @@ neon = Builder()
 lamps = Builder()
 SOLIDS, WALLS, LOTS = [], [], []
 CURB_IDS = set()  # üstüne çıkılabilen bordürlü alanlar (ada kaldırımı, refüj): SOLIDS sırası
-TREES = []  # (x, y, gövde yarıçapı): motor ağaca çarpar
+TREES = []  # (x, y, gövde yarıçapı, taban z): motor ağaca çarpar; web yeni ağaç modellerini buraya diker
+BLDS = []  # (x0, y0, x1, y1, z0, h, cephe, ox): web Fransız balkonlarını pencere sütunlarına oturtur
 PARKS = []  # park çimi dikdörtgenleri (zemin: çim)
 
 
@@ -554,6 +555,8 @@ def slab_box(b, r, m_top, h=CURB, radii=(0, 0, 0, 0)):
 def building(x0, y0, x1, y1, h, fm, z0=CURB):
     bm = bld.bm
     ox = rng.randrange(4) * 3.0
+    if not isinstance(bld, _Null):
+        BLDS.append((x0, y0, x1, y1, z0, h, fm.name, ox))
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     lo = [bm.verts.new((x, y, z0)) for x, y in corners]
     hi = [bm.verts.new((x, y, z0 + h)) for x, y in corners]
@@ -586,7 +589,7 @@ def tree(x, y, s=1.0, z=CURB, r_=None):
         r_.uniform(-0.2, 0.2), r_.uniform(-0.2, 0.2)  # atlanan ağacın çekilişleri: dizi kaymasın
         return
     trees.cyl((x, y, z), (x, y, z + 2.4 * s), 0.14 * s, 0.1 * s, m=TRUNK, seg=6)
-    TREES.append((x, y, 0.14 * s))
+    TREES.append((x, y, 0.14 * s, z, s))
     for dz, r in ((3.0, 1.6), (4.1, 1.15)):
         res = bmesh.ops.create_icosphere(trees.bm, subdivisions=1, radius=r * s)
         trees._fin(res["verts"], LEAF, False, Matrix.Translation((x + r_.uniform(-0.2, 0.2), y, z + dz * s)))
@@ -2306,7 +2309,11 @@ city = {
                for r, rad in SOLIDS],
     "solid_curb": [1 if i in CURB_IDS else 0 for i in range(len(SOLIDS))],
     "parks": [rect3(r) for r in PARKS],
-    "trees": [[round(x, 2), round(-y, 2), round(r, 2)] for x, y, r in TREES],
+    "trees": [[round(x, 2), round(-y, 2), round(r, 2)] for x, y, r, *_ in TREES],
+    # [x, z, taban y, ölçek]: ağaç modelleri (web/src/trees.js)
+    "tree_spots": [[round(x, 2), round(-y, 2), round(z, 2), round(s_, 3)] for x, y, _r, z, s_ in TREES],
+    # [x0, y0, x1, y1, z0, h, cephe, ox] Blender koordinatları; köşe sırası (x0,y0)→(x1,y0)→(x1,y1)→(x0,y1)
+    "buildings": [[round(a, 2) for a in b[:6]] + [b[6], b[7]] for b in BLDS],
     "walls": [rect3(r) for r in (WALLS + [
         (RALLY_C[0] - 5.2, RALLY_C[1] + 1.4, RALLY_C[0] + 5.2, RALLY_C[1] + 7.2),
     ])],
