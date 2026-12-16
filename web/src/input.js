@@ -150,7 +150,7 @@ export class Input {
     let target = 0, rate = 6;
     if (kbL || kbR) {
       target = (kbL ? 1 : 0) - (kbR ? 1 : 0);
-      rate = 4.5;
+      rate = 5.5;
     } else if (this.mode === "drag" && this.drag) {
       target = this.dragValue;
       rate = 16;

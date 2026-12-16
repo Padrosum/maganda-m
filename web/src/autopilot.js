@@ -33,7 +33,8 @@ export class Autopilot {
     let alpha = Math.atan2(-dx, -dz) - bike.yaw;
     alpha = Math.atan2(Math.sin(alpha), Math.cos(alpha));
     const kappa = (2 * Math.sin(alpha)) / Ld;
-    const leanMax = bike.maxLean * Math.max(0.05, Math.min(1, (v - 1.5) / 7.5));
+    const leanAvail = bike.maxLean * (bike.gripLean ?? 1); // ıslak/toprakta az yatar
+    const leanMax = leanAvail * Math.max(0.05, Math.min(1, (v - 1.5) / 7.5));
     const sHigh = Math.atan((v * v * kappa) / G) / Math.max(leanMax, 0.05);
     const sLow = Math.atan(kappa * bike.wheelbase) / bike.steerMax;
     const k = Math.max(0, Math.min(1, (v - 2) / 5));
@@ -41,7 +42,8 @@ export class Autopilot {
     input.steer += (steer - input.steer) * Math.min(1, 10 * dt);
 
     // --- Hız ---
-    const latMax = G * Math.tan(bike.maxLean * this.margin);
+    const latMax = bike.quad ? Math.min(G * Math.tan(bike.maxLean * this.margin), (bike.phys.grip ?? 0.78) * G * 0.9)
+      : G * Math.tan(leanAvail * this.margin);
     const brk = P.brake * 0.7;
     let vAllow = P.top;
     for (let d = 0; d < 90 + v * 2.2; d += 2) {

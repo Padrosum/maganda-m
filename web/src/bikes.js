@@ -11,6 +11,7 @@
 //   redline, idle  devir              engine ses karakteri: vtwin | i4 | v4 | twin | single | scooter
 // quad: ATV (dört teker, yatmaz; maxLean yalnız otopilotun yanal ivme sınırı)
 // offroad: cross/arazi motoru (toprak ve çimde az yavaşlar)
+// ATV/araba ek: grip (yanal tutunma, g), yawResp (dönüş ataleti, 1/s), roll (gövde yuvarlanması, rad/g)
 
 export const BIKES = [
   {
@@ -67,7 +68,8 @@ export const BIKES = [
   },
   {
     id: "atv", name: "ATV 450", kind: "Arazi (ATV)", color: "#d99a0b", cc: 449, hp: 42, kg: 175, quad: true,
-    phys: { top: 30, accel: 7.4, brake: 10.5, agility: 6, maxLean: 36, cgB: 0.56, cgH: 0.64, redline: 10500, idle: 1500, engine: "single" },
+    phys: { top: 30, accel: 7.4, brake: 10.5, agility: 6, maxLean: 36, cgB: 0.56, cgH: 0.64, redline: 10500, idle: 1500, engine: "single",
+      grip: 0.85, yawResp: 11, roll: 0.07 },
   },
   // Kilitli araçlar: parayla satın alınabilir veya garajda "sena" kodu hepsini açar. İmpala ayrıca 10 kedi hediyesi.
   {
@@ -76,11 +78,13 @@ export const BIKES = [
   },
   {
     id: "impala", name: "İmpala '67", kind: "Klasik (1967)", color: "#a8b2c2", cc: 5700, hp: 250, kg: 1650, quad: true, car: true, code: true, price: 1500,
-    phys: { top: 50, accel: 5.6, brake: 9, agility: 5, maxLean: 30, cgB: 1.5, cgH: 0.55, redline: 5200, idle: 650, engine: "vtwin" },
+    phys: { top: 50, accel: 5.6, brake: 9, agility: 5, maxLean: 30, cgB: 1.5, cgH: 0.55, redline: 5200, idle: 650, engine: "vtwin",
+      grip: 0.74, yawResp: 4.8, roll: 0.13 },
   },
   {
     id: "cabrio", name: "Cabrio", kind: "Üstü açık", color: "#c41a1a", cc: 3000, hp: 340, kg: 1500, quad: true, car: true, code: true, price: 2200,
-    phys: { top: 68, accel: 8.4, brake: 11, agility: 6, maxLean: 30, cgB: 1.25, cgH: 0.5, redline: 7000, idle: 800, engine: "i4" },
+    phys: { top: 68, accel: 8.4, brake: 11, agility: 6, maxLean: 30, cgB: 1.25, cgH: 0.5, redline: 7000, idle: 800, engine: "i4",
+      grip: 0.98, yawResp: 7.5, roll: 0.06 },
   },
 ];
 
@@ -99,7 +103,7 @@ export function ratings(b) {
   return {
     "Hız": clamp(p.top / 94),
     "İvme": clamp((p.accel - 3.5) / 8.3),
-    "Viraj": b.car ? 0.45 : b.quad ? 0.55 : clamp(((p.maxLean - 30) / 22) * 0.55 + ((p.agility - 4) / 4.8) * 0.45),
+    "Viraj": b.quad ? clamp(((p.grip ?? 0.78) - 0.55) / 0.5 + ((p.yawResp ?? 9) - 4) / 20) : clamp(((p.maxLean - 30) / 22) * 0.55 + ((p.agility - 4) / 4.8) * 0.45),
     "Ön kaldırma": b.quad ? 0.08 : clamp((p.accel * p.cgH) / (9.81 * p.cgB) - 0.15),
   };
 }

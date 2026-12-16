@@ -252,10 +252,12 @@ export class Fx {
       const braking = !bike.crashed && brake > 0.5 && bike.speed > 5 && bike.pitch < 0.03;
       const launch = !bike.crashed && gas > 0.9 && bike.speed > 0.3 && bike.speed < 7 && bike.gear === 1 && bike.pitch < 0.05;
       const drifting = !bike.crashed && (bike.drift ?? 0) > 0.22 && bike.speed > 5 && bike.pitch < 0.05;
-      if ((braking || launch || drifting) && hard) {
+      // ATV/araba understeer: tutunma sınırında ön teker kayar, lastik öter
+      const scrubbing = !bike.crashed && (bike.scrub ?? 0) > 0.25 && bike.speed > 6;
+      if ((braking || launch || drifting || scrubbing) && hard) {
         this.skids.add(gx, gy, gz, drifting && bike.car ? 0.14 : 0.09);
         const driftSkid = drifting ? Math.min(1, 0.5 + 0.5 * bike.drift) : 0;
-        skid = Math.max(braking ? Math.min(1, bike.speed / 20) : 0, launch ? 0.8 : 0, driftSkid);
+        skid = Math.max(braking ? Math.min(1, bike.speed / 20) : 0, launch ? 0.8 : 0, driftSkid, scrubbing ? 0.35 + 0.45 * bike.scrub : 0);
         const smokeRate = drifting ? 32 * bike.drift : launch ? 40 : 18 * skid;
         if (Math.random() < dt * smokeRate) {
           this.soft.emit(4, gx, gy + 0.15, gz, sy * (launch ? 2.5 : drifting ? 1.4 : 0.5) + (Math.random() - 0.5), 0.6, cy * (launch ? 2.5 : drifting ? 1.4 : 0.5) + (Math.random() - 0.5), 1.2 + Math.random());
