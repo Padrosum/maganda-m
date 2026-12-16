@@ -201,7 +201,8 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   haritası dünya koordinatından üç yönlü örneklenir, malzemenin kendi rengini
   çarpar. Binalar: tuğla örgü, pencere çerçevesi, denizlik, panjur kutusu,
   yarı inik panjur, balkon, klima, çanak anten, perde/jaluzi/silüetli yanık
-  pencereler, akıntı izleri; zemin katta Türkçe tabelalı dükkânlar (bakkal,
+  pencereler, akıntı izleri; sıvalı ve tuğla binalarda üst katlar taş söveli,
+  kilit taşlı boy kapı-pencere (sıvada iki yana açık panjur kanatları); zemin katta Türkçe tabelalı dükkânlar (bakkal,
   eczane, berber, çay ocağı, döner…), bazıları kepenkli ve grafitili.
 - **Grafik kalitesi** (masaüstü, garajda "Grafik": Oto / Düşük / Orta / Yüksek;
   `?gfx=low|med|high`): Yüksek ortam gölgelemesi (GTAO) + tam çözünürlük, Orta
@@ -213,6 +214,16 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   otlu yamaçlarda kameranın çevresinde sap sap çimen (kuru yamaçta seyrek
   sarı ot, arada çiçek). Rüzgârda dalgalanır, motor ve yürüyen sürücü içinden
   geçince yana yatar; uzakta seyrelip yumuşakça kaybolur.
+- **Fransız balkonları** (`web/src/balconies.js`, `?nobalcony=1` kapatır):
+  sıvalı ve tuğla binaların üst kat pencerelerinin önünde 3B ferforje
+  korkuluk (madalyon ve C kıvrımlı alfa deseni, küpeşte) ve konsollu taş
+  döşeme. Konumlar `city.json` `buildings`'ten dokudaki pencere sütunlarına
+  oturur; dar ara sokağa bakan pencereler atlanır, kameraya yakın parçalar çizilir.
+- **Ağaçlar** (`blender/trees.py` → `assets/trees.glb`, `web/src/trees.js`,
+  `?notrees=1` eski top ağaçlara döner): çınar, ıhlamur ve tepelerde çam;
+  dallı gövde ve yaprak kartları, taç merkezinden yumuşak normaller ve içe
+  doğru koyulaşan gölge, rüzgârda salınım ve yaprak titremesi, ağaç başına
+  ton farkı (ara sıra sararmış). Yakında ayrıntılı, uzakta sade sürüm.
 - **Sesler** (`web/src/sfx.js`, hepsi WebAudio sentezi): yıkamada köpük
   tıslaması ve su şırıltısı (isabet edince tok), kornalar, maganda bası,
   "lülülü", yaya mırıltısı, hayvan sesleri ve panter hırlaması.

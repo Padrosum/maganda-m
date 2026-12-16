@@ -195,8 +195,25 @@ function asphalt(S) {
       }
     }
   }
-  for (let k = 0; k < 7; k++) crack(L, r, S * (0.3 + r() * 0.5) | 0);
-  return bake(L, 2.2);
+  for (let k = 0; k < 3; k++) crack(L, r, S * (0.2 + r() * 0.3) | 0, 0.4, 0.8);
+  // zift dolgulu çatlaklar: kalın, koyu, yumuşak kenarlı yılan çizgiler
+  for (let k = 0; k < 2; k++) {
+    let x = r() * S, y = r() * S, a = r() * Math.PI * 2;
+    const len = S * (0.3 + r() * 0.4), w = S / 512 * (1.2 + r() * 1.2);
+    for (let t = 0; t < len; t++) {
+      a += (r() - 0.5) * 0.25;
+      x += Math.cos(a); y += Math.sin(a);
+      for (let dy = -w; dy <= w; dy++) for (let dx = -w; dx <= w; dx++) {
+        const d = Math.hypot(dx, dy) / w;
+        if (d > 1) continue;
+        const i = ((((y + dy) | 0) % S + S) % S) * S + ((((x + dx) | 0) % S + S) % S);
+        const f = 1 - 0.3 * (1 - d * d);
+        mulRGB(L, i, f, f, f);
+        L.h[i] += 0.25 * (1 - d);
+      }
+    }
+  }
+  return bake(L, 2.0);
 }
 
 /** Parke taşı (kilitli beton): 20×10 cm, sepet örgü; çoğu gri, bazıları kırmızımsı */
@@ -206,9 +223,9 @@ function pavers(S) {
   const noise = fbm(S, 32, 3, r), grain = vnoise(S, S / 2, r);
   const tones = [];
   for (let k = 0; k < n * n * 2; k++) {
-    const red = r() < 0.12;
-    const t = 0.9 + r() * 0.2;
-    tones.push(red ? [t * 1.12, t * 0.93, t * 0.88] : [t, t * 0.99, t * 0.97]);
+    const red = r() < 0.07;
+    const t = 0.88 + r() * 0.22;
+    tones.push(red ? [t * 1.07, t * 0.96, t * 0.92] : [t, t * 0.99, t * 0.97]);
   }
   for (let y = 0; y < S; y++) {
     const cy = Math.floor(y / cs), fy = y - cy * cs;
@@ -303,37 +320,55 @@ function concrete(S, seed, joints = 0) {
   return bake(L, 1.6);
 }
 
-/** Çim zemini: kısa ot darbeleri, sarımsı/koyu lekeler */
+/** Çim zemini: ince ot darbeleri (açık uç, koyu dip), yonca öbekleri, iki ölçekli renk lekeleri, kuru/toprak açıklıkları */
 function grassGround(S, dry = 0) {
   const r = rng(55 + dry * 10), L = layer(S);
-  const patch = fbm(S, 4, 3, r), fine = fbm(S, 64, 2, r);
-  const st = new Float32Array(S * S).fill(1);
-  for (let k = 0; k < S * S / 22; k++) {
-    const x = r() * S, y = r() * S, a = r() * Math.PI * 2, len = 3 + r() * 7;
-    const g = (70 + r() * 150) / 128, dx = Math.cos(a), dy = Math.sin(a), wide = r() < 0.5;
-    for (let t = 0; t < len; t += 0.7) {
-      const ix = ((x + dx * t) | 0) & (S - 1), iy = ((y + dy * t) | 0) & (S - 1);
-      st[iy * S + ix] = g;
-      if (wide) st[iy * S + ((ix + 1) & (S - 1))] = g;
+  const patch = fbm(S, 4, 3, r), mid = fbm(S, 12, 3, r), fine = fbm(S, 64, 2, r);
+  const st = new Float32Array(S * S).fill(0.55), hue = new Float32Array(S * S).fill(0.5);
+  const k512 = S / 512;
+  for (let k = 0; k < S * S / 14; k++) {
+    const x = r() * S, y = r() * S, a = -Math.PI / 2 + (r() - 0.5) * 1.6, len = (3 + r() * 8) * k512;
+    const g = 0.6 + r() * 0.9, hh = r(), dx = Math.cos(a), dy = Math.sin(a);
+    for (let t = 0; t < len; t += 0.6) {
+      const ix = ((x + dx * t) | 0) & (S - 1), iy = ((y + dy * t) | 0) & (S - 1), i = iy * S + ix;
+      const tip = t / len; // dip koyu, uç açık
+      st[i] = g * (0.65 + tip * 0.5);
+      hue[i] = hh;
+    }
+  }
+  // yonca öbekleri: küçük yuvarlak koyu yeşil yapraklar
+  for (let k = 0; k < S * S / 9000; k++) {
+    const cx = r() * S, cy = r() * S;
+    for (let j = 0; j < 14; j++) {
+      const x = cx + (r() - 0.5) * 18 * k512, y = cy + (r() - 0.5) * 18 * k512, rad = (1.5 + r() * 1.5) * k512;
+      for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) {
+        if (dx * dx + dy * dy > rad * rad) continue;
+        const i = ((((y + dy) | 0) & (S - 1)) * S) + (((x + dx) | 0) & (S - 1));
+        st[i] = 1.05; hue[i] = 0.05;
+      }
     }
   }
   for (let i = 0; i < S * S; i++) {
-    const s = st[i], p = patch[i];
-    const yel = clamp((p - 0.55) * 3 + dry, 0, 1); // kuru lekeler
-    const dk = 0.75 + s * 0.35 + (fine[i] - 0.5) * 0.2;
-    mulRGB(L, i, dk * (1 + yel * 0.9), dk * (1 + yel * 0.15), dk * (1 - yel * 0.3));
-    L.h[i] = s * 1.2;
+    const s = st[i], p = patch[i] * 0.6 + mid[i] * 0.4;
+    const yel = clamp((p - 0.56) * 3 + dry, 0, 1); // kuru, sararmış lekeler
+    const blue = clamp((0.42 - mid[i]) * 2.5, 0, 1) * (1 - dry); // gölgede kalan mavimsi koyu yeşil
+    const dk = 0.5 + s * 0.48 + (fine[i] - 0.5) * 0.16;
+    const hv = (hue[i] - 0.5) * 0.18;
+    mulRGB(L, i, dk * (1 + yel * 0.85 + hv), dk * (1 + yel * 0.12 + hv * 0.3), dk * (1 - yel * 0.35 + blue * 0.25 - hv));
+    L.h[i] = s * 0.8 + mid[i] * 0.3;
   }
-  // toprak açıklıkları
+  // toprak açıklıkları: yumuşak geçiş, içinde tek tük ot
   for (let i = 0; i < S * S; i++) {
-    if (patch[i] < 0.22 + dry * 0.15) {
-      const f = clamp((0.22 + dry * 0.15 - patch[i]) * 8, 0, 1);
-      L.col[i * 3] = L.col[i * 3] * (1 - f) + 1.5 * f;
-      L.col[i * 3 + 1] = L.col[i * 3 + 1] * (1 - f) + 0.75 * f;
-      L.col[i * 3 + 2] = L.col[i * 3 + 2] * (1 - f) + 0.7 * f;
+    const th = 0.2 + dry * 0.15;
+    if (patch[i] < th) {
+      const f = clamp((th - patch[i]) * 9, 0, 1) * (st[i] > 0.9 ? 0.5 : 1);
+      const n = 0.85 + fine[i] * 0.3;
+      L.col[i * 3] = L.col[i * 3] * (1 - f) + 1.45 * n * f;
+      L.col[i * 3 + 1] = L.col[i * 3 + 1] * (1 - f) + 0.82 * n * f;
+      L.col[i * 3 + 2] = L.col[i * 3 + 2] * (1 - f) + 0.62 * n * f;
     }
   }
-  return bake(L, 2.0);
+  return bake(L, 1.4);
 }
 
 function rock(S) {
@@ -574,7 +609,7 @@ function meanColor(tex) {
   return new THREE.Color(s[0] / n, s[1] / n, s[2] / n);
 }
 
-function triplanar(mt, t, { scale, strength = 1, macro = 0.3, puddle = 0, tint = false, anti = true, top = false }) {
+function triplanar(mt, t, { scale, strength = 1, macro = 0.3, puddle = 0, tint = false, anti = true, top = false, lift = 1, base = null }) {
   if (mt.userData.tp) return;
   mt.userData.tp = true;
   if (mt.map) { // eski UV dokusunun ortalama rengi malzeme rengine geçer
@@ -582,6 +617,8 @@ function triplanar(mt, t, { scale, strength = 1, macro = 0.3, puddle = 0, tint =
     if (m) mt.color.multiply(m);
     mt.map = null;
   }
+  if (base != null) mt.color.set(base); // gerçek dünya tonu (kuru asfalt koyu gri, kömür karası değil)
+  if (lift !== 1) mt.color.multiplyScalar(lift);
   mt.defines = { ...(mt.defines || {}) };
   if (anti) mt.defines.TP_ANTI = "";
   if (tint) mt.defines.TP_TINT = "";
@@ -610,9 +647,10 @@ const FLOOR0 = 1 / 12.8;
 
 const STYLES = {
   Facade_Glass: { wall: "#2a3038", glass: [18, 30, 44], frame: "#20252b", ww: 0.9, wh: 0.78, sill: 0.02, lit: 0.32, office: 0.7, mull: 3, spandrel: "#1a1e24" },
-  Facade_Brick: { wall: "#7a3424", glass: [14, 18, 22], frame: "#d8d2c4", ww: 0.42, wh: 0.5, sill: 0.08, lit: 0.38, office: 0.15, mull: 2, brick: true },
+  // french: üst katlarda boy kapı-pencere (balconies.js önüne ferforje korkuluk koyar)
+  Facade_Brick: { wall: "#7a3424", glass: [14, 18, 22], frame: "#d8d2c4", ww: 0.36, wh: 0.72, sill: 0, lit: 0.38, office: 0.15, mull: 2, brick: true, french: true },
   Facade_Concrete: { wall: "#8c8274", glass: [16, 20, 24], frame: "#2c2c2e", ww: 0.6, wh: 0.5, sill: 0.05, lit: 0.34, office: 0.4, mull: 2, panels: true, balcony: 0.35 },
-  Facade_Plaster: { wall: "#b39a78", glass: [15, 16, 20], frame: "#e8e4dc", ww: 0.42, wh: 0.5, sill: 0.06, lit: 0.42, office: 0.1, mull: 2, shutter: true, balcony: 0.5 },
+  Facade_Plaster: { wall: "#b39a78", glass: [15, 16, 20], frame: "#e8e4dc", ww: 0.34, wh: 0.72, sill: 0, lit: 0.42, office: 0.1, mull: 2, french: true, volets: true, cornice: true },
 };
 
 /** Aynı şekli dört tuvale (renk, ışıma, yükseklik, pürüz) çizen kalem; dikeyde sarar */
@@ -717,11 +755,30 @@ function drawFloor(P, st, y0, fh, r, cellW) {
     for (let x = 0; x < W; x += cellW / 2) P.rect(x, y0, 2, fh, { a: "#6a6359", h: gray(95) });
   }
   if (st.brick) P.rect(0, y0 + fh - fh * 0.05, W, fh * 0.05, { a: "#a09584", h: gray(170) }); // kat silmesi
+  if (st.cornice) { // kat silmesi: açık taş bant, altında gölge
+    P.rect(0, y0 + fh - fh * 0.03, W, fh * 0.03, { a: "#ddd4c4", h: gray(205), r: "rgb(0,160,0)" });
+    P.rect(0, y0 + fh, W, 2, { a: "rgba(0,0,0,0.22)", h: gray(110) });
+  }
   for (let c = 0; c < 4; c++) {
     const cx = c * cellW, x = cx + (cellW - ww) / 2;
-    const y = y0 + fh - fh * 0.28 - wh;
+    const y = st.french ? y0 + fh - fh * 0.035 - wh : y0 + fh - fh * 0.28 - wh;
     const bal = st.balcony && r() < st.balcony;
-    if (st.shutter) P.rect(x - 3, y - fh * 0.09, ww + 6, fh * 0.09, { a: "#d8d4cc", h: gray(175) }); // panjur kutusu
+    if (st.french) { // taş söve ve kemer taşı, iki yana açık panjur kanatları
+      P.rect(x - 9, y - 12, ww + 18, wh + 12, { a: "#d9d0c0", h: gray(175), r: "rgb(0,170,0)" });
+      P.rect(x + ww / 2 - 7, y - 18, 14, 16, { a: "#e2dacb", h: gray(200) }); // kilit taşı
+      P.rect(x - 14, y - 24, ww + 28, 7, { a: "#e6dfd2", h: gray(210), r: "rgb(0,160,0)" }); // korniş
+      P.rect(x - 9, y - 5, ww + 18, 3, { a: "rgba(0,0,0,0.25)", h: gray(120) });
+      if (st.volets && r() < 0.8) {
+        const vc = [[62, 96, 72], [52, 78, 110], [140, 138, 128], [92, 60, 44]][Math.floor(r() * 4)], vw = ww * 0.46;
+        for (const vx of [x - 9 - vw, x + ww + 9]) {
+          P.rect(vx, y - 2, vw, wh + 2, { a: rgb(vc, 0.8), h: gray(150), r: "rgb(0,175,0)" });
+          for (let yy = y + 3; yy < y + wh - 2; yy += 5) P.rect(vx + 3, yy, vw - 6, 2, { a: rgb(vc, 0.55), h: gray(132) });
+          P.rect(vx + vw / 2 - 1, y, 2, wh, { a: rgb(vc, 0.5), h: gray(140) });
+        }
+      }
+    }
+    if (st.french) { /* söve yukarıda çizildi */ }
+    else if (st.shutter) P.rect(x - 3, y - fh * 0.09, ww + 6, fh * 0.09, { a: "#d8d4cc", h: gray(175) }); // panjur kutusu
     else if (st.brick) P.rect(x - 4, y - fh * 0.07, ww + 8, fh * 0.07, { a: "#9a8a76", h: gray(165) }); // lento
     P.rect(x - 3, y - 3, ww + 6, wh + 6, { a: st.frame, h: gray(150) }); // çerçeve
     drawWindow(P, x, y, ww, wh, st, r, st.mull);
@@ -740,7 +797,7 @@ function drawFloor(P, st, y0, fh, r, cellW) {
         for (let k = 0; k < 3; k++) P.rect(bx + bw * (0.15 + k * 0.25), by - fh * 0.42, bw * 0.12, fh * 0.14, { a: rgb(pc[(r() * 4) | 0], 0.7), h: gray(185) });
       }
     }
-    if (r() < 0.22) { // klima dış ünitesi
+    if (r() < (st.french ? 0.06 : 0.22)) { // klima dış ünitesi
       const ax = r() < 0.5 ? x + ww + 8 : x - cellW * 0.22 - 8, aw = cellW * 0.2, ah = fh * 0.16, ay = y + wh * 0.45;
       if (ax > cx && ax + aw < cx + cellW) {
         P.rect(ax, ay, aw, ah, { a: "#d9d9d4", h: gray(230), r: "rgb(0,110,0)" });
@@ -950,20 +1007,21 @@ export async function detailCity(city, { mobile = false, anisotropy = 4 } = {}) 
   ANISO = Math.min(anisotropy, mobile ? 4 : 8);
   const t0 = performance.now();
   const G = mobile ? 256 : 512, F = mobile ? 512 : 1024;
+  const GH = mobile ? 512 : 1024; // yakından bakılan zeminler (asfalt, parke, çim) daha keskin
   const T = {};
   const TM = {};
   const get = (k, fn) => { if (!T[k]) { const a = performance.now(); T[k] = fn(); TM[k] = Math.round(performance.now() - a); } return T[k]; };
   const anti = !mobile;
   // ad → [doku, ayarlar]
   const RULES = {
-    Asphalt: () => [get("asphalt", () => asphalt(G)), { scale: 5, strength: 1.2, macro: 0.45, puddle: 1, anti }],
-    Sidewalk: () => [get("pavers", () => pavers(G)), { scale: 3.2, strength: 1.4, macro: 0.3, anti: false, top: true }],
+    Asphalt: () => [get("asphalt", () => asphalt(GH)), { scale: 5, strength: 1.1, macro: 0.5, puddle: 1, anti, base: 0x3d3d41 }],
+    Sidewalk: () => [get("pavers", () => pavers(GH)), { scale: 3.2, strength: 1.3, macro: 0.55, anti: false, top: true }],
     Curb: () => [get("curb", () => concrete(G / 2, 7, 2)), { scale: 2, strength: 1, macro: 0.2, anti: false }],
     Cobble: () => [get("cobble", () => cobble(G)), { scale: 2.4, strength: 1.5, macro: 0.3, anti: false }],
     Lot_Gravel: () => [get("gravel", () => gravel(G)), { scale: 3, strength: 1.3, macro: 0.4, anti }],
-    Grass: () => [get("grass", () => grassGround(G)), { scale: 2.5, strength: 1.2, macro: 0.5, anti, top: true }],
-    Terrain_Grass: () => [get("grass", () => grassGround(G)), { scale: 2.5, strength: 1.2, macro: 0.6, anti }],
-    Terrain_Dry: () => [get("dry", () => grassGround(G, 0.6)), { scale: 3, strength: 1.2, macro: 0.6, anti }],
+    Grass: () => [get("grass", () => grassGround(GH)), { scale: 2.5, strength: 0.7, macro: 0.6, anti, top: true }],
+    Terrain_Grass: () => [get("grass", () => grassGround(GH)), { scale: 2.5, strength: 0.7, macro: 0.7, anti }],
+    Terrain_Dry: () => [get("dry", () => grassGround(G, 0.6)), { scale: 3, strength: 0.8, macro: 0.7, anti }],
     Terrain_Rock: () => [get("rock", () => rock(G)), { scale: 7, strength: 1.2, macro: 0.5, anti }],
     Terrain_Snow: () => [get("snow", () => snow(G / 2)), { scale: 8, strength: 1, macro: 0.25, anti: false }],
     Terrain_Shore: () => [get("sand", () => sand(G)), { scale: 4, strength: 1.2, macro: 0.4, anti }],

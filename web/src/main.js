@@ -42,6 +42,8 @@ import { Crowd, Roach } from "./npcs.js";
 import { Animals } from "./animals.js";
 import { detailCity } from "./textures.js";
 import { Grass } from "./grass.js";
+import { Balconies } from "./balconies.js";
+import { Trees } from "./trees.js";
 import { Tekel } from "./tekel.js";
 import { Doner, FoodShop } from "./doner.js";
 import { ShopPanel, TEKEL_MENU, DONER_MENU, BURGER_MENU, CIGKOFTE_MENU, effectText } from "./shops.js";
@@ -229,11 +231,14 @@ const loadBike = (id, track = false) => {
   return bikeCache.get(id);
 };
 
-let currentId = byId[params.get("bike")] ? params.get("bike") : byId[store.get("bike")] ? store.get("bike") : "zx6r";
-const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf] = await Promise.all([
+// Açılışta son sürülen motor seçili gelir (kilitliyse son bakılana, o da kilitliyse ZX-6R'ye düşer)
+let lastRide = store.get("bike.ridden", "");
+let currentId = byId[params.get("bike")] ? params.get("bike")
+  : [lastRide, store.get("bike")].find((id) => byId[id] && !isLocked(byId[id], store)) || "zx6r";
+const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf] = await Promise.all([
   load("./assets/city.glb?v=20261217", true),
   fetch("./assets/track.json").then((r) => r.json()),
-  fetch("./assets/city.json?v=20261217").then((r) => r.json()),
+  fetch("./assets/city.json?v=20261218").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
@@ -241,6 +246,7 @@ const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyG
   load("./assets/doner.glb?v=20261216", true),
   load("./assets/burger.glb?v=20261217", true),
   load("./assets/cigkofte.glb?v=20261217", true),
+  params.has("notrees") ? null : load("./assets/trees.glb?v=20261218", true),
   loadBike(currentId, true),
 ]);
 
@@ -350,6 +356,10 @@ const animals = new Animals(scene, cityData, cityMap, sfx, crowd.bubbles,
 // Egzoz patlaması, lastik izi/dumanı, toz, kıvılcım, hız çizgileri (?nofx=1 kapatır)
 const grass = params.has("nograss") ? null : new Grass(scene, city, cityMap, { mobile, shadows: !mobile });
 const grassPush = new THREE.Vector3();
+// Fransız balkonları (sıvalı/tuğla cephelerde boy pencereler önünde) ve gerçekçi ağaçlar
+const balconies = params.has("nobalcony") ? null : new Balconies(scene, cityData.buildings, { mobile, shadows: !mobile });
+const trees = params.has("notrees") ? null : new Trees(scene, cityData.tree_spots, treesGltf, { mobile, shadows: !mobile });
+if (trees) city.traverse((o) => { if (o.isMesh && /^Trees/.test(o.name)) o.visible = false; });
 
 // ---------- Grafik kalitesi (masaüstü) ----------
 // Otomatik: kayıtlı kademeden başlar; sürerken FPS 48'in altında kalırsa bir
@@ -379,6 +389,8 @@ function applyGfx(t) {
     sun.shadow.map = null;
   }
   grass?.setQuality(g.grass);
+  balconies?.setQuality(0.6 + g.grass * 0.4);
+  trees?.setQuality(g.grass);
   for (const el of $("gfx").querySelectorAll("button")) el.setAttribute("aria-checked", String(el.dataset.gfx === gfxPref));
 }
 for (const el of $("gfx").querySelectorAll("button")) {
@@ -439,6 +451,7 @@ function renderMaganda(pop = false) {
   const el = $("maganda-pts");
   if (!el) return;
   el.hidden = magandaPts <= 0;
+  document.body.classList.toggle("mag", magandaPts > 0); // kazanç/kayıp etiketi maganda satırının altına iner
   el.textContent = `Maganda ★ ${magandaPts}`;
   if (pop) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
 }
@@ -451,7 +464,7 @@ function radarCatch(kmh) {
   const fl = $("radar-flash");
   fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on");
   const paid = Math.min(money, t.fine);
-  addMoney(-paid);
+  addMoney(-paid, "Radar cezası");
   magandaPts += t.pts;
   store.set("maganda", magandaPts);
   renderMaganda(true);
@@ -856,12 +869,23 @@ function renderMoney(pop = false) {
   if (pop) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
 }
 function showEarn(delta, label = "") {
-  if (!delta || delta <= 0) return;
+  if (!delta) return;
   const ep = $("earn-pop");
   if (!ep) return;
-  ep.textContent = label ? `+${Math.round(delta)} ₺ · ${label}` : `+${Math.round(delta)} ₺`;
+  const v = Math.round(Math.abs(delta)), sign = delta > 0 ? "+" : "−";
+  ep.textContent = label ? `${sign}${v} ₺ · ${label}` : `${sign}${v} ₺`;
+  ep.classList.toggle("loss", delta < 0);
   ep.classList.add("show");
   earnTimer = 2.2;
+}
+/** Para kaybı: cüzdan kırmızı titrer, altında kırmızı "−X ₺ · neden" etiketi */
+function showLoss(delta, label) {
+  for (const id of ["money-meter", "garage-money"]) {
+    const el = $(id);
+    if (!el) continue;
+    el.classList.remove("pop", "loss"); void el.offsetWidth; el.classList.add("loss");
+  }
+  if (mode === "ride" || mode === "walk") showEarn(delta, label);
 }
 function flashEds() {
   const f = $("eds-flash");
@@ -871,10 +895,12 @@ function flashEds() {
   requestAnimationFrame(() => { f.style.transition = "opacity 0.45s"; f.style.opacity = "0"; });
 }
 function addMoney(delta, label = "") {
+  const before = money;
   money = Math.max(0, Math.round(money + delta));
   store.set("money", money);
   renderMoney(delta > 0);
   if (delta > 0 && label && (mode === "ride" || mode === "walk")) showEarn(delta, label);
+  if (money < before) showLoss(money - before, label);
 }
 // Dükkânlar: Kara Panter Tekel, Maviş Döner, Kırmızı Hamburger, Urfa Çiğköfte. Yakındayken G (ya da dokunmatik düğme) paneli açar.
 const SHOPS = {
@@ -944,7 +970,7 @@ function buyItem(it, shopId = null) {
     shopPanel.setTab("jobs");
     return false;
   }
-  addMoney(-it.price);
+  addMoney(-it.price, it.name);
   if (it.hp) { hp = Math.min(100, hp + it.hp); renderHp(); }
   if (it.boost && bike) bike.energyBoost = Math.max(bike.energyBoost || 0, it.boost);
   if (it.sober && tipsy > 0) { tipsy = 0; toast("Ayıldın", "Kafa yerine geldi"); }
@@ -1628,6 +1654,8 @@ function renderGarage() {
     const active = el.dataset.id === b.id;
     el.setAttribute("aria-current", String(active));
     el.classList.toggle("locked", isLocked(byId[el.dataset.id], store));
+    el.classList.toggle("last", el.dataset.id === lastRide);
+    el.title = el.dataset.id === lastRide ? "Son sürdüğün motor" : "";
     if (active) el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
   const locked = isLocked(b, store);
@@ -1668,7 +1696,7 @@ function buyBike(id = currentId) {
     toast("Para yetersiz", `${b.name} için ${b.price - money} ₺ daha gerekli`);
     return false;
   }
-  addMoney(-b.price);
+  addMoney(-b.price, b.name);
   store.set(`unlock.${b.id}`, 1);
   sfx.mission(true);
   renderGarage();
@@ -1735,6 +1763,8 @@ addEventListener("pointerup", () => (orbitDrag = null));
 
 function startRide() {
   if (isLocked(byId[currentId], store)) { $("unlock-code").focus(); return; }
+  lastRide = currentId;
+  store.set("bike.ridden", currentId);
   if (mode === "cutscene" || cut || cutBusy) abortCutscene();
   // Android (S25): tam ekran + yatay kilit; iOS'ta yok sayılır
   goLandscape();
@@ -2327,6 +2357,8 @@ renderer.setAnimationLoop((now) => {
     else grassPush.copy(bike.object.position);
     grass.update(now / 1000, camera.position, grassPush);
   }
+  balconies?.update(dt, camera.position);
+  trees?.update(dt, now / 1000, camera.position);
   if (mode === "ride") drawHud();
   if (toastTimer > 0 && (toastTimer -= dt) <= 0) $("toast").classList.remove("show");
   engine.update(bike.rpm, mode === "garage" ? 0 : bike.throttle, bike.speed);
@@ -2386,7 +2418,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, balconies, trees, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   missions, buyTekel, toggleCourier, nav, buyBike, doner, burger, cigkofte, rally, shopPanel, openShop, buyItem, takeJob, SHOPS,
   get tipsy() { return tipsy; }, set tipsy(v) { tipsy = v; },
