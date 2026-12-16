@@ -50,6 +50,8 @@ import { ShopPanel, TEKEL_MENU, DONER_MENU, BURGER_MENU, CIGKOFTE_MENU, effectTe
 import { Rally } from "./rally.js";
 import { Missions } from "./missions.js";
 import { Navigator } from "./nav.js";
+import { Ambulance } from "./ambulance.js";
+import { Hospital } from "./hospital.js";
 import { Fx } from "./fx.js";
 import { GRADES, SKY_MIAMI, installGrade, applyCityPalette } from "./grade.js";
 import { PAINTS, applyPaint } from "./paint.js";
@@ -235,10 +237,10 @@ const loadBike = (id, track = false) => {
 let lastRide = store.get("bike.ridden", "");
 let currentId = byId[params.get("bike")] ? params.get("bike")
   : [lastRide, store.get("bike")].find((id) => byId[id] && !isLocked(byId[id], store)) || "zx6r";
-const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf] = await Promise.all([
-  load("./assets/city.glb?v=20261217", true),
+const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf, hospitalGltf] = await Promise.all([
+  load("./assets/city.glb?v=20261219", true),
   fetch("./assets/track.json").then((r) => r.json()),
-  fetch("./assets/city.json?v=20261218").then((r) => r.json()),
+  fetch("./assets/city.json?v=20261219").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
@@ -247,6 +249,7 @@ const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyG
   load("./assets/burger.glb?v=20261217", true),
   load("./assets/cigkofte.glb?v=20261217", true),
   params.has("notrees") ? null : load("./assets/trees.glb?v=20261218", true),
+  load("./assets/hospital.glb?v=20261219", true).catch((e) => { console.error(e); return null; }),
   loadBike(currentId, true),
 ]);
 
@@ -542,6 +545,8 @@ function die() {
     crashRider("wall", new THREE.Vector3(-Math.sin(bike.yaw) * bike.speed, 1, -Math.cos(bike.yaw) * bike.speed));
   } else if (bike.car) engine.suspend(true);
   speak("Ah...", { force: true, rate: 0.8 });
+  callAmbulance();
+  renderDeadText();
   report("dead", { from: dead.from });
 }
 function revive() {
@@ -557,6 +562,13 @@ function revive() {
   fade.classList.remove("flash");
   void fade.offsetWidth;
   fade.classList.add("flash");
+  if (hospital) {
+    ambulance?.hide(); // seni hastaneye götürdü
+    dischargeAtHospital();
+    renderHp();
+    return;
+  }
+  ambulance?.leave();
   if (from === "walk") {
     // ambulans motorun yanına bırakır
     mountBike();
@@ -566,6 +578,40 @@ function revive() {
   }
   toast("Ambulans yetişti", "Canın yerine geldi · dikkatli sür");
   renderHp();
+}
+/** Taburcu: motor hastane avlusunda yola bakar, sen giriş kapısından yürüyerek çıkarsın */
+function dischargeAtHospital() {
+  const H = hospital;
+  cancelGetUp();
+  ragdoll.stop();
+  getUpBusy = false;
+  $("crash-prompt").hidden = true;
+  if (bike.car) {
+    if (bike.wrecked) { bike.repair(); $("crash-prompt").innerHTML = "Kalk, motora bin <kbd>E</kbd>"; }
+    engine.suspend(false);
+  }
+  if (walk.active) walk.leave();
+  const b = H.bike;
+  bike.place(b.x, b.z, b.yaw);
+  followGround(0);
+  renderDamage();
+  if (AUTO) { mountBike(); return; } // otopilot testleri yürümez
+  mode = "walk";
+  input.release();
+  engine.mute(true);
+  bike.leanNode.rotation.z = bike.quad || bike.car ? 0 : 0.1; // yan sehpa
+  setRider(false);
+  $("hud").hidden = true;
+  $("touch").hidden = true;
+  $("wash-prompt").hidden = true;
+  walk.enter(null, bike, dirtOf());
+  const d = H.door;
+  walk.pos.set(d.x, 0, d.z);
+  walk.yaw = d.yaw;
+  walk.pitch = -0.08;
+  toast("Taburcu oldun", mobile ? "Altay Devlet Hastanesi · motorun kapının önünde, yanına git ve Bin'e dokun"
+    : "Altay Devlet Hastanesi · motorun kapının önünde, yanına git ve E ile bin");
+  report("discharged", { x: b.x, z: b.z });
 }
 /** Yayayı ez: ragdoll olur, savrulur, kan fışkırır */
 function runOver(ped, vx, vz, speed) {
@@ -659,11 +705,26 @@ function updateGore(dt) {
   if (dead) {
     dead.t += dt;
     if (dead.body) { dead.body.step(dt, cityMap); dead.body.render(); }
-    if (dead.t > 3.6) revive();
+    if (!ambulance?.active && dead.t > 1.5 && !dead.called) { dead.called = true; callAmbulance(); }
+    if (ambulance?.arrived) {
+      dead.at ??= dead.t;
+      if (dead.t - dead.at > 1.4 && dead.t > 3.6) ambulanceArrived();
+    } else if (dead.t > (ambulance?.active ? 40 : 3.6)) revive(); // takıldıysa ya da ambulans yüklenmediyse
+    if ((goreFrame & 15) === 0) renderDeadText();
   } else if (hp < 100 && clock - hurtAt > 6) {
     hp = Math.min(100, hp + dt * 5);
   }
   if ((goreFrame++ & 7) === 0 || dead) renderHp();
+  if (ambulance) {
+    const d = ambulance.update(dt, camera.position);
+    sfx.siren(d, ambulance.state === "coming" && ambulance.remaining < 50 ? 2 : 1);
+  }
+}
+function renderDeadText() {
+  if (!dead) return;
+  const el = $("dead").querySelector("small");
+  const a = ambulance?.active ? ambulance : null;
+  el.textContent = !a ? "Ambulans geliyor…" : a.arrived ? "112 ekibi yanında" : `112 ambulansı geliyor · ${Math.round(a.remaining)} m`;
 }
 let honk = false, hornCool = 0, hudFrame = 0;
 function playerHorn() {
@@ -716,7 +777,7 @@ function iconTexture(P, target) {
 }
 const POIS = makePois(cityMap);
 const pinMats = {};
-for (const kind of ["wash", "view", "shop", "doner", "burger", "cigkofte", "statue", "offroad", "rally", "village", "hill"]) {
+for (const kind of ["wash", "view", "shop", "doner", "burger", "cigkofte", "statue", "offroad", "rally", "village", "hill", "hospital"]) {
   const P = { kind };
   pinMats[kind] = new THREE.SpriteMaterial({ map: iconTexture(P, false), sizeAttenuation: false, depthWrite: false });
   pinMats[kind + "T"] = new THREE.SpriteMaterial({ map: iconTexture(P, true), sizeAttenuation: false, depthWrite: false });
@@ -729,7 +790,7 @@ onShopLogo(() => {
 });
 const pins = POIS.map((P) => {
   const sp = new THREE.Sprite(pinMats[P.kind]);
-  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" || P.kind === "doner" || P.kind === "burger" || P.kind === "cigkofte" ? 6.8 : P.kind === "statue" ? 9 : P.kind === "rally" ? 7.2 : P.kind === "offroad" ? 7 : 5), P.center[1]);
+  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" || P.kind === "doner" || P.kind === "burger" || P.kind === "cigkofte" ? 6.8 : P.kind === "statue" ? 9 : P.kind === "rally" ? 7.2 : P.kind === "hospital" ? 16 : P.kind === "offroad" ? 7 : 5), P.center[1]);
   sp.scale.setScalar(0.045);
   sp.renderOrder = 5;
   scene.add(sp);
@@ -737,6 +798,28 @@ const pins = POIS.map((P) => {
 });
 let poiTarget = null, lastPoi = null, activeRoute = null;
 const nav = new Navigator(cityMap);
+// 112 ambulansı: başlangıcı yavaşlatmasın diye arkadan yüklenir; bayılınca gelir
+let ambulance = null, ambCutSeen = false;
+const hospital = cityData.hospital && hospitalGltf ? new Hospital(scene, cityData.hospital, hospitalGltf, cityMap, { shadows: !mobile }) : null;
+load("./assets/ambulance.glb?v=20261219").then((g) => {
+  hospital?.addAmbulances(g.scene); // önce kopyala: oyun ambulansı ışık malzemelerini değiştirir
+  ambulance = new Ambulance(scene, g, nav, cityMap, { shadows: !mobile });
+}).catch((e) => console.error(e));
+function callAmbulance() {
+  if (!ambulance || !dead) return;
+  const p = dead.from === "walk" ? walk.pos : ragdoll.active ? ragdoll.hips : bike.object.position;
+  ambulance.call(p.x, p.z);
+}
+/** Ambulans geldi: ilk bayılışta ara sahne (sedyeyle alınırsın), sonra doğrudan canlanırsın */
+function ambulanceArrived() {
+  if (!dead) return;
+  if (dead.cut) { if (!cut && !cutBusy && mode !== "cutscene") revive(); return; } // ara sahne yarıda kesildiyse
+  if (params.has("ambcut") || (!ambCutSeen && !params.has("nocut") && !AUTO)) {
+    dead.cut = true;
+    ambCutSeen = true;
+    playCutscene("ambulans");
+  } else revive();
+}
 const bigMap = new BigMap($("map"), cityMap, track, {
   nav,
   onTarget(P) {
@@ -800,6 +883,7 @@ function checkPois() {
     else if (P.kind === "statue") toast(P.name, hit ? "Vardın. Altay'ın kalbi" : "Şehir meydanı");
     else if (P.kind === "offroad") toast(P.name, hit ? "Vardın. Yol dışına çık, tepelere tırman" : "Yol dışı serbest, ATV'ye uygun");
     else if (P.kind === "rally") toast(P.name, hit ? "Vardın! Başkan Adrian kürsüde" : "Başkan Adrian konuşuyor");
+    else if (P.kind === "hospital") toast(P.name, hit ? "Vardın! Acil servis saçağın sağında" : "Acil servis · 7/24 · 112");
     else if (P.kind === "village") toast(P.name, hit ? "Vardın. Köy meydanı" : "Altay köyü");
     else if (P.kind === "hill") toast(P.name, "Tepe Yolu başlangıcı · Geçersen kronometre başlar");
     else toast(P.name, hit ? "Vardın. Manzaranın tadını çıkar" : "Seyir terası");
@@ -1092,6 +1176,16 @@ const OFFICE_LINES = [
   [10.8, "Başkan Adrian", "Yavaş sür evladım... Yavaş sür."],
   [13.4, "Başkan Adrian", "Altay'ın yayaları kimsesiz değil!"],
 ];
+/** Bayılınca gelen 112 ekibi (blender/cutscene_ambulance.py): Elif ve Mert sedyeyle alır */
+const ELIF = { female: true, pitch: 1.0, rate: 1.05 }, MERT = { female: false, pitch: 0.85, rate: 1.0 };
+const AMB_LINES = [
+  [0.4, "112 Ekibi", "Merkez, olay yerine ulaştık. Motosiklet kazası, bir yaralı.", ELIF],
+  [4.2, "Sağlıkçı Mert", "Bilinci kapalı ama solunumu var! Sedyeyi getir!", MERT],
+  [7.2, "Sağlıkçı Elif", "Geliyor! Boyunluğu tak, kaskı çıkarmıyoruz.", ELIF],
+  [9.4, "Sağlıkçı Mert", "Üç deyince kaldırıyoruz. Bir, iki, üç!", MERT],
+  [11.6, "Sağlıkçı Elif", "Altay Devlet Hastanesi'ne geçiyoruz, acili haberdar edin.", ELIF],
+  [14.2, "Sağlıkçı Mert", "Dayan motorcu. Kask hayatını kurtardı.", MERT],
+];
 const CUTS = {
   odul: {
     url: "./assets/cutscene.glb", lines: CUT_LINES,
@@ -1118,6 +1212,49 @@ const CUTS = {
       }
     },
     done() { toast("Başkan Adrian çok üzgün", "Yayalara dikkat et, yavaş sür"); },
+  },
+  ambulans: {
+    url: "./assets/cutscene_ambulance.glb?v=20261219", lines: AMB_LINES, where: "dead",
+    // akşam sokağı: diğer setlerin uzağında; sokak lambaları ve tepe lambası ışıkları
+    place(root) {
+      root.position.set(3000, 0, -3000);
+      $("dead").hidden = true;
+      for (const [x, y, z, i] of [[3.6, 6, 6, 16], [-3.6, 6, -18, 16], [3.6, 6, -30, 10], [-3.6, 6, 18, 10], [3, 2.5, 2, 4]]) {
+        const l = new THREE.PointLight("#ffc98f", i, 26, 2);
+        l.position.set(x, y, z);
+        root.add(l);
+      }
+      const amb = root.getObjectByName("Ambulance");
+      const red = [], blue = [];
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (m.name === "Amb_LightRed") red.push(m);
+          if (m.name === "Amb_LightBlue") blue.push(m);
+        }
+      });
+      const lr = new THREE.PointLight("#ff2a1a", 0, 16, 2), lb = new THREE.PointLight("#2a5cff", 0, 16, 2);
+      lr.position.set(-0.5, 2.6, -1.25);
+      lb.position.set(0.5, 2.6, -1.25);
+      amb?.add(lr, lb);
+      this.flash = { red, blue, lr, lb };
+    },
+    tick(c) {
+      const F = this.flash;
+      if (!F) return;
+      const ph = (c.t * 2.2) % 1;
+      const r = ph < 0.5 && ((ph * 8) | 0) % 2 === 0, b = ph >= 0.5 && (((ph - 0.5) * 8) | 0) % 2 === 0;
+      for (const m of F.red) m.emissiveIntensity = r ? 9 : 0.25;
+      for (const m of F.blue) m.emissiveIntensity = b ? 9 : 0.25;
+      F.lr.intensity = r ? 14 : 0;
+      F.lb.intensity = b ? 14 : 0;
+    },
+    done() {
+      this.flash = null;
+      ambulance?.hide();
+      if (dead) revive();
+      if (!hospital) toast("Taburcu oldun", "Altay Devlet Hastanesi · 112 ücretsizdir, dikkatli sür");
+    },
   },
   giris: {
     url: "./assets/cutscene_intro.glb?v=20261217", lines: GIRIS_LINES, where: "garage",
@@ -1155,6 +1292,8 @@ async function playCutscene(id = "odul") {
   if (!C) return;
   if (C.where === "garage") {
     if (mode !== "garage") return;
+  } else if (C.where === "dead") {
+    if (!dead) return;
   } else if (mode !== "ride" || bike.crashed) { cutPending = id; return; } // yürürken: motora binince başlar
   cutPending = null;
   const prev = mode;
@@ -1186,10 +1325,12 @@ async function playCutscene(id = "odul") {
     mode = prev;
     if (prev === "garage") $("garage").hidden = false;
     else { $("hud").hidden = false; $("touch").hidden = !mobile; }
+    if (C.where === "dead" && dead) revive();
     return;
   }
   if (gen !== cutGen || mode !== "cutscene") {
     if (gen === cutGen) { cutBusy = false; bike.object.visible = true; }
+    if (C.where === "dead" && dead && mode !== "cutscene") revive();
     return;
   }
   const root = gltf.scene;
@@ -1219,6 +1360,7 @@ function updateCutscene(dt) {
   if (!cut) return;
   cut.t += dt;
   cut.mixer.update(dt);
+  cut.C.tick?.(cut);
   cut.root.updateMatrixWorld(true);
   if (cut.camObj) {
     cut.camObj.matrixWorld.decompose(camera.position, camera.quaternion, tmp);
@@ -1231,7 +1373,7 @@ function updateCutscene(dt) {
     const [, who, text] = L[i] || [];
     if (text) {
       $("cut-sub").innerHTML = `<b>${who}:</b> ${text}`;
-      const v = cut.C.voice || {};
+      const v = L[i][3] || cut.C.voice || {};
       speak(text, { force: true, female: v.female ?? true, rate: v.rate ?? 1.0, pitch: v.pitch ?? 0.9 });
     }
   }
@@ -2418,7 +2560,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, balconies, trees, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, balconies, trees, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get ambulance() { return ambulance; }, hospital, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   missions, buyTekel, toggleCourier, nav, buyBike, doner, burger, cigkofte, rally, shopPanel, openShop, buyItem, takeJob, SHOPS,
   get tipsy() { return tipsy; }, set tipsy(v) { tipsy = v; },

@@ -173,6 +173,47 @@ export class Sfx {
     }
   }
 
+  /** 112 sireni: iki ton arasında yükselip alçalan "wail". d = uzaklık (m; Infinity = sus),
+   *  rate > 1 hızlı "yelp" (yaklaşırken). Her karede çağrılır. */
+  siren(d, rate = 1) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const vol = d < 260 ? Math.min(0.28, 9 / (d + 14)) : 0;
+    if (!this.sirenG) {
+      if (vol <= 0.002) return;
+      this.sirenG = ctx.createGain();
+      this.sirenG.gain.value = 0;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 2600;
+      this.sirenG.connect(lp).connect(this.bus);
+      this.sirenO = ctx.createOscillator();
+      this.sirenO.type = "sawtooth";
+      this.sirenO.frequency.value = 700;
+      const o2 = ctx.createOscillator();
+      o2.type = "square";
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.35;
+      o2.frequency.value = 700;
+      this.sirenO2 = o2;
+      this.sirenO.connect(this.sirenG);
+      o2.connect(g2).connect(this.sirenG);
+      this.sirenO.start();
+      o2.start();
+      this.sirenPh = 0;
+      this.sirenT = t;
+    }
+    this.sirenG.gain.setTargetAtTime(vol, t, 0.15);
+    if (vol <= 0.002) return;
+    const dt = Math.min(0.1, t - this.sirenT);
+    this.sirenT = t;
+    this.sirenPh += dt * (rate > 1 ? 3.2 : 0.42);
+    const s = 0.5 - 0.5 * Math.cos(this.sirenPh * 2 * Math.PI);
+    const f = 640 + s * 760;
+    this.sirenO.frequency.setTargetAtTime(f, t, 0.03);
+    this.sirenO2.frequency.setTargetAtTime(f * 1.005, t, 0.03);
+  }
+
   /** "Lülülü": yuvarlak "ü" ünlüsüne yakın formantlarla üç hece, cıvıl cıvıl */
   lululu(d = 0) {
     if (!this.#init()) return;

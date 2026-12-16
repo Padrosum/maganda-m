@@ -318,6 +318,7 @@ body.rot #flip { display: block; }
 .map-filter button.on { background: var(--chalk); color: #111; border-color: transparent; }
 .wash-item.doner .dot { background: #5b7cfa; color: #fff; }
 .wash-item.statue .dot { background: #e8b923; }
+.wash-item.hospital .dot { background: #1f6fe0; color: #fff; font-weight: 800; }
 .map-actions { display: flex; gap: 8px; }
 .map-actions button { flex: 1; padding: 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--glass); font-size: 17px; }
 .map-actions .primary { background: var(--livery, #ff8a2a); color: #0c0a12; border-color: transparent; font-weight: 600; }
