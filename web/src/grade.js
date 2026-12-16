@@ -1,4 +1,4 @@
-// Şehrin renk filtresi: "Miami" (canlı neon pembe, turkuaz, mor gün batımı, pastel cepheler)
+// Şehrin renk filtresi: "Miami" (turkuaz gök, sıcak gün batımı, pastel cepheler, neon; pembe ölçülü)
 // ya da "Doğal". Filtre iki katmanda çalışır ve son işlem geçişi istemez, böylece
 // telefonda da (son işlemsiz çizim) aynı görünür:
 //  1) Ton eşleme: three'nin CustomToneMapping kancası ACES'ten sonra renk derecelendirmesi
@@ -20,18 +20,18 @@ vec3 CustomToneMapping( vec3 color ) {
   float l = dot( g, vec3( 0.2126, 0.7152, 0.0722 ) );
   // canlılık: az doygun renkleri daha çok it, ten ve gökyüzü patlamasın
   float sat = max( g.r, max( g.g, g.b ) ) - min( g.r, min( g.g, g.b ) );
-  g = mix( vec3( l ), g, 1.14 + 0.26 * ( 1.0 - sat ) );
-  // bölünmüş ton: gölgeler mor-çivit, orta tonlar turkuaza yakın, ışıklar sıcak pembe-şeftali
+  g = mix( vec3( l ), g, 1.1 + 0.2 * ( 1.0 - sat ) );
+  // bölünmüş ton: gölgeler turkuaz-mavi, orta tonlar hafif turkuaz, ışıklar sıcak şeftali (pembe değil)
   float sh = 1.0 - smoothstep( 0.0, 0.42, l );
   float hi = smoothstep( 0.45, 1.0, l );
   float md = 1.0 - sh - hi;
-  g += vec3( 0.045, -0.02, 0.085 ) * sh;
-  g += vec3( -0.018, 0.016, 0.022 ) * md;
-  g += vec3( 0.05, -0.006, 0.012 ) * hi;
-  // hafif S eğrisi ve kaldırılmış siyahlar (gece göğü mor kalsın, simsiyah değil)
+  g += vec3( -0.012, 0.018, 0.05 ) * sh;
+  g += vec3( -0.014, 0.014, 0.014 ) * md;
+  g += vec3( 0.032, 0.014, -0.012 ) * hi;
+  // hafif S eğrisi ve hafifçe kaldırılmış, mavimsi siyahlar
   g = clamp( g, 0.0, 1.0 );
   g = mix( g, g * g * ( 3.0 - 2.0 * g ), 0.22 );
-  g = g * 0.975 + vec3( 0.012, 0.004, 0.022 );
+  g = g * 0.98 + vec3( 0.004, 0.008, 0.016 );
   return pow( clamp( g, 0.0, 1.0 ), vec3( 2.2 ) );
 }`;
 
@@ -52,25 +52,25 @@ export function installGrade() {
 // Miami gökyüzü anahtar kareleri (weather.js SKY_KEYS biçimi):
 // [saat, top, mid, horizon, fog, sunColor, sunInt, hemiSky, hemiGnd, hemiInt, exp, night]
 export const SKY_MIAMI = [
-  [0.0,  "#0b0624", "#1d0c40", "#4c1454", "#21103a", "#9aa4ff", 0.55, "#5b3f9e", "#1a0f26", 0.46, 1.12, 1.0],
-  [5.0,  "#1a1448", "#5b3a88", "#ff7c9e", "#6c3e70", "#ff9cb2", 0.92, "#8c6ec4", "#2a1a2c", 0.56, 1.16, 0.72],
-  [6.5,  "#2a62bd", "#7cbcec", "#ffb6aa", "#c9a3ba", "#ffd2b2", 1.95, "#b9dbff", "#4b3742", 0.80, 1.22, 0.15],
-  [12.0, "#0b7fda", "#34c6f2", "#c4f5ff", "#bfe8f2", "#fff2de", 3.10, "#c8f3ff", "#6b5a4d", 0.98, 1.14, 0.0],
-  [16.8, "#1563bc", "#5cb4e4", "#ffc2aa", "#dab2b4", "#ffd6aa", 2.75, "#c9def7", "#5a4039", 0.86, 1.20, 0.0],
-  [18.3, "#2b1663", "#a63e90", "#ff7a58", "#c3627c", "#ff8c72", 2.60, "#c28ce8", "#4b2231", 0.72, 1.28, 0.25],
-  [20.0, "#130a35", "#3c1a5e", "#a42c7a", "#3c1e4c", "#a28eea", 0.75, "#6b4db2", "#20142a", 0.50, 1.15, 0.88],
-  [24.0, "#0b0624", "#1d0c40", "#4c1454", "#21103a", "#9aa4ff", 0.55, "#5b3f9e", "#1a0f26", 0.46, 1.12, 1.0],
+  [0.0,  "#080b26", "#141a42", "#2c2456", "#141838", "#9aa8ff", 0.55, "#47549a", "#14141f", 0.46, 1.12, 1.0],
+  [5.0,  "#151a4a", "#4a4a8c", "#ff9c8a", "#5a4a6c", "#ffa898", 0.92, "#8079c0", "#2a1e28", 0.56, 1.16, 0.72],
+  [6.5,  "#2a66c0", "#7cc0ec", "#ffc6a8", "#c2b0b4", "#ffd6b0", 1.95, "#b9dcff", "#4b3a3a", 0.80, 1.22, 0.15],
+  [12.0, "#0b80da", "#34c8f2", "#c6f6ff", "#c0eaf2", "#fff4e2", 3.10, "#c8f4ff", "#6b5c4d", 0.98, 1.14, 0.0],
+  [16.8, "#1566c0", "#5cb8e6", "#ffcaa6", "#d6bcae", "#ffd8a8", 2.75, "#c9e0f8", "#5a4438", 0.86, 1.20, 0.0],
+  [18.3, "#243272", "#6c5aa2", "#ff8a58", "#b08078", "#ff9a6c", 2.60, "#a8b0e8", "#4a2c2a", 0.72, 1.26, 0.25],
+  [20.0, "#0f1238", "#262a62", "#6c3a6e", "#262848", "#a2a0ea", 0.75, "#5258aa", "#1a1626", 0.50, 1.14, 0.88],
+  [24.0, "#080b26", "#141a42", "#2c2456", "#141838", "#9aa8ff", 0.55, "#47549a", "#14141f", 0.46, 1.12, 1.0],
 ];
 
 // Cephe renk çarpanları (doğrusal, 1'i aşabilir: koyu tuğlayı pastele kaldırmak için yeşil/mavi
-// kanalları yükseltir): tuğla somon pembe, sıva pastel pembe-lila, beton nane, cam turkuaz
+// kanalları yükseltir): tuğla şeftali-terakota, sıva limon-krem, beton nane, cam turkuaz
 const FACADE_TINT = {
-  Facade_Brick: [1.05, 1.55, 1.7],
-  Facade_Plaster: [1.12, 0.92, 1.18],
+  Facade_Brick: [1.02, 1.42, 1.3],
+  Facade_Plaster: [1.08, 1.06, 0.9],
   Facade_Concrete: [0.82, 1.14, 1.08],
   Facade_Glass: [0.8, 1.12, 1.22],
 };
-const NEON_BOOST = 1.45;
+const NEON_BOOST = 1.3;
 
 /**
  * Şehir malzemelerine paleti uygula. Özgün renkler malzemenin userData'sında saklanır,
