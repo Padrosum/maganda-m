@@ -164,8 +164,21 @@ for sx in (-1, 1):
 plaza.build("Rally_Stage", pivot=Matrix.Identity(4), parent=root, weighted=False)
 
 # 7. Kürsüde Başkan Adrian Padros (-Y yönüne yani meydana bakar -> Z etrafında 180° döndür)
+# Gövde, baş ve kollar Adrian düğümünün YEREL koordinatlarında kurulur; attach() onları
+# yerel dönüşümle bağlar. (Önceden parent_keep dünya konumunu koruduğu için Başkan kürsü
+# yerine meydanın ortasında, yerde duruyordu.)
 ADR_POS = (0.0, POD_Y + 0.62, STAGE_Z + 0.06)
 adrian = empty("Adrian", ADR_POS, rot=Matrix.Rotation(math.pi, 4, "Z"), parent=root, size=0.3)
+
+
+def attach(ob, parent, local=None):
+    """ob'yi parent'a yerel matrisle bağla (dünya konumunu korumadan)."""
+    ob.parent = parent
+    ob.matrix_parent_inverse = Matrix.Identity(4)
+    ob.matrix_basis = local if local is not None else Matrix.Identity(4)
+    return ob
+
+
 bb = Builder()
 for sx in (-1, 1):
     bb.cyl((sx * 0.11, 0, 0.08), (sx * 0.11, 0, 0.92), 0.085, 0.075, m=SUIT, seg=10)
@@ -176,26 +189,26 @@ bb.rbox((0, 0.14, 1.3), (0.06, 0.02, 0.3), TIE, bevel=0.01)
 bb.rbox((0, 0.0, 1.0), (0.44, 0.26, 0.12), SUIT, bevel=0.04)
 bb.rbox((0, 0.0, 1.25), (0.08, 0.28, 0.75), SASH, rot=Matrix.Rotation(math.radians(38), 4, "Y"), bevel=0.01)
 bb.cyl((0, 0, 1.52), (0, 0, 1.6), 0.06, m=SKIN, seg=10)
-bb.build("Adrian_Body", pivot=Matrix.Identity(4), parent=adrian, weighted=False)
+attach(bb.build("Adrian_Body", weighted=False), adrian)
 
 HP = V((0, 0, 1.62))
-head = empty("Adrian_Head", HP, parent=adrian, size=0.1)
+head = attach(empty("Adrian_Head", size=0.1), adrian, Matrix.Translation(HP))
 hm = Builder()
 hm.sphere(HP + V((0, 0.0, 0.14)), 0.15, SKIN, seg=16, rings=10, sc=(1, 1.05, 1.15))
 hm.sphere(HP + V((0, -0.02, 0.2)), 0.155, HAIR, seg=16, rings=8, sc=(1.02, 1.0, 0.7))
 hm.rbox(HP + V((0, 0.14, 0.17)), (0.25, 0.03, 0.06), SHADES, bevel=0.015)
 hm.rbox(HP + V((0, 0.15, 0.06)), (0.1, 0.02, 0.02), HAIR, bevel=0.005)
-hm.build("Adrian_HeadMesh", pivot=Matrix.Translation(HP), parent=head, weighted=False)
+attach(hm.build("Adrian_HeadMesh", pivot=Matrix.Translation(HP), weighted=False), head)
 
 for sx, s in ((-1, "L"), (1, "R")):
     SH = V((sx * 0.28, 0, 1.46))
     EL = SH + V((0, 0.16, -0.26))
-    sh = empty(f"Adrian_Shoulder_{s}", SH, parent=adrian, size=0.08)
+    sh = attach(empty(f"Adrian_Shoulder_{s}", size=0.08), adrian, Matrix.Translation(SH))
     ab = Builder()
     ab.cyl(SH, EL, 0.07, 0.06, m=SUIT, seg=10)
     ab.cyl(EL, EL + V((0, 0.24, 0.10)), 0.058, 0.05, m=SUIT, seg=10)
     ab.sphere(EL + V((0, 0.28, 0.12)), 0.055, SKIN, seg=10, rings=6)
-    ab.build(f"Adrian_Arm_{s}", pivot=Matrix.Translation(SH), parent=sh, weighted=False)
+    attach(ab.build(f"Adrian_Arm_{s}", pivot=Matrix.Translation(SH), weighted=False), sh)
 
 out = os.path.join(lib.ASSETS, "rally.glb")
 lib.export_glb(root, out, animations=False, draco=True)

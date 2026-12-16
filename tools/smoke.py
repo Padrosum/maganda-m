@@ -85,7 +85,7 @@ if which in ("all", "desktop"):
         print("kaza:", json.dumps(k))
         if not (k["ragdoll"] and k["yatti"] and k["dugme"]) or k["devrik"] or k["ragdoll2"] or k["sonra"] != "ride":
             print("HATA: kaza"); ok = False
-        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 21 or m["hedef"] is None:
+        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 23 or m["hedef"] is None:
             print("HATA: harita"); ok = False
         # Miting Alanı: harita POI + sahne + korna ile tezahürat
         rl = b.eval("""(()=>{
@@ -96,11 +96,16 @@ if which in ("all", "desktop"):
                 hasRally: Boolean(pmg.rally && pmg.rally.obj),
                 crowd: pmg.rally ? pmg.rally.crowdUnits.length : 0,
                 cheer: pmg.rally ? pmg.rally.cheer : 0,
-                poi: pmg.bigMap.pois.some(p => p.kind === "rally" && p.name === "Miting Alanı")
+                poi: pmg.bigMap.pois.some(p => p.kind === "rally" && p.name === "Miting Alanı"),
+                // Başkan Adrian kürsüde: sahne yüksekliğinde (yer değil) ve kürsünün hemen arkasında
+                adrianY: +pmg.rally.adrian.matrixWorld.elements[13].toFixed(2),
+                adrianToPodium: +(pmg.rally.head.matrixWorld.elements[13] - pmg.rally.adrian.matrixWorld.elements[13]).toFixed(2),
+                crowdGain: pmg.sfx.crowdG ? +pmg.sfx.crowdG.gain.value.toFixed(3) : -1
             };
         })()""")
         print("miting:", json.dumps(rl))
-        if not (rl["hasRally"] and rl["crowd"] >= 20 and rl["cheer"] > 0 and rl["poi"]):
+        if not (rl["hasRally"] and rl["crowd"] >= 20 and rl["cheer"] > 0 and rl["poi"]
+                and rl["adrianY"] > 1.0 and 1.4 < rl["adrianToPodium"] < 1.8):
             print("HATA: miting alanı"); ok = False
         b.screenshot("/tmp/pmg-miting-test.png")
         # Tekel & Döner dükkânları (menü paneli) + Para + Görevler + Tepe Tırmanışı + Navigasyon
@@ -196,6 +201,35 @@ if which in ("all", "desktop"):
                 and ms["donerBtn"] and ms["donerPanel"] and ms["durum"] and ms["donerJob"] and ms["fragileFail"]
                 and ms["hillOn"] and ms["hillDone"] and ms["moneyAfterHill"] > 0):
             print("HATA: dükkânlar, para veya görevler"); ok = False
+        # Kırmızı Hamburger & Urfa Çiğköfte: kapı önü çağrısı, panel, ürün, komşu görevi
+        fs = b.eval("""(()=>{
+            const out = {};
+            for (const [id, name, item] of [['burger', 'Kırmızı', 'kirmizi'], ['cigkofte', 'Urfa', 'salgam']]) {
+                const S = pmg.city.data[id], npc = pmg[id];
+                pmg.missions.cancelDelivery(); pmg.shopPanel.close();
+                const fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw);
+                pmg.tp(S.p[0] + fx * 6, S.p[1] + fz * 6, 0); pmg.bike.speed = 0; pmg.simulate(0.2);
+                const prompt = !document.getElementById('shop-prompt').hidden && document.getElementById('shop-prompt').textContent.includes(name);
+                const open = pmg.openShop() && pmg.shopPanel.shop.id === id;
+                pmg.money = 500; npc.buyCool = 0; pmg.hp = 20; pmg.tipsy = 10;
+                const it = pmg.SHOPS[id].menu.find(x => x.id === item);
+                pmg.buyItem(it, id);
+                const bought = pmg.money === 500 - it.price && pmg.hp > 20 && (!it.sober || pmg.tipsy === 0);
+                pmg.shopPanel.close();
+                const jobs = pmg.missions.offers[id].length;
+                const nb = pmg.missions.offers[id].find(j => j.kind === 'neighbor') || pmg.missions.offers[id][0];
+                const m1 = pmg.money;
+                pmg.takeJob(nb);
+                let g = 0;
+                while (pmg.missions.delivery && g++ < 5) { const c = pmg.missions.delivery.center; pmg.tp(c[0], c[1], 0); pmg.simulate(0.2); }
+                const usta = Boolean(npc.usta && npc.head && npc.armR);
+                out[id] = {prompt, open, bought, jobs, job: nb.title, paid: pmg.money > m1, usta};
+            }
+            return out;
+        })()""")
+        print("hamburger & çiğköfte:", json.dumps(fs, ensure_ascii=False))
+        if not all(v["prompt"] and v["open"] and v["bought"] and v["jobs"] == 4 and v["paid"] and v["usta"] for v in fs.values()):
+            print("HATA: hamburgerci / çiğköfteci"); ok = False
         # Akrobasi (tek teker + drift) + EDS hız kamerası + garaj satın alma & sena kodu
         st = b.eval("""(()=>{
             pmg.missions.eds.forEach(c => { c.cool = 0; c.best = 0; localStorage.removeItem('pmg.eds.' + c.id); });

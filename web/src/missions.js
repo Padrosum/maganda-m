@@ -1,5 +1,5 @@
 // Şehir içi mini görevler:
-// 1) Dükkân görevleri (Kara Panter Tekel ve Maviş Döner): kurye, kırılacak kasa
+// 1) Dükkân görevleri (Kara Panter Tekel, Maviş Döner, Kırmızı Hamburger, Urfa Çiğköfte): kurye, kırılacak kasa
 //    (kaza = kasa kırılır), sıcak paket (dar süre), çok duraklı tedarik ve
 //    toptancıdan mal getirme. Her dükkân 4 görev sunar; biri bitince yenilenir.
 // 2) Tepe Tırmanışı zaman yarışı (Tepe Yolu başlangıcından Tepe Meydanı zirvesine)
@@ -8,6 +8,16 @@ import * as THREE from "three";
 
 const TEKEL_CARGO = ["Semaver çayı", "Soğuk gazoz kasası", "Acil büfe paketi", "Kuruyemiş kolisi", "Sıcak poğaça", "Volim kolisi"];
 const DONER_CARGO = ["Sıcak dürüm", "Yarım ekmek döner", "Porsiyon İskender", "Dürüm + ayran", "Lahmacun-dürüm ikilisi"];
+const BURGER_CARGO = ["Duble menü", "Cheeseburger paketi", "Aile boyu patates", "Kırmızı Burger kutusu", "Gece atıştırmalığı"];
+const CIGKOFTE_CARGO = ["Acılı dürüm", "Porsiyon çiğköfte", "Urfa menü", "Şalgam kolisi", "Nar ekşili dürüm"];
+const CARGO = { tekel: TEKEL_CARGO, doner: DONER_CARGO, burger: BURGER_CARGO, cigkofte: CIGKOFTE_CARGO };
+/** Dükkân -> harita/hedef türü (places kind) ve adı */
+export const SHOP_PLACES = {
+  tekel: { kind: "shop", name: "Kara Panter Tekel" },
+  doner: { kind: "doner", name: "Maviş Döner" },
+  burger: { kind: "burger", name: "Kırmızı Hamburger" },
+  cigkofte: { kind: "cigkofte", name: "Urfa Çiğköfte" },
+};
 const ROAD = 1.35; // kuş uçuşu -> yol mesafesi tahmini
 
 /** Görev şablonları: kind, ikon, başlık, açıklama, hız (m/s, süre hesabı), ödeme çarpanı */
@@ -26,6 +36,21 @@ const TEMPLATES = {
     { kind: "multi", icon: "🍛", title: () => "Toplu İskender Siparişi", desc: "İki adrese sıcak İskender", v: 14, pay: 1.0, stops: 2 },
     { kind: "cats", icon: "🐱", title: () => "Maviş'in Mahalle Kedileri", desc: "Artan eti heykel meydanındaki kedilere götür", v: 12, pay: 1.4, statue: true },
     { kind: "pickup", icon: "🫓", title: () => "Fırından Lavaş", desc: "Köy fırınından taze lavaşı al, Döner'e getir", v: 13, pay: 1.15, back: true, village: true },
+  ],
+  burger: [
+    { kind: "hot", icon: "🍔", title: (c) => `Sıcak Burger: ${c}`, desc: "Köfte soğumadan, patates yumuşamadan yetiştir", v: 16, pay: 1.35, hot: true },
+    { kind: "multi", icon: "🌙", title: () => "Gece Burger Turu", desc: "Gece acıkanlara sırayla üç paket", v: 13.5, pay: 1.0, stops: 3 },
+    { kind: "fragile", icon: "🥤", title: () => "Kola Kasası", desc: "Cam şişe kola: kaza yaparsan kasa kırılır", v: 10.5, pay: 1.55, fragile: true },
+    { kind: "rally", icon: "📣", title: () => "Miting Ekibine Burger", desc: "Başkan Adrian'ın sahne ekibi acıktı, sıcak yetiştir", v: 14, pay: 1.25, rally: true, hot: true },
+    { kind: "neighbor", icon: "🤝", title: () => "Tekel'e Burger", desc: "Kara Panter'in nöbet yemeği: karşıya hızlıca götür", v: 9, pay: 1.6, to: "tekel" },
+  ],
+  cigkofte: [
+    { kind: "courier", icon: "🌯", title: (c) => `Kurye: ${c}`, desc: "Çiğköfteyi kap, süre bitmeden teslim et", v: 13, pay: 1.0, far: true },
+    { kind: "hot", icon: "🌶️", title: () => "Acılı Dürüm Ekspres", desc: "Acı soğumaz ama müşteri bekleyemez: süre dar", v: 16, pay: 1.3, hot: true },
+    { kind: "fragile", icon: "🍷", title: () => "Şalgam Kasası", desc: "Cam şişe şalgam: kaza yaparsan kasa kırılır", v: 10.5, pay: 1.55, fragile: true },
+    { kind: "pickup", icon: "🌶", title: () => "Köyden İsot", desc: "Köydeki bahçeden taze isotu al, dükkâna getir", v: 13, pay: 1.2, back: true, village: true },
+    { kind: "rally", icon: "📣", title: () => "Mitinge Çiğköfte", desc: "Başkan Adrian'ın kalabalığına tepsi tepsi dürüm", v: 13, pay: 1.2, rally: true },
+    { kind: "neighbor", icon: "🤝", title: () => "Döner'e Dürüm İkramı", desc: "Urfalı abiden Döner Ustası'na komşu ikramı", v: 9, pay: 1.6, to: "doner" },
   ],
 };
 
@@ -93,7 +118,7 @@ function makeGate(color) {
 }
 
 export class Missions {
-  constructor(scene, city, store, { sfx, tekel, doner, toast, onTarget }) {
+  constructor(scene, city, store, { sfx, tekel, doner, burger, cigkofte, toast, onTarget }) {
     this.scene = scene;
     this.city = city;
     this.store = store;
@@ -109,9 +134,9 @@ export class Missions {
 
     this.places = this.#buildPlaces(city);
     this.seq = Number(store.get("missions.seq", 0)) || 0; // görev çekilişi sırası (kalıcı)
-    this.offers = { tekel: [], doner: [] };
-    this.refill("tekel");
-    this.refill("doner");
+    this.offers = { tekel: [], doner: [], burger: [], cigkofte: [] };
+    this.npcs = { tekel, doner, burger, cigkofte };
+    for (const k of Object.keys(this.offers)) this.refill(k);
     this.delivery = null; // aktif görev: { ...job, stopIdx, center, name, timeLeft, total, dist }
 
     // Tepe Tırmanışı noktaları: Tepe Yolu alt girişi -> Tepe Meydanı
@@ -163,8 +188,7 @@ export class Missions {
       const fx = -Math.sin(S.yaw || 0), fz = -Math.cos(S.yaw || 0);
       P.push({ kind, id, name, center: [S.p[0] + fx * 4, S.p[1] + fz * 4], r: 9, shop: true });
     };
-    front(d.tekel, "Kara Panter Tekel", "shop", 0);
-    front(d.doner, "Maviş Döner", "doner", 0);
+    for (const [k, sp] of Object.entries(SHOP_PLACES)) front(d[k], sp.name, sp.kind, 0);
     if (d.rally?.p) P.push({ kind: "rally", id: 0, name: "Miting Alanı", center: d.rally.p, r: 22, far: true });
     (d.villages || []).forEach((v, i) => P.push({ kind: "village", id: i, name: `${v.name} Köyü`, center: v.c, r: 24, far: true, village: true }));
     (d.views || []).forEach((v) => P.push({ kind: "view", id: v.id, name: v.name, center: v.center, r: 22, far: v.id === 3 }));
@@ -186,20 +210,24 @@ export class Missions {
   }
 
   #shopPlace(shop) {
-    return this.places.find((p) => (shop === "tekel" ? p.kind === "shop" : p.kind === "doner"));
+    return this.places.find((p) => p.kind === SHOP_PLACES[shop]?.kind);
   }
 
   /** Şablondan somut görev üret */
   #makeJob(shop, T) {
     const home = this.#shopPlace(shop);
     if (!home) return null;
-    const cargo = (shop === "tekel" ? TEKEL_CARGO : DONER_CARGO)[Math.floor(this.#rand() * 5)];
+    const cargo = CARGO[shop][Math.floor(this.#rand() * 5)];
     // aynı dükkânın listesinde zaten hedef olan yerler son çare olarak seçilsin
     const taken = new Set((this.offers?.[shop] || []).flatMap((j) => j.stops.map((x) => x.name)));
     const fresh = this.places.filter((p) => !p.shop && !taken.has(p.name));
     const others = fresh.length >= 3 ? fresh : this.places.filter((p) => !p.shop);
     const stops = [];
-    if (T.statue) stops.push(this.places.find((p) => p.statue) || this.#pick(others));
+    if (T.to) {
+      const to = this.#shopPlace(T.to);
+      if (!to) return null;
+      stops.push(to);
+    } else if (T.statue) stops.push(this.places.find((p) => p.statue) || this.#pick(others));
     else if (T.rally) stops.push(this.places.find((p) => p.kind === "rally") || this.#pick(others));
     else if (T.village) stops.push(this.#pick(others.filter((p) => p.village)));
     else if (T.far) stops.push(this.#pick(others.filter((p) => p.far)));
@@ -216,7 +244,7 @@ export class Missions {
       dist += Math.hypot(s.center[0] - prev[0], s.center[1] - prev[1]) * ROAD;
       prev = s.center;
     }
-    const par = Math.round(dist / T.v + (T.hot ? 10 : 16) + 6 * (stops.length - 1));
+    const par = Math.round(dist / T.v + (T.hot ? 10 : T.to ? 8 : 16) + 6 * (stops.length - 1));
     const pay = Math.max(45, Math.round(((40 + dist * 0.11) * T.pay) / 5) * 5);
     return {
       id: `${shop}-${T.kind}-${this.seq >>> 0}`,
@@ -231,6 +259,7 @@ export class Missions {
   refill(shop) {
     const T = TEMPLATES[shop];
     const list = this.offers[shop];
+    if (!T || !list) return;
     let guard = 0;
     while (list.length < Math.min(4, T.length) && guard++ < 20) {
       const free = T.filter((t) => !list.some((j) => j.kind === t.kind));
@@ -258,10 +287,10 @@ export class Missions {
     this.delivery = { ...job, stopIdx: 0, timeLeft: job.par, total: job.par, crashedOnce: false };
     this.#aim();
     this.sfx?.mission?.(false);
-    const who = job.shop === "doner" ? this.doner : this.tekel;
+    const who = this.npcs[job.shop];
     const first = job.stops[0].name;
     const line = job.fragile ? `Kasa emanet! ${first}'na yavaş yavaş, ${job.pay} ₺ senin!`
-      : job.hot ? `Döner sıcak! ${first}'na uç, soğumasın!`
+      : job.hot ? `Paket sıcak! ${first}'na uç, soğumasın!`
       : job.stops.length > 1 ? `${job.stops.length} durak var, ilk durak ${first}! Toplam ${job.pay} ₺!`
       : `${job.cargo} hazır! ${first}'na yetiştir, ${job.pay} ₺ kap!`;
     who?.sayMission?.(line);
@@ -345,7 +374,7 @@ export class Missions {
       const dist = Math.hypot(who.x - D.center[0], who.z - D.center[1]);
       D.dist = dist;
       if (D.fragile && crashed) {
-        this.#fail(D.shop === "doner" ? "Ayran kasası kırıldı!" : "Bira kasası kırıldı!", "Kaza yaptın, görev başarısız · Dükkândan yenisini al");
+        this.#fail({ doner: "Ayran kasası kırıldı!", burger: "Kola kasası kırıldı!", cigkofte: "Şalgam kasası kırıldı!" }[D.shop] || "Bira kasası kırıldı!", "Kaza yaptın, görev başarısız · Dükkândan yenisini al");
       } else if (dist <= D.r && !crashed) {
         if (D.stopIdx < D.stops.length - 1) {
           D.stopIdx++;

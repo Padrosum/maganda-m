@@ -71,6 +71,26 @@ export class Sfx {
     this.rainG.gain.value = 0;
     rainSrc.connect(rainHP).connect(this.rainLP).connect(this.rainG).connect(this.bus);
     rainSrc.start();
+    // Miting kalabalığı: sürekli uğultu (bant geçiren gürültü + yavaş dalgalanma), uzaklığa göre
+    const crowdSrc = ctx.createBufferSource();
+    crowdSrc.buffer = this.noise;
+    crowdSrc.loop = true;
+    const crowdBP = ctx.createBiquadFilter();
+    crowdBP.type = "bandpass";
+    crowdBP.frequency.value = 720;
+    crowdBP.Q.value = 0.9;
+    const crowdAM = ctx.createGain();
+    crowdAM.gain.value = 0.7;
+    const crowdLfo = ctx.createOscillator();
+    crowdLfo.frequency.value = 0.9;
+    const crowdLfoG = ctx.createGain();
+    crowdLfoG.gain.value = 0.3;
+    crowdLfo.connect(crowdLfoG).connect(crowdAM.gain);
+    crowdLfo.start();
+    this.crowdG = ctx.createGain();
+    this.crowdG.gain.value = 0;
+    crowdSrc.connect(crowdBP).connect(crowdAM).connect(this.crowdG).connect(this.bus);
+    crowdSrc.start();
     this.ready = true;
     return true;
   }
@@ -563,15 +583,63 @@ export class Sfx {
   }
 
   /** Miting kalabalığı coşkusu ve megafon/alkış tepkisi */
+  /** Miting uğultusu: d metre uzaklık, hype 0..1 (tezahürat anı) */
+  rallyCrowd(d = 1e9, hype = 0) {
+    if (!this.ready && d > 140) return;
+    if (!this.#init()) return;
+    const t = this.ctx.currentTime;
+    const g = d > 140 ? 0 : Math.min(1, 30 / (6 + d)) * (0.2 + 0.16 * hype);
+    this.crowdG.gain.setTargetAtTime(g, t, 0.35);
+  }
+
+  /** Başkan'ın hoparlörden konuşması: megafon tınılı hece dizisi + yankı */
+  megaphone(d = 0) {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const vol = Math.min(1, 40 / (10 + d)) * 0.3;
+    if (vol < 0.01) return;
+    const dur = 1.5;
+    const out = ctx.createGain();
+    out.gain.value = vol;
+    out.connect(this.bus);
+    const echo = ctx.createDelay(0.5);
+    echo.delayTime.value = 0.19;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.38;
+    echo.connect(fb).connect(echo);
+    echo.connect(out);
+    const o = ctx.createOscillator();
+    o.type = "sawtooth";
+    for (let i = 0; i <= 8; i++) o.frequency.setValueAtTime(150 + Math.random() * 70, t + (i * dur) / 8);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1300;
+    bp.Q.value = 2.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    for (let i = 0; i < 9; i++) {
+      const st = t + i * 0.16 + Math.random() * 0.03;
+      g.gain.linearRampToValueAtTime(0.9, st + 0.03);
+      g.gain.linearRampToValueAtTime(0.15, st + 0.13);
+    }
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(bp).connect(g);
+    g.connect(out);
+    g.connect(echo);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
   rallyCheer(d = 0) {
     if (!this.#init()) return;
     const ctx = this.ctx, t = ctx.currentTime;
-    const vol = Math.min(1, 22 / (8 + d)) * 0.22;
+    const vol = Math.min(1, 40 / (10 + d)) * 0.42;
     if (vol < 0.01) return;
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.001, t);
     out.gain.linearRampToValueAtTime(vol, t + 0.08);
-    out.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+    out.gain.setValueAtTime(vol, t + 0.9);
+    out.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
     out.connect(this.bus);
 
     const n = ctx.createBufferSource();
@@ -583,7 +651,35 @@ export class Sfx {
     bp.Q.value = 1.6;
     n.connect(bp).connect(out);
     n.start(t, Math.random());
-    n.stop(t + 0.8);
+    n.stop(t + 1.85);
+    // alkış: hızlı, düzensiz tık tık (yüksek geçiren gürültü patlamaları)
+    const c = ctx.createBufferSource();
+    c.buffer = this.noise;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 2600;
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0, t);
+    for (let k = 0; k < 26; k++) {
+      const st = t + 0.05 + k * 0.06 + Math.random() * 0.03;
+      cg.gain.setValueAtTime(0.9, st);
+      cg.gain.exponentialRampToValueAtTime(0.05, st + 0.035);
+    }
+    c.connect(hp).connect(cg).connect(out);
+    c.start(t, Math.random());
+    c.stop(t + 1.8);
+    // ıslık
+    const w = ctx.createOscillator(), wg = ctx.createGain();
+    w.type = "sine";
+    w.frequency.setValueAtTime(1900, t + 0.2);
+    w.frequency.linearRampToValueAtTime(2600, t + 0.45);
+    w.frequency.linearRampToValueAtTime(2100, t + 0.7);
+    wg.gain.setValueAtTime(0, t + 0.2);
+    wg.gain.linearRampToValueAtTime(0.12, t + 0.25);
+    wg.gain.linearRampToValueAtTime(0, t + 0.72);
+    w.connect(wg).connect(out);
+    w.start(t + 0.2);
+    w.stop(t + 0.75);
   }
 
   /** Tekel alışverişi: kapak açılma + ferah yudum + kasa çanı */

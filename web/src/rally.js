@@ -155,7 +155,8 @@ export class Rally {
 
   #sayLeader(text, d, dur = 3.2) {
     this.bubbles?.say(text, this.speechPos, 0.25, GOLD, dur);
-    this.sfx?.rallyCheer(d);
+    this.sfx?.megaphone?.(d);
+    setTimeout(() => this.sfx?.rallyCheer(d), 1400); // Başkan konuşur, kalabalık coşar
     this.cheer = 2.8;
   }
 
@@ -167,6 +168,7 @@ export class Rally {
     this.cheer = Math.max(0, this.cheer - dt);
 
     const d = actor ? Math.hypot(actor.x - this.center.x, actor.z - this.center.z) : 1e9;
+    this.sfx?.rallyCrowd?.(d, this.cheer > 0 ? 1 : 0);
     if (d > 110) return;
 
     const hype = this.cheer > 0 ? 1.85 : 1.0;
@@ -190,9 +192,9 @@ export class Rally {
       c.group.position.y = c.baseY + amp;
     }
 
-    if (!actor || d > 48) return;
+    if (!actor || d > 70) return;
 
-    if (honk && d < 42) {
+    if (honk && d < 60) {
       this.#sayLeader(rnd(HONK_SPEECH), d, 3.0);
       const u = this.crowdUnits[Math.floor(Math.random() * this.crowdUnits.length)];
       if (u) this.bubbles?.say(rnd(CROWD_LINES), { x: u.wx, y: CURB + 1.55, z: u.wz }, 0.2, PINK, 2.2);

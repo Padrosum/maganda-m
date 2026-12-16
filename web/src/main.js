@@ -43,8 +43,8 @@ import { Animals } from "./animals.js";
 import { detailCity } from "./textures.js";
 import { Grass } from "./grass.js";
 import { Tekel } from "./tekel.js";
-import { Doner } from "./doner.js";
-import { ShopPanel, TEKEL_MENU, DONER_MENU, effectText } from "./shops.js";
+import { Doner, FoodShop } from "./doner.js";
+import { ShopPanel, TEKEL_MENU, DONER_MENU, BURGER_MENU, CIGKOFTE_MENU, effectText } from "./shops.js";
 import { Rally } from "./rally.js";
 import { Missions } from "./missions.js";
 import { Navigator } from "./nav.js";
@@ -225,15 +225,17 @@ const loadBike = (id, track = false) => {
 };
 
 let currentId = byId[params.get("bike")] ? params.get("bike") : byId[store.get("bike")] ? store.get("bike") : "zx6r";
-const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf] = await Promise.all([
-  load("./assets/city.glb?v=20261216", true),
+const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf] = await Promise.all([
+  load("./assets/city.glb?v=20261217", true),
   fetch("./assets/track.json").then((r) => r.json()),
-  fetch("./assets/city.json?v=20261216").then((r) => r.json()),
+  fetch("./assets/city.json?v=20261217").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
-  load("./assets/rally.glb", true),
+  load("./assets/rally.glb?v=20261217", true),
   load("./assets/doner.glb?v=20261216", true),
+  load("./assets/burger.glb?v=20261217", true),
+  load("./assets/cigkofte.glb?v=20261217", true),
   loadBike(currentId, true),
 ]);
 
@@ -404,6 +406,8 @@ function autoGfx(fps) {
 const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
 const doner = new Doner(scene, cityData.doner, donerGltf, sfx, crowd.bubbles, { shadows: !mobile });
+const burger = new FoodShop(scene, cityData.burger, burgerGltf, sfx, crowd.bubbles, { shadows: !mobile, kind: "burger" });
+const cigkofte = new FoodShop(scene, cityData.cigkofte, cigkofteGltf, sfx, crowd.bubbles, { shadows: !mobile, kind: "cigkofte" });
 const rally = new Rally(scene, cityData.rally, rallyGltf, sfx, crowd.bubbles, { shadows: !mobile });
 const ablaBoard = ablaBoardGltf.scene;
 ablaBoard.position.set(ABLA_BOARD.x, ABLA_BOARD.y, ABLA_BOARD.z);
@@ -614,6 +618,8 @@ function updateLife(dt) {
   animals.update(dt, live ? who : null, honk);
   tekel.update(dt, live ? who : null, honk);
   doner.update(dt, live ? who : null, honk);
+  burger.update(dt, live ? who : null, honk);
+  cigkofte.update(dt, live ? who : null, honk);
   rally.update(dt, live ? who : null, honk);
   honk = false;
   hornCool -= dt;
@@ -643,7 +649,7 @@ function iconTexture(P, target) {
 }
 const POIS = makePois(cityMap);
 const pinMats = {};
-for (const kind of ["wash", "view", "shop", "doner", "statue", "offroad", "rally", "village", "hill"]) {
+for (const kind of ["wash", "view", "shop", "doner", "burger", "cigkofte", "statue", "offroad", "rally", "village", "hill"]) {
   const P = { kind };
   pinMats[kind] = new THREE.SpriteMaterial({ map: iconTexture(P, false), sizeAttenuation: false, depthWrite: false });
   pinMats[kind + "T"] = new THREE.SpriteMaterial({ map: iconTexture(P, true), sizeAttenuation: false, depthWrite: false });
@@ -656,7 +662,7 @@ onShopLogo(() => {
 });
 const pins = POIS.map((P) => {
   const sp = new THREE.Sprite(pinMats[P.kind]);
-  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" || P.kind === "doner" ? 6.8 : P.kind === "statue" ? 9 : P.kind === "rally" ? 7.2 : P.kind === "offroad" ? 7 : 5), P.center[1]);
+  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" || P.kind === "doner" || P.kind === "burger" || P.kind === "cigkofte" ? 6.8 : P.kind === "statue" ? 9 : P.kind === "rally" ? 7.2 : P.kind === "offroad" ? 7 : 5), P.center[1]);
   sp.scale.setScalar(0.045);
   sp.renderOrder = 5;
   scene.add(sp);
@@ -679,6 +685,8 @@ const missions = new Missions(scene, cityMap, store, {
   sfx,
   tekel,
   doner,
+  burger,
+  cigkofte,
   toast,
   onTarget: (P) => bigMap.setTarget(P),
 });
@@ -720,6 +728,8 @@ function checkPois() {
     if (P.kind === "wash") toast(P.name, hit ? "Vardın. Dur ve motordan in" : "Motor yıkama");
     else if (P.kind === "shop") toast(P.name, hit ? "Vardın! Dur, menü ve görevler için G" : "Tekel bayii · 7/24");
     else if (P.kind === "doner") toast(P.name, hit ? "Vardın! Dur, menü ve görevler için G" : "Döner · ayran · 7/24");
+    else if (P.kind === "burger") toast(P.name, hit ? "Vardın! Dur, menü ve görevler için G" : "Izgara burger · patates · 7/24");
+    else if (P.kind === "cigkofte") toast(P.name, hit ? "Vardın! Dur, menü ve görevler için G" : "Dürüm çiğköfte · şalgam");
     else if (P.kind === "statue") toast(P.name, hit ? "Vardın. Altay'ın kalbi" : "Şehir meydanı");
     else if (P.kind === "offroad") toast(P.name, hit ? "Vardın. Yol dışına çık, tepelere tırman" : "Yol dışı serbest, ATV'ye uygun");
     else if (P.kind === "rally") toast(P.name, hit ? "Vardın! Başkan Adrian kürsüde" : "Başkan Adrian konuşuyor");
@@ -812,11 +822,15 @@ function addMoney(delta, label = "") {
   renderMoney(delta > 0);
   if (delta > 0 && label && (mode === "ride" || mode === "walk")) showEarn(delta, label);
 }
-// Dükkânlar: Kara Panter Tekel ve Maviş Döner. Yakındayken G (ya da dokunmatik düğme) paneli açar.
+// Dükkânlar: Kara Panter Tekel, Maviş Döner, Kırmızı Hamburger, Urfa Çiğköfte. Yakındayken G (ya da dokunmatik düğme) paneli açar.
 const SHOPS = {
   tekel: { id: "tekel", name: "Kara Panter Tekel", sub: "Tekel bayii · 7/24 · Kara Panter", accent: "#f2ae2e", menu: TEKEL_MENU, npc: tekel },
-  doner: { id: "doner", name: "Maviş Döner", sub: "Odun közünde yaprak döner · ayran", accent: "#5aa9ff", menu: DONER_MENU, npc: doner },
+  doner: { id: "doner", name: "Maviş Döner", sub: "Odun közünde yaprak döner · ayran", accent: "#5aa9ff", menu: DONER_MENU, npc: doner, icon: "🌯", short: "Döner" },
+  burger: { id: "burger", name: "Kırmızı Hamburger", sub: "Izgara burger · çıtır patates · 7/24", accent: "#ff5a4e", menu: BURGER_MENU, npc: burger, icon: "🍔", short: "Burger" },
+  cigkofte: { id: "cigkofte", name: "Urfa Çiğköfte", sub: "Urfalı abiden dürüm çiğköfte · acılı şalgam", accent: "#ff9a3c", menu: CIGKOFTE_MENU, npc: cigkofte, icon: "🥙", short: "Çiğköfte" },
 };
+SHOPS.tekel.icon = "🍺";
+SHOPS.tekel.short = "Tekel";
 for (const S of Object.values(SHOPS)) {
   S.jobs = () => missions.offers[S.id];
   S.active = () => missions.delivery;
@@ -848,8 +862,7 @@ function activeActor() {
 }
 function shopAt(who) {
   if (!who) return null;
-  if (tekel.canShop(who)) return SHOPS.tekel;
-  if (doner.canShop(who)) return SHOPS.doner;
+  for (const S of Object.values(SHOPS)) if (S.npc.canShop(who)) return S;
   return null;
 }
 function canAct() {
@@ -942,7 +955,7 @@ function updateMissionUi() {
       $("shop-prompt").style.setProperty("--shop-accent", nearShop.accent);
       $("shop-touch").style.setProperty("--shop-accent", nearShop.accent);
       $("shop-prompt").innerHTML = `<b>${nearShop.name}</b><span>Menü ve görevler</span><kbd>G</kbd>`;
-      $("shop-touch").innerHTML = `<span aria-hidden="true">${nearShop.id === "doner" ? "🌯" : "🍺"}</span>${nearShop.id === "doner" ? "Döner" : "Tekel"}`;
+      $("shop-touch").innerHTML = `<span aria-hidden="true">${nearShop.icon}</span>${nearShop.short}`;
     }
   }
   if (shopPanel.open) shopPanel.setMoney(money);
@@ -2221,7 +2234,7 @@ window.pmg = {
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
   freeCam, placeCamera, fx, grass, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
-  missions, buyTekel, toggleCourier, nav, buyBike, doner, shopPanel, openShop, buyItem, takeJob, SHOPS,
+  missions, buyTekel, toggleCourier, nav, buyBike, doner, burger, cigkofte, rally, shopPanel, openShop, buyItem, takeJob, SHOPS,
   get tipsy() { return tipsy; }, set tipsy(v) { tipsy = v; },
   get route() { return activeRoute; },
   get money() { return money; },

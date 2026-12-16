@@ -452,6 +452,25 @@ DONER_WALLS = [
 ]
 DONER_AT = (-157.0, BLVD_Y + BV_HW + SW + 5.0)
 DONER_SLOT = None
+# Bulvar yemek meydanı: Maviş Döner ile aynı yerleşimdeki (blender/shop_kit.py) dükkânlar.
+# face=-1 güneye (bulvarın kuzey adası), face=1 kuzeye (güney adası) bakar. İkisinin
+# parselinde de çatı panosu yok (city.json boards ile doğrulandı).
+SITES = {
+    "doner": {"at": DONER_AT, "face": -1},
+    "burger": {"at": (-193.0, BLVD_Y + BV_HW + SW + 5.0), "face": -1},   # Kırmızı Hamburger
+    "cigkofte": {"at": (-130.0, BLVD_Y - BV_HW - SW - 5.0), "face": 1},  # Urfa Çiğköfte
+}
+for _s in SITES.values():
+    _s["slot"] = None
+
+
+def site_door(x, y):
+    """Dükkân kapısının önü (ağaç dikilmez)."""
+    for st in SITES.values():
+        ax, ay = st["at"]
+        if abs(x - ax) < 8.5 and (ay - 13 < y < ay - 4 if st["face"] < 0 else ay + 4 < y < ay + 13):
+            return True
+    return False
 
 OUTER_RECTS = [tuple(bk[:4]) for bk in BLOCKS if bk[4] != "inner"]
 
@@ -562,7 +581,7 @@ RALLY_C = (-270.0, 245.0)
 
 def tree(x, y, s=1.0, z=CURB, r_=None):
     r_ = r_ or rng  # yeni bölgeler rngX verir; eski şehrin rng dizisi (ışık zamanlamaları) kaymasın
-    door = abs(x - DONER_AT[0]) < 8.5 and DONER_AT[1] - 13 < y < DONER_AT[1] - 4  # Maviş Döner cephesi açık kalsın
+    door = site_door(x, y)  # dükkân cepheleri açık kalsın
     if door or math.hypot(x - GOLD_C[0], y - GOLD_C[1]) < 12.5 or math.hypot(x - RALLY_C[0], y - RALLY_C[1]) < 21.0:
         r_.uniform(-0.2, 0.2), r_.uniform(-0.2, 0.2)  # atlanan ağacın çekilişleri: dizi kaymasın
         return
@@ -682,7 +701,9 @@ for x0, y0, x1, y1, kind in BLOCKS:
             h = max(6.4, round(height_at(cx, cy) * (0.6 if outer else 1.0) / 3.2) * 3.2)
             fm = rng.choice(FACADES) if h < 40 else (FACADES[0] if rng.random() < 0.7 else FACADES[2])
             tekel_hit = (not outer) and TEKEL_SLOT is None and px0 <= TEKEL_AT[0] <= px1 and py0 <= TEKEL_AT[1] <= py1
-            doner_hit = (not outer) and DONER_SLOT is None and px0 <= DONER_AT[0] <= px1 and py0 <= DONER_AT[1] <= py1
+            site_hit = None if outer else next((k for k, st in SITES.items() if st["slot"] is None
+                                                and px0 <= st["at"][0] <= px1 and py0 <= st["at"][1] <= py1), None)
+            doner_hit = site_hit is not None
             skip = (outer and corr_hit(px0, py0, px1, py1)) or tekel_hit or doner_hit
             if skip:  # koridora veya tekel parseline düşen bina: çekilişler aynı, geometri çöpe
                 _keep = (bld, buv, neon)
@@ -703,17 +724,24 @@ for x0, y0, x1, y1, kind in BLOCKS:
                 # tezgâh/raf/dolaplar ayrı engeller (blender/tekel.py yerleşimi)
                 for r_ in TEKEL_WALLS:
                     WALLS.append((tx + r_[0], ty + r_[1], tx + r_[2], ty + r_[3]))
-            if doner_hit:  # güneye bakar: yerel x -> dünya -x, yerel y (içeri negatif) -> dünya +y
-                tx = (px0 + px1) / 2
-                ty = iy0
-                DONER_SLOT = {
+            if site_hit:  # face=-1: yerel x -> dünya -x, yerel y (içeri negatif) -> dünya +y; face=1: aynen
+                st = SITES[site_hit]
+                f = st["face"]
+                tx = (px0 + px1) / 2 if site_hit == "doner" else st["at"][0]
+                ty = iy0 if f < 0 else iy1
+                st["slot"] = {
                     "p": V((tx, ty, 0)),
-                    "n": V((0, -1, 0)),
-                    "rect": (tx - 11.0, y0 - 10.0, tx + 9.0, ty + 9.0),
+                    "n": V((0, f, 0)),
+                    "rect": (tx - 11.0, y0 - 10.0, tx + 9.0, ty + 9.0) if f < 0 else (tx - 9.0, ty - 9.0, tx + 11.0, y1 + 10.0),
                     "parcel": (px0, py0, px1, py1, h),
                 }
                 for r_ in DONER_WALLS:
-                    WALLS.append((tx - r_[2], ty - r_[3], tx - r_[0], ty - r_[1]))
+                    if f < 0:
+                        WALLS.append((tx - r_[2], ty - r_[3], tx - r_[0], ty - r_[1]))
+                    else:
+                        WALLS.append((tx + r_[0], ty + r_[1], tx + r_[2], ty + r_[3]))
+                if site_hit == "doner":
+                    DONER_SLOT = st["slot"]
             if not skip:
                 WALLS.append((px0, py0, px1, py1))
             # çatı panosu adayı: caddeye bakan bina. Döner parselindeki bina da aday sayılır ki
@@ -744,16 +772,19 @@ print("ADA", len(BLOCKS), "ARSA", len(LOTS), "BINA", len(WALLS))
 
 # Döner parselinin kalanı: dükkânın iki yanında ve arkasında alçak binalar. Ayrı rng ile
 # kurulur ki şehrin geri kalan çekilişleri (bina, pano, ağaç) değişmesin.
-if DONER_SLOT:
-    _rng_keep = rng
-    rng = random.Random(53)
-    qx0, qy0, qx1, qy1, qh = DONER_SLOT["parcel"]
-    dx_, dy_ = DONER_SLOT["p"].x, DONER_SLOT["p"].y
-    for r_ in ((qx0, qy0, dx_ - 6.4, qy1), (dx_ + 6.4, qy0, qx1, qy1), (dx_ - 6.4, dy_ + 9.4, dx_ + 6.4, qy1)):
+_rng_keep = rng
+for _k, _st in SITES.items():
+    if not _st["slot"]:
+        continue
+    rng = random.Random(53 if _k == "doner" else 53 + len(_k))
+    qx0, qy0, qx1, qy1, qh = _st["slot"]["parcel"]
+    dx_, dy_ = _st["slot"]["p"].x, _st["slot"]["p"].y
+    back = (dx_ - 6.4, dy_ + 9.4, dx_ + 6.4, qy1) if _st["face"] < 0 else (dx_ - 6.4, qy0, dx_ + 6.4, dy_ - 9.4)
+    for r_ in ((qx0, qy0, dx_ - 6.4, qy1), (dx_ + 6.4, qy0, qx1, qy1), back):
         if r_[2] - r_[0] > 3 and r_[3] - r_[1] > 3:
             building(*r_, max(6.4, min(qh, 12.8)), FACADES[1])
             WALLS.append(r_)
-    rng = _rng_keep
+rng = _rng_keep
 
 # Bulvar refüjü (kavşaklarda kesik), üstünde ağaçlar
 for e in EDGES:
@@ -2322,6 +2353,16 @@ city = {
         "p": t3(DONER_SLOT["p"]),
         "yaw": round(math.atan2(-DONER_SLOT["n"].x, DONER_SLOT["n"].y), 4),
         "rect": rect3(DONER_SLOT["rect"]),
+    },
+    "burger": None if not SITES["burger"]["slot"] else {
+        "p": t3(SITES["burger"]["slot"]["p"]),
+        "yaw": round(math.atan2(-SITES["burger"]["slot"]["n"].x, SITES["burger"]["slot"]["n"].y), 4),
+        "rect": rect3(SITES["burger"]["slot"]["rect"]),
+    },
+    "cigkofte": None if not SITES["cigkofte"]["slot"] else {
+        "p": t3(SITES["cigkofte"]["slot"]["p"]),
+        "yaw": round(math.atan2(-SITES["cigkofte"]["slot"]["n"].x, SITES["cigkofte"]["slot"]["n"].y), 4),
+        "rect": rect3(SITES["cigkofte"]["slot"]["rect"]),
     },
     "rally": {
         "p": t3(RALLY_C),
