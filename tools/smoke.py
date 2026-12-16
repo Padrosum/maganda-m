@@ -201,6 +201,16 @@ if which in ("all", "desktop"):
                 and ms["donerBtn"] and ms["donerPanel"] and ms["durum"] and ms["donerJob"] and ms["fragileFail"]
                 and ms["hillOn"] and ms["hillDone"] and ms["moneyAfterHill"] > 0):
             print("HATA: dükkânlar, para veya görevler"); ok = False
+        # Renk filtresi: Miami varsayılan (CustomToneMapping + Miami gökyüzü), Doğal'a geçiş ve geri
+        gr = b.eval("""(()=>{
+            const m0 = pmg.grade, tm0 = pmg.renderer.toneMapping;
+            pmg.applyGrade('natural'); const tm1 = pmg.renderer.toneMapping, checked = document.querySelector('#grade [data-grade=natural]').getAttribute('aria-checked');
+            pmg.applyGrade('miami');
+            return {m0, tm0, tm1, checked, back: pmg.grade};
+        })()""")
+        print("renk filtresi:", json.dumps(gr))
+        if not (gr["m0"] == "miami" and gr["tm0"] == 5 and gr["tm1"] == 4 and gr["checked"] == "true" and gr["back"] == "miami"):
+            print("HATA: renk filtresi"); ok = False
         # Kırmızı Hamburger & Urfa Çiğköfte: kapı önü çağrısı, panel, ürün, komşu görevi
         fs = b.eval("""(()=>{
             const out = {};

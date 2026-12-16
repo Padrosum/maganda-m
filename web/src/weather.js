@@ -208,6 +208,12 @@ export class Weather {
     });
   }
 
+  /** Renk paleti: gökyüzü/sis/ışık anahtar kareleri (null: doğal) */
+  setPalette(keys) {
+    this.skyKeys = keys || null;
+    this.applyAtmosphere(0);
+  }
+
   setTime(hour) {
     this.hour = ((hour % 24) + 24) % 24;
     this.applyAtmosphere(0);
@@ -291,9 +297,10 @@ export class Weather {
   applyAtmosphere(dt) {
     // Saat anahtar kareleri arasında interpolasyon
     let i = 0;
-    while (i < SKY_KEYS.length - 2 && this.hour > SKY_KEYS[i + 1][0]) i++;
-    const a = SKY_KEYS[i];
-    const b = SKY_KEYS[i + 1];
+    const K = this.skyKeys || SKY_KEYS;
+    while (i < K.length - 2 && this.hour > K[i + 1][0]) i++;
+    const a = K[i];
+    const b = K[i + 1];
     const t = Math.max(0, Math.min(1, (this.hour - a[0]) / Math.max(0.001, b[0] - a[0])));
     const s = t * t * (3 - 2 * t);
 
