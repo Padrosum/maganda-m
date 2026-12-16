@@ -124,18 +124,36 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   ışıklı menü panosu, ayran dolabı, masalar ve asma lambalar. Tezgâhta bıyıklı
   Döner Ustası ara ara şişe dönüp döner keser; dışarıdaki masada mavi gözlü
   beyaz kedi Maviş kuyruk sallar. İçeri yürüyerek girilir.
+- **Kırmızı Hamburger** (`blender/burger.py`): Döner'in batısında kırmızı-beyaz
+  hamburgerci. Çatıda dev burger maketi; içeride kırmızı-krem dama zemin,
+  közde köfteler ve eriyen cheddar ile ızgara, fritöz ve patates sepetleri,
+  camlı vitrinde hazır burgerler, sos şişeleri, kola dolabı. Kırmızı kasketli
+  ustanın elinde spatula; ara ara ızgaraya dönüp köfte çevirir.
+- **Urfa Çiğköfte** (`blender/cigkofte.py`): Tekel'in doğusunda dürüm
+  çiğköfteci. İsot kırmızısı cephe, Urfa taşı renkli dama zemin; tezgâhta dev
+  bakır tepside yoğrulmuş çiğköfte, marul-maydanoz kasaları, limon, nar ekşisi,
+  isot kâseleri, lavaş yığını; arkada şalgam dolabı, duvarda Balıklıgöl
+  tablosu, çatıda dev dürüm. Dükkânı **Urfalı Abi** işletir: kocaman pala
+  bıyık, siyah yelek, boynunda kırmızı-beyaz puşi; iki eliyle köfte yoğurur,
+  "gardaş" diye konuşur. Dükkân kiti ortak: `blender/shop_kit.py`, oyunda
+  `FoodShop` (`web/src/doner.js`).
 - **Dükkân paneli** (`web/src/shops.js`): iki dükkânda da yakında durup **G**
   (dokunmatikte alttaki düğme) menüyü açar; *Menü* ve *Görevler* sekmeleri,
   `1-9` seçer, `Tab` sekme değiştirir. Tekel: çay, gazoz, **Volim** (ayıltır),
   **Soğuk Bira** (30 sn çakırkeyif: direksiyon sallanır, ekran kenarı kararır),
   Panter Enerji, *Kara Panter Menü* ve *Maç Menüsü*. Döner: köpüklü ayran
-  (ayıltır), yarım ekmek, dürüm, *Maviş Menü*, İskender.
+  (ayıltır), yarım ekmek, dürüm, *Maviş Menü*, İskender. Hamburger: kola,
+  patates, Kırmızı Burger, Cheeseburger, *Duble Menü*. Çiğköfte: acılı şalgam
+  (ayıltır), dürüm, acılı dürüm (uzun enerji), *Urfa Menü*, porsiyon.
 - **Dükkân görevleri** (`web/src/missions.js`): her dükkân 4 görev sunar,
   alınan görevin yerine yenisi gelir. Tekel: kurye, kırılacak bira kasası
   (kaza = kasa kırılır), üç duraklı gece tedariki, toptancıdan mal getirme,
   buz gibi bira servisi (dar süre), mitinge semaver çayı. Döner: sıcak paket,
   ayran kasası, toplu İskender (iki adres), Maviş'in mahalle kedileri,
-  fırından lavaş.
+  fırından lavaş. Hamburger: sıcak burger, üç duraklı gece turu, kola kasası,
+  miting ekibine burger, karşıdaki Tekel'e nöbet yemeği. Çiğköfte: kurye,
+  acılı dürüm ekspres, şalgam kasası, köyden isot, mitinge çiğköfte, Döner
+  Ustası'na komşu ikramı.
 - **Teraslar**: banklar ve dürbüne ek olarak tenteli çay ocağı (tabelalı),
   çay masaları ve tabureler, piknik masaları, çiçeklikler, ağaçlar.
 - **Dokular** (`web/src/textures.js`, `?notex=1` kapatır): indirme yok, açılışta
@@ -218,6 +236,7 @@ yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
 | `blender/city.py` | Şehir: yol ağı, bulvarlar, kavşak ışıkları, bordürlü adalar, binalar, boş arsalar, kordon, iskele, tepe ve yayla yolları → `assets/city.glb`, `city.json`, `track.json` |
 | `blender/cars.py` | Trafik araçları (sedan, hatchback, SUV, taksi, dolmuş) → `assets/cars.glb` |
 | `blender/tekel.py` | Kara Panter Tekel bayii (içi gezilebilir), satıcı Kara Panter ve rozet logo → `assets/tekel.glb`, `web/assets/kara-panter.png` |
+| `blender/burger.py`, `blender/cigkofte.py` | Kırmızı Hamburger ve Urfa Çiğköfte (ortak kit `blender/shop_kit.py`) → `assets/burger.glb`, `assets/cigkofte.glb` (`-- --preview in\|out\|usta`) |
 | `blender/doner.py` | Maviş Döner (içi gezilebilir), Döner Ustası, dönen şiş, kedi Maviş → `assets/doner.glb` (`-- --preview in|out` önizleme) |
 | `blender/cutscene_office.py` | Başkan Adrian'ın makam odasında ağladığı ara sahne → `assets/cutscene_office.glb` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |

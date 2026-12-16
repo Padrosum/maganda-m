@@ -1,4 +1,4 @@
-// Dükkân menüleri (Kara Panter Tekel, Maviş Döner) ve ortak dükkân paneli:
+// Dükkân menüleri (Kara Panter Tekel, Maviş Döner, Kırmızı Hamburger, Urfa Çiğköfte) ve ortak dükkân paneli:
 // ürün listesi + görev listesi, klavye (1-9, Tab, Esc/G) ve dokunmatik.
 //
 // Ürün alanları: hp (can), boost (sn Panter Enerjisi), tipsy (sn çakırkeyif
@@ -24,6 +24,25 @@ export const DONER_MENU = [
     parts: "Dürüm + köpüklü ayran", line: "Maviş Menü! Kedimiz bile bayılıyor buna!" },
   { id: "iskender", icon: "🍛", name: "İskender", price: 140, hp: 100, boost: 15,
     parts: "Tereyağlı, yoğurtlu", line: "Tereyağını gezdirdim abi, İskender geldi!" },
+];
+
+export const BURGER_MENU = [
+  { id: "cola", icon: "🥤", name: "Buz Gibi Kola", price: 30, hp: 30, boost: 8, drink: true, line: "Kola buz gibi kanka, gazı bol!" },
+  { id: "patates", icon: "🍟", name: "Çıtır Patates", price: 40, hp: 30, boost: 4, line: "Patates fritözden yeni çıktı, çıtır çıtır!" },
+  { id: "kirmizi", icon: "🍔", name: "Kırmızı Burger", price: 95, hp: 70, boost: 8, line: "Izgara köfte, közlenmiş biber, kırmızı sos! Afiyet kanka!" },
+  { id: "cheese", icon: "🧀", name: "Cheeseburger", price: 110, hp: 80, boost: 10, line: "Cheddar eridi kanka, sıcak sıcak ye!" },
+  { id: "duble", icon: "🍱", name: "Duble Menü", price: 160, hp: 100, boost: 16, sober: true,
+    parts: "Çift köfte + patates + ayran", line: "Duble Menü! Bunu bitiren motora zor biner kanka!" },
+];
+
+export const CIGKOFTE_MENU = [
+  { id: "salgam", icon: "🍷", name: "Acılı Şalgam", price: 25, hp: 25, sober: true, drink: true, line: "Acılı şalgam gardaş, kafa açar, mide rahatlar!" },
+  { id: "durum-cig", icon: "🌯", name: "Çiğköfte Dürüm", price: 60, hp: 50, boost: 6, line: "Bol marul, nar ekşili dürüm! Afiyet gardaş!" },
+  { id: "acili", icon: "🌶️", name: "Acılı Dürüm", price: 65, hp: 50, boost: 14, line: "Urfa isotlu acılı! Gözünden yaş gelir ama gaza basarsın!" },
+  { id: "urfa-menu", icon: "🍱", name: "Urfa Menü", price: 90, hp: 85, boost: 10, sober: true,
+    parts: "2 dürüm + acılı şalgam", line: "Urfa Menü gardaş! Bizim memleketin hakkı!" },
+  { id: "porsiyon", icon: "🥗", name: "Porsiyon Çiğköfte", price: 120, hp: 100, boost: 12,
+    parts: "Marul, limon, nar ekşisi, lavaş", line: "Tepsiden taze yoğrulmuş porsiyon geldi gardaş!" },
 ];
 
 /** Ürünün etkisini kısa yazıyla döndür: "+35 can · 8 sn enerji · ayıltır" */

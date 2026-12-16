@@ -14,6 +14,8 @@ export const VILLAGE = "#2dd4bf";
 export const HILL = "#38bdf8";
 export const DONER = "#5b7cfa";
 export const STATUE = "#e8b923";
+export const BURGER = "#e5383b";
+export const CIGKOFTE = "#d9741f";
 
 const shopLogo = new Image();
 const logoListeners = [];
@@ -214,6 +216,49 @@ export function donerIcon(g, x, y, r, color = DONER, text = "") {
   label(g, x, y, r, text);
 }
 
+/** Yuvarlak rozet içinde hamburger (Kırmızı Hamburger). */
+export function burgerIcon(g, x, y, r, color = BURGER, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.6;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#f2a541"; // üst ekmek
+  g.beginPath();
+  g.ellipse(0, -d * 0.22, d * 0.8, d * 0.48, 0, Math.PI, 0);
+  g.fill();
+  g.fillStyle = "#6fcf3f"; // marul
+  g.fillRect(-d * 0.82, -d * 0.24, d * 1.64, d * 0.16);
+  g.fillStyle = "#5a2a12"; // köfte
+  g.fillRect(-d * 0.78, -d * 0.06, d * 1.56, d * 0.3);
+  g.fillStyle = "#f2a541"; // alt ekmek
+  g.fillRect(-d * 0.75, d * 0.3, d * 1.5, d * 0.26);
+  g.fillStyle = "#fff6d8";
+  for (const k of [-0.4, 0, 0.4]) g.fillRect(d * k - 1, -d * 0.48, 2, 2);
+  g.restore();
+  label(g, x, y, r, text);
+}
+
+/** Yuvarlak rozet içinde sarılmış dürüm (Urfa Çiğköfte). */
+export function cigkofteIcon(g, x, y, r, color = CIGKOFTE, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.62;
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.6);
+  g.fillStyle = "#f3dfb4"; // lavaş
+  g.fillRect(-d * 0.85, -d * 0.26, d * 1.5, d * 0.52);
+  g.fillStyle = "#7a1d0e"; // çiğköfte ucu
+  g.beginPath();
+  g.ellipse(d * 0.68, 0, d * 0.2, d * 0.26, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#58c23a"; // marul
+  g.beginPath();
+  g.ellipse(d * 0.82, -d * 0.12, d * 0.14, d * 0.18, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+  label(g, x, y, r, text);
+}
+
 /** Yuvarlak rozet içinde kaideli altın motor (şehir meydanı heykeli). */
 export function statueIcon(g, x, y, r, color = STATUE, text = "") {
   badge(g, x, y, r, color);
@@ -237,6 +282,8 @@ export function poiIcon(g, p, x, y, r, target = false, text = "") {
   else if (p.kind === "offroad") offroadIcon(g, x, y, r, target ? TARGET : OFFROAD, text);
   else if (p.kind === "shop") shopIcon(g, x, y, r, target ? TARGET : SHOP, text);
   else if (p.kind === "doner") donerIcon(g, x, y, r, target ? TARGET : DONER, text);
+  else if (p.kind === "burger") burgerIcon(g, x, y, r, target ? TARGET : BURGER, text);
+  else if (p.kind === "cigkofte") cigkofteIcon(g, x, y, r, target ? TARGET : CIGKOFTE, text);
   else if (p.kind === "statue") statueIcon(g, x, y, r, target ? TARGET : STATUE, text);
   else if (p.kind === "rally") rallyIcon(g, x, y, r, target ? TARGET : RALLY, text);
   else if (p.kind === "village") villageIcon(g, x, y, r, target ? TARGET : VILLAGE, text);
@@ -260,6 +307,12 @@ export function makePois(city) {
   const DN = city.data.doner;
   if (DN) list.push({ kind: "doner", id: 0, name: "Maviş Döner", sub: "Döner · ayran · görevler",
     short: "", center: [DN.p[0], DN.p[1]], rect: DN.rect, src: DN });
+  const KH = city.data.burger;
+  if (KH) list.push({ kind: "burger", id: 0, name: "Kırmızı Hamburger", sub: "Burger · patates · görevler",
+    short: "", center: [KH.p[0], KH.p[1]], rect: KH.rect, src: KH });
+  const UC = city.data.cigkofte;
+  if (UC) list.push({ kind: "cigkofte", id: 0, name: "Urfa Çiğköfte", sub: "Dürüm · şalgam · görevler",
+    short: "", center: [UC.p[0], UC.p[1]], rect: UC.rect, src: UC });
   const GS = city.data.gold_statue;
   if (GS) list.push({ kind: "statue", id: 0, name: "Altın Motor Heykeli", sub: "Şehir meydanı · Başkan'ın sürprizi",
     short: "", center: [GS.p[0], GS.p[1]], rect: [GS.p[0] - 14, GS.p[1] - 14, GS.p[0] + 14, GS.p[1] + 14], y: GS.y || 0, src: GS });
@@ -466,6 +519,14 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
     g.fillStyle = "rgba(91,124,250,.4)";
     g.fillRect(Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b));
   }
+  for (const [k, col] of [["burger", "rgba(229,56,59,.4)"], ["cigkofte", "rgba(217,116,31,.4)"]]) {
+    const S = city.data[k];
+    if (!S) continue;
+    const back = Math.abs(S.yaw || 0) > 1.5 ? -9 : 9; // güneye bakan dükkân haritada yukarı uzanır
+    const [a, b] = m(S.p[0] - 6, S.p[1]), [c, d] = m(S.p[0] + 6, S.p[1] + back);
+    g.fillStyle = col;
+    g.fillRect(Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b));
+  }
   const RL = city.data.rally;
   if (RL) {
     const [a, b] = m(RL.rect[0], RL.rect[1]), [c, d] = m(RL.rect[2], RL.rect[3]);
@@ -486,7 +547,7 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
 /** Büyük haritadaki liste süzgeçleri */
 const FILTERS = [
   { id: "all", name: "Tümü", kinds: [] },
-  { id: "shops", name: "Dükkân", kinds: ["shop", "doner"] },
+  { id: "shops", name: "Dükkân", kinds: ["shop", "doner", "burger", "cigkofte"] },
   { id: "wash", name: "Yıkama", kinds: ["wash"] },
   { id: "view", name: "Manzara", kinds: ["view", "statue", "hill"] },
   { id: "out", name: "Köy & Arazi", kinds: ["village", "offroad", "rally"] },
@@ -771,7 +832,7 @@ export class BigMap {
     for (const P of pois) {
       const b = document.createElement("button");
       b.className = `wash-item ${P.kind}` + (P === this.target ? " on" : "");
-      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "doner" ? "🌯" : P.kind === "statue" ? "★" : P.kind === "offroad" ? "◎" : "▲";
+      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "doner" ? "🌯" : P.kind === "burger" ? "🍔" : P.kind === "cigkofte" ? "🥙" : P.kind === "statue" ? "★" : P.kind === "offroad" ? "◎" : "▲";
       b.innerHTML = `<span class="dot">${dot}</span><span class="nm">${P.name}<small>${P.sub}</small></span><span class="ds">${fmtDist(this.#dist(P, x, z))}</span>`;
       b.addEventListener("click", () => this.setTarget(P === this.target ? null : P));
       this.list.append(b);
