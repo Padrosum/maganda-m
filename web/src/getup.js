@@ -1,7 +1,11 @@
-// Kazadan sonra kalkış: ragdoll yerde durunca sürücü eklemli gövdeye (body.js) geçer;
-// sırtüstü yatıştan doğrulur, tek dize kalkar, ayağa kalkar, üstünü başını silkeler,
-// başını sallar, sonra motora yürüyüp biner. Poz anahtarları yerel uzayda
-// (ileri -Z, yukarı +Y, sağ +X), aralar yumuşak geçişle harmanlanır.
+// Kazadan sonra kalkış: motordaki ASIL sürücü (aynı kask, tulum, iskelet) yerden kalkar.
+// Ragdoll kinematik moda geçer; 15 eklemli poz (body.js gövdesi görünmez, yalnız
+// eklem hesabı için) her karede sürücü iskeletinin parçacıklarına eşlenir ve kemikler
+// onlardan kurulur. Sıra: sırtüstü yatıştan doğrulma, tek diz, ayağa kalkma,
+// silkelenme ve baş sallama, motora yürüme; motora binince iskelet sele yerine döner.
+// Poz anahtarları yerel uzayda (ileri -Z, yukarı +Y, sağ +X); ilk 0,7 sn ragdoll'un
+// yattığı gerçek pozdan animasyona yumuşak geçilir.
+import * as THREE from "three";
 import { Body, J } from "./body.js";
 import { smooth, dampAngle } from "./anim.js";
 
@@ -29,26 +33,65 @@ const K = {
 const TL = [[0, "lie"], [0.55, "lie"], [1.25, "sit"], [1.55, "sit"], [2.2, "kneel"], [2.45, "kneel"], [3.05, "stand"]];
 const DUST_T = 3.05, DUST_END = 4.15;
 
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+
 export class GetUp {
-  /** from: {x, y, z, yaw} yatış yeri ve yönü (baş +Z yönünde); bikeAt: () => {x, z} binilecek yer */
-  constructor(scene, colors, from, bikeAt, { shadows = true } = {}) {
+  /** ragdoll: yerde yatan sürücü; from: {x, z, yaw} (baş +Z yönünde); bikeAt: () => {x, z} binilecek yer */
+  constructor(scene, ragdoll, from, bikeAt) {
     this.scene = scene;
-    this.body = new Body(scene, colors, { shadows });
+    this.ragdoll = ragdoll;
+    this.body = new Body(scene, {}, { shadows: false });
+    this.body.group.visible = false; // yalnız eklem hesabı
     this.from = from;
     this.bikeAt = bikeAt;
+    this.start = ragdoll.snapshot();
     this.t = 0;
     this.x = from.x; this.z = from.z; this.yaw = from.yaw;
     this.walkT = 0;
     this.done = false;
-    // ayakta duruş anahtarı: gövdenin kendi pozundan
     this.body.pose({ amp: 0 });
     K.stand = Array.from({ length: N }, (_, j) => [this.body.local[j * 3], this.body.local[j * 3 + 1], this.body.local[j * 3 + 2]]);
     this.walkDur = null;
+    this.targets = {};
   }
 
   get pelvis() {
-    const P = this.body.p;
-    return { x: P[J.pelvis * 3], y: P[J.pelvis * 3 + 1], z: P[J.pelvis * 3 + 2] };
+    return this.ragdoll.hips;
+  }
+
+  /** 15 eklemli gövdeden sürücü iskeletinin parçacık hedefleri */
+  #targets() {
+    const P = this.body.p, T = this.targets;
+    const j = (i, out = new THREE.Vector3()) => out.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+    const set = (k, v) => { (T[k] ||= new THREE.Vector3()).copy(v); };
+    const pel = j(J.pelvis), neck = j(J.neck), head = j(J.head);
+    set("hips", pel);
+    set("spine", _a.lerpVectors(pel, neck, 0.3));
+    set("chest", _a.lerpVectors(pel, neck, 0.6));
+    set("neck", _a.lerpVectors(pel, neck, 0.95));
+    set("head", _a.lerpVectors(neck, head, 0.4));
+    set("headTip", _a.subVectors(head, neck).multiplyScalar(1.5).add(neck));
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    // ayak burnu: yatarken yukarı, ayaktayken ileri
+    const up = Math.max(0, Math.min(1, (neck.y - pel.y) / 0.5));
+    const ang = (1 - up) * Math.PI * 0.45;
+    for (const [s, sh, el, ha, hi, kn, ft] of [["L", J.lsh, J.lel, J.lha, J.lhi, J.lkn, J.lft], ["R", J.rsh, J.rel, J.rha, J.rhi, J.rkn, J.rft]]) {
+      const S = j(sh), E = j(el), Hd = j(ha);
+      set("shoulder" + s, _a.lerpVectors(neck, S, 0.25));
+      set("upper_arm" + s, S);
+      set("forearm" + s, E);
+      set("hand" + s, Hd);
+      set("hand" + s + "Tip", _b.subVectors(Hd, E).normalize().multiplyScalar(0.1).add(Hd));
+      const F = j(ft);
+      set("thigh" + s, j(hi));
+      set("shin" + s, j(kn));
+      set("foot" + s, _a.copy(F).setY(F.y + 0.05));
+      set("foot" + s + "Tip", _c.set(F.x + fx * 0.16 * Math.cos(ang), F.y + 0.05 + 0.16 * Math.sin(ang), F.z + fz * 0.16 * Math.cos(ang)));
+    }
+    // başlangıçta ragdoll'un gerçek yatış pozundan geçiş
+    const w = smooth(0, 0.7, this.t);
+    if (w < 1) for (const k in T) if (this.start[k]) T[k].lerpVectors(this.start[k], T[k], w);
+    return T;
   }
 
   #blend(t) {
@@ -114,7 +157,7 @@ export class GetUp {
     }
     y = ground(this.x, this.z);
     this.body.place(this.x, y, this.z, this.yaw);
-    this.body.render();
+    this.ragdoll.drive(this.#targets());
     return this.done;
   }
 
