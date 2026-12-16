@@ -1,5 +1,6 @@
 // Adrian Padros, Ablası için canını bile verir.
 import { pt, rect } from "./orient.js";
+import { drawCamera, RADARS, CHECKPOINTS } from "./radar.js";
 // Haritadaki ilgi noktaları: motor yıkama yerleri (mavi damla) ve seyir
 // terasları (yeşil dağ). Ortak simgeler, arazi çizimi ve büyük harita.
 // Büyük harita açıkken oyun durur; bir noktaya dokununca hedef olur.
@@ -329,6 +330,14 @@ export function makePois(city) {
   const UC = city.data.cigkofte;
   if (UC) list.push({ kind: "cigkofte", id: 0, name: "Urfa Çiğköfte", sub: "Dürüm · şalgam · görevler",
     short: "", center: [UC.p[0], UC.p[1]], rect: UC.rect, src: UC });
+  // Körfez şubeleri (aynı dükkânlar, id 1)
+  const KS = city.data.korfezShops || {};
+  for (const [k, kind, name, sub, short] of [["tekel", "shop", "Kara Panter Tekel", "Tekel bayii · Körfez şubesi", "KP"],
+    ["doner", "doner", "Maviş Döner", "Döner · Körfez şubesi", ""], ["burger", "burger", "Kırmızı Hamburger", "Burger · Körfez şubesi", ""],
+    ["cigkofte", "cigkofte", "Urfa Çiğköfte", "Dürüm · Körfez şubesi", ""]]) {
+    const S = KS[k];
+    if (S) list.push({ kind, id: 1, name, sub, short, center: [S.p[0], S.p[1]], rect: S.rect, src: S, town: "Körfez" });
+  }
   const GS = city.data.gold_statue;
   if (GS) list.push({ kind: "statue", id: 0, name: "Altın Motor Heykeli", sub: "Şehir meydanı · Başkan'ın sürprizi",
     short: "", center: [GS.p[0], GS.p[1]], rect: [GS.p[0] - 14, GS.p[1] - 14, GS.p[0] + 14, GS.p[1] + 14], y: GS.y || 0, src: GS });
@@ -364,55 +373,147 @@ export function fmtDist(m) {
   return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
 }
 
-/** Arazi rengi (yükseklik): göl, kıyı, çayır, kaya, kar. */
-function terrainColor(h, water) {
-  if (h < water) return [24, 52, 72];
-  if (h < water + 2) return [70, 66, 50];
-  if (h < 60) return [36 + h * 0.2, 58 + h * 0.15, 30];
-  if (h < 170) { const t = (h - 60) / 110; return [48 + 30 * t, 70 - 5 * t, 34 + 30 * t]; }
-  if (h < 230) return [92, 86, 82];
-  return [200, 202, 210];
+/** Hipsometrik renk (yükseklik, m): kumsal, ova, yayla, kaya, kar */
+const HYPSO = [[-1, [214, 196, 150]], [1.2, [196, 190, 140]], [4, [116, 150, 84]], [30, [92, 136, 72]], [70, [122, 140, 82]],
+  [120, [150, 132, 92]], [180, [134, 118, 104]], [240, [168, 162, 158]], [320, [214, 214, 218]]];
+function hypso(h) {
+  if (h <= HYPSO[0][0]) return HYPSO[0][1];
+  for (let k = 1; k < HYPSO.length; k++) {
+    const [h1, c1] = HYPSO[k];
+    if (h < h1) {
+      const [h0, c0] = HYPSO[k - 1], t = (h - h0) / (h1 - h0);
+      return [c0[0] + (c1[0] - c0[0]) * t, c0[1] + (c1[1] - c0[1]) * t, c0[2] + (c1[2] - c0[2]) * t];
+    }
+  }
+  return HYPSO[HYPSO.length - 1][1];
+}
+
+/**
+ * Padrosia'nın kabartma görüntüsü (bir kez üretilir, büyük harita ve küçük harita
+ * ortak kullanır): deniz derinliği, kıyı köpüğü, kara suları sınırı (kıyıdan 180 m),
+ * yükseklik renkleri, kuzeybatıdan gölgelendirme ve 25 m eş yükselti çizgileri.
+ * Dönüş {img, box: [x0, z0, x1, z1]} (three koordinatları).
+ */
+export function islandBase(city, mpp = 2.5) {
+  if (city._isle && city._isle.mpp <= mpp) return city._isle;
+  const G = city.ground, W = G?.water ?? -2.6;
+  const mb = city.data.map_bounds || city.bounds;
+  const box = [mb[0] - 200, mb[1] - 200, mb[2] + 200, mb[3] + 200];
+  const nx = Math.ceil((box[2] - box[0]) / mpp), nz = Math.ceil((box[3] - box[1]) / mpp);
+  const H = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++) {
+    const z = box[1] + (j + 0.5) * mpp;
+    for (let i = 0; i < nx; i++) H[j * nx + i] = G ? G.terrainAt(box[0] + (i + 0.5) * mpp, z) : 0;
+  }
+  // kıyıya uzaklık (denizde, m): iki geçişli yaklaşık mesafe dönüşümü
+  const D = new Float32Array(nx * nz), BIG = 1e9, dg = mpp * Math.SQRT2;
+  for (let k = 0; k < nx * nz; k++) D[k] = H[k] > W ? 0 : BIG;
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i;
+    if (!D[k]) continue;
+    let d = D[k];
+    if (i > 0) d = Math.min(d, D[k - 1] + mpp);
+    if (j > 0) { d = Math.min(d, D[k - nx] + mpp); if (i > 0) d = Math.min(d, D[k - nx - 1] + dg); if (i < nx - 1) d = Math.min(d, D[k - nx + 1] + dg); }
+    D[k] = d;
+  }
+  for (let j = nz - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) {
+    const k = j * nx + i;
+    if (!D[k]) continue;
+    let d = D[k];
+    if (i < nx - 1) d = Math.min(d, D[k + 1] + mpp);
+    if (j < nz - 1) { d = Math.min(d, D[k + nx] + mpp); if (i < nx - 1) d = Math.min(d, D[k + nx + 1] + dg); if (i > 0) d = Math.min(d, D[k + nx - 1] + dg); }
+    D[k] = d;
+  }
+  // gölgelendirme ve renk için yumuşatılmış yükseklik (uzak arazi ağının basamakları görünmesin)
+  const S = blur2(H, nx, nz, Math.max(2, Math.round(12 / mpp)));
+  const cv = document.createElement("canvas");
+  cv.width = nx; cv.height = nz;
+  const g = cv.getContext("2d");
+  const im = g.createImageData(nx, nz), px = im.data;
+  const at = (i, j) => H[Math.max(0, Math.min(nz - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
+  const sm = (i, j) => S[Math.max(0, Math.min(nz - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, h = H[k], o = k * 4;
+    let c;
+    if (h <= W) {
+      // deniz: kıyıda turkuaz, açıkta lacivert; kıyı köpüğü ve kara suları çizgisi
+      const d = D[k], t = Math.min(1, d / 420), dep = Math.min(1, (W - h) / 14);
+      c = [24 + (8 - 24) * t - 10 * dep, 120 + (52 - 120) * t - 20 * dep, 140 + (96 - 140) * t - 10 * dep];
+      if (d < 7) { const f = 1 - d / 7; c = [c[0] + (232 - c[0]) * f * 0.8, c[1] + (244 - c[1]) * f * 0.8, c[2] + (246 - c[2]) * f * 0.8]; }
+      const ring = Math.abs(d - 180);
+      if (ring < 2.2 && ((i + j) >> 2) % 3 !== 0) c = [200, 226, 240];
+      // ince dalga deseni (açık deniz)
+      if (d > 40 && (((i * 3 + ((j * 7) >> 1)) % 37) === 0) && (j % 6 === 0)) c = [c[0] + 26, c[1] + 34, c[2] + 40];
+    } else {
+      const hs = Math.max(h - 3, S[k]);
+      c = hypso(hs);
+      const gx = sm(i + 1, j) - sm(i - 1, j), gz = sm(i, j + 1) - sm(i, j - 1);
+      const sh = Math.max(0.55, Math.min(1.3, 1 - (gx + gz) * (0.9 / mpp) * 0.16));
+      c = [c[0] * sh, c[1] * sh, c[2] * sh];
+      const band = Math.floor(hs / 25);
+      if (hs > 8 && (Math.floor(sm(i + 1, j) / 25) !== band || Math.floor(sm(i, j + 1) / 25) !== band)) c = [c[0] * 0.84, c[1] * 0.84, c[2] * 0.82];
+      // kıyı çizgisi
+      if (at(i + 1, j) <= W || at(i - 1, j) <= W || at(i, j + 1) <= W || at(i, j - 1) <= W) c = [70, 64, 48];
+    }
+    px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  city._isle = { img: cv, box: [box[0], box[1], box[0] + nx * mpp, box[1] + nz * mpp], mpp };
+  return city._isle;
+}
+
+/** İki geçişli kutu bulanıklığı (yaklaşık Gauss), r piksel */
+function blur2(A, nx, nz, r) {
+  let a = Float32Array.from(A), b = new Float32Array(A.length);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < nz; j++) {
+      const o = j * nx;
+      let acc = 0;
+      for (let i = -r; i <= r; i++) acc += a[o + Math.max(0, Math.min(nx - 1, i))];
+      for (let i = 0; i < nx; i++) {
+        b[o + i] = acc / (2 * r + 1);
+        acc += a[o + Math.min(nx - 1, i + r + 1)] - a[o + Math.max(0, i - r)];
+      }
+    }
+    for (let i = 0; i < nx; i++) {
+      let acc = 0;
+      for (let j = -r; j <= r; j++) acc += b[Math.max(0, Math.min(nz - 1, j)) * nx + i];
+      for (let j = 0; j < nz; j++) {
+        a[j * nx + i] = acc / (2 * r + 1);
+        acc += b[Math.min(nz - 1, j + r + 1) * nx + i] - b[Math.max(0, j - r) * nx + i];
+      }
+    }
+  }
+  return a;
+}
+
+/** Radar (hız kamerası): sarı rozet, siyah kamera */
+export function radarIcon(g, x, y, r) {
+  badge(g, x, y, r, "#f2c230");
+  drawCamera(g, x, y, r * 1.25, "#16181c");
+}
+/** Polis noktası: lacivert rozet, kırmızı-mavi tepe lambası */
+export function copIcon(g, x, y, r) {
+  badge(g, x, y, r, "#14306e");
+  g.fillStyle = "#ff2b3a";
+  g.beginPath(); g.roundRect(x - r * 0.55, y - r * 0.28, r * 0.52, r * 0.42, r * 0.12); g.fill();
+  g.fillStyle = "#3d8bff";
+  g.beginPath(); g.roundRect(x + 0.03 * r, y - r * 0.28, r * 0.52, r * 0.42, r * 0.12); g.fill();
+  g.fillStyle = "#fff";
+  g.fillRect(x - r * 0.6, y + r * 0.22, r * 1.2, r * 0.16);
 }
 
 /**
  * Arazi + yollar + teraslar + göl, dünya koordinatından tuvale `m(x,z)`
  * dönüşümüyle; s: piksel/metre.
  */
-export function drawCityBase(g, city, track, m, s, { solids = false, buildings = true, trees = false, contours = true } = {}) {
-  const T = city.data.terrain;
-  if (T) {
-    const cw = T.dx * s + 0.8, ch = T.dz * s + 0.8, n = T.n, H = (i, j) => T.h[Math.min(n - 1, j) * n + Math.min(n - 1, i)];
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const h = H(i, j);
-        // kuzeybatıdan ışık: iki yönlü eğimle gölgelendirme
-        const hx = H(i + 1, j) - H(Math.max(0, i - 1), j), hz = H(i, j + 1) - H(i, Math.max(0, j - 1));
-        const shade = Math.max(0.55, Math.min(1.35, 1 - (hx + hz) * 0.007));
-        const c = terrainColor(h, T.water);
-        g.fillStyle = `rgb(${c[0] * shade | 0},${c[1] * shade | 0},${c[2] * shade | 0})`;
-        const [x, y] = m(T.x0 + i * T.dx - T.dx / 2, T.z0 + j * T.dz - T.dz / 2);
-        g.fillRect(x, y, cw, ch);
-      }
-    }
-    if (contours) {
-      // eş yükselti eğrileri: 10 m ince, 50 m kalın (hücre sınırlarında)
-      for (const [step, col, lw] of [[10, "rgba(20,16,10,.16)", 0.8], [50, "rgba(20,16,10,.34)", 1.3]]) {
-        g.strokeStyle = col;
-        g.lineWidth = lw;
-        g.beginPath();
-        for (let j = 0; j < n; j++) {
-          for (let i = 0; i < n; i++) {
-            const h = H(i, j);
-            if (h < T.water) continue;
-            const l = Math.floor(h / step);
-            const x = T.x0 + i * T.dx + T.dx / 2, z = T.z0 + j * T.dz + T.dz / 2;
-            if (i < n - 1 && Math.floor(H(i + 1, j) / step) !== l) { g.moveTo(...m(x, z - T.dz)); g.lineTo(...m(x, z)); }
-            if (j < n - 1 && Math.floor(H(i, j + 1) / step) !== l) { g.moveTo(...m(x - T.dx, z)); g.lineTo(...m(x, z)); }
-          }
-        }
-        g.stroke();
-      }
-    }
+export function drawCityBase(g, city, track, m, s, { solids = false, buildings = true, trees = false } = {}) {
+  // Ada kabartması (deniz, kıyı, dağlar)
+  const isle = islandBase(city, mobileMap ? 4 : 2.5);
+  {
+    const [a, b] = m(isle.box[0], isle.box[1]), [c, d] = m(isle.box[2], isle.box[3]);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(isle.img, a, b, c - a, d - b);
   }
   // Açık arazi: taralı, kahverengi çerçeve
   for (const r of city.ground?.offroad || []) {
@@ -435,11 +536,14 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
     g.strokeRect(a, b, c - a, d - b);
     g.setLineDash([]);
   }
-  // Şehir zemini (dış halka dahil)
-  const [bx0, bz0, bx1, bz1] = city.bounds;
-  const [a0, b0] = m(bx0 - 70, bz0 - 70), [a1, b1] = m(bx1 + 70, bz1 + 70);
-  g.fillStyle = "rgba(22,20,28,.92)";
-  g.fillRect(a0, b0, a1 - a0, b1 - b0);
+  // Şehir zemini (dış halka dahil): Altay ve Körfez
+  for (const f of cityRects(city)) {
+    const [a0, b0] = m(f[0], f[1]), [a1, b1] = m(f[2], f[3]);
+    g.fillStyle = "rgba(34,31,42,.94)";
+    g.beginPath();
+    g.roundRect(a0, b0, a1 - a0, b1 - b0, Math.max(2, 14 * s));
+    g.fill();
+  }
   if (solids) {
     g.fillStyle = "rgba(255,255,255,.05)";
     for (const r of city.data.solids) {
@@ -569,6 +673,13 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
   g.setLineDash([]);
 }
 
+/** Şehirlerin düz zeminleri (dış halka dahil), three koordinatı */
+export function cityRects(city) {
+  const [bx0, bz0, bx1, bz1] = city.bounds;
+  return [[bx0 - 70, bz0 - 70, bx1 + 70, bz1 + 70], ...(city.data.flats || [])];
+}
+const mobileMap = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
 /** Büyük haritadaki liste süzgeçleri */
 const FILTERS = [
   { id: "all", name: "Tümü", kinds: [] },
@@ -629,6 +740,7 @@ export class BigMap {
 
   open(x, z, yaw) {
     this.bike = { x, z, yaw };
+    if (!this.opened) { this.opened = true; this.zoom = 2.6; this.center = [x, z]; } // ilk açılış: bulunduğun şehir
     this.root.hidden = false;
     this.draw();
     this.#renderList();
@@ -642,14 +754,27 @@ export class BigMap {
   #areaLabels() {
     const d = this.city.data, out = [];
     const [bx0, bz0, bx1, bz1] = this.city.bounds;
-    out.push({ t: "ALTAY", x: (bx0 + bx1) / 2, z: (bz0 + bz1) / 2, big: true });
-    if (d.lake) out.push({ t: "Göl", x: d.lake.c[0], z: d.lake.c[1], water: true });
+    out.push({ t: "ALTAY", x: (bx0 + bx1) / 2, z: bz0 - 70, city: true, sub: "Başkent" });
+    if (d.lake) out.push({ t: "Altay Gölü", x: d.lake.c[0], z: d.lake.c[1], water: true });
+    if (d.korfez) {
+      const f = d.korfez.flat;
+      out.push({ t: d.korfez.name.toLocaleUpperCase("tr"), x: (f[0] + f[2]) / 2, z: f[1], city: true, sub: "Sahil şehri" });
+      out.push({ t: "Körfez Yolu", x: (this.city.bounds[2] + f[0]) / 2, z: (d.korfez.link.b[1] + 40) });
+      out.push({ t: "Körfez Koyu", x: f[2] + 170, z: (f[1] + f[3]) / 2, water: true, sea: true });
+    }
+    const mb = d.map_bounds;
+    if (mb) {
+      out.push({ t: "P A D R O S İ A   D E N İ Z İ", x: (mb[0] + mb[2]) / 2, z: mb[1] + 120, water: true, sea: true });
+      out.push({ t: "Batı Açıkları", x: mb[0] + 110, z: (mb[1] + mb[3]) / 2, water: true, sea: true });
+      out.push({ t: "Güney Açıkları", x: (mb[0] + mb[2]) / 2 - 200, z: mb[3] - 90, water: true, sea: true });
+    }
     for (const p of d.pads || []) out.push({ t: p.name, x: p.c[0], z: p.c[1] - p.r - 8 });
     for (const r of this.city.ground?.offroad || []) out.push({ t: "AÇIK ARAZİ", x: (r[0] + r[2]) / 2 - 150, z: (r[1] + r[3]) / 2 + 20, off: true });
     // Tepe mahallesi: şehir dışındaki binaların ortası
     const fl = d.flat || [-1e9, -1e9, 1e9, 1e9];
     const vil = d.villages || [];
-    const hs = d.walls.filter((w) => (w[0] < fl[0] || w[2] > fl[2] || w[1] < fl[1] || w[3] > fl[3])
+    const inK = (w) => (d.flats || []).some((g) => w[0] >= g[0] && w[2] <= g[2] && w[1] >= g[1] && w[3] <= g[3]);
+    const hs = d.walls.filter((w) => (w[0] < fl[0] || w[2] > fl[2] || w[1] < fl[1] || w[3] > fl[3]) && !inK(w)
       && vil.every((v) => Math.hypot((w[0] + w[2]) / 2 - v.c[0], (w[1] + w[3]) / 2 - v.c[1]) > 70));
     if (hs.length > 4) {
       const cx = hs.reduce((a, w) => a + w[0] + w[2], 0) / (2 * hs.length), cz = hs.reduce((a, w) => a + w[1] + w[3], 0) / (2 * hs.length);
@@ -665,7 +790,7 @@ export class BigMap {
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
     const [x0, z0, x1, z1] = this.city.data.map_bounds || this.city.bounds;
     const s0 = Math.min(W / (x1 - x0 + 30), H / (z1 - z0 + 30));
-    this.zoom = Math.max(1, Math.min(14, this.zoom));
+    this.zoom = Math.max(1, Math.min(26, this.zoom));
     const s = s0 * this.zoom;
     let [cx, cz] = this.center || [(x0 + x1) / 2, (z0 + z1) / 2];
     // harita dışına kaçmasın
@@ -685,7 +810,7 @@ export class BigMap {
     px ??= this.k.W / 2;
     py ??= this.k.H / 2;
     const [wx, wz] = this.#w(px, py);
-    const z1 = Math.max(1, Math.min(14, this.zoom * f));
+    const z1 = Math.max(1, Math.min(26, this.zoom * f));
     const s1 = (this.k.s / this.zoom) * z1;
     this.zoom = z1;
     this.center = [wx - (px - this.k.W / 2) / s1, wz - (py - this.k.H / 2) / s1];
@@ -748,10 +873,15 @@ export class BigMap {
     g.beginPath();
     g.roundRect(0, 0, W, H, 12);
     g.clip();
-    g.fillStyle = "#16131c";
+    g.fillStyle = "#08304a";
     g.fillRect(0, 0, W, H);
     drawCityBase(g, this.city, this.track, (x, z) => this.#p(x, z), s, { solids: true, trees: s > 1.6 });
+    this.#drawBorders(g);
     this.#drawLabels(g);
+    // Radarlar ve polis noktaları
+    const ri = Math.max(8, Math.min(13, s * 10));
+    for (const C of CHECKPOINTS) copIcon(g, ...this.#p(C.c[0] - C.d[1] * C.side * 14, C.c[1] + C.d[0] * C.side * 14), ri);
+    for (const R of RADARS) radarIcon(g, ...this.#p(R.c[0], R.c[1]), ri);
     g.restore();
     const { x, z, yaw } = this.bike;
     if (this.target) {
@@ -772,8 +902,11 @@ export class BigMap {
       g.stroke();
       g.restore();
     }
-    const r = Math.max(11, Math.min(18, s * 14));
-    for (const P of this.pois) poiIcon(g, P, ...this.#p(...P.center), r, P === this.target, P.short);
+    const r = Math.max(10, Math.min(18, s * 14));
+    for (const P of this.pois) {
+      if (P.kind === "wash" && s < 0.55 && P !== this.target) continue; // uzakta yıkama kalabalığı gizli
+      poiIcon(g, P, ...this.#p(...P.center), r, P === this.target, s < 0.55 ? "" : P.short);
+    }
     // Motor
     const [bx, bz] = this.#p(x, z);
     g.save();
@@ -792,6 +925,73 @@ export class BigMap {
     g.stroke();
     g.restore();
     this.#drawScale(g);
+    this.#drawTitle(g);
+    this.#drawLegend(g);
+  }
+
+  /** Şehir sınırları (kesikli, köşeleri yuvarlak) */
+  #drawBorders(g) {
+    const { s } = this.k;
+    g.save();
+    g.lineWidth = Math.max(1.5, Math.min(3, s * 2.2));
+    g.setLineDash([10, 6]);
+    g.strokeStyle = "rgba(255,206,96,.85)";
+    for (const f of cityRects(this.city)) {
+      const [a0, b0] = this.#p(f[0] - 6, f[1] - 6), [a1, b1] = this.#p(f[2] + 6, f[3] + 6);
+      g.beginPath();
+      g.roundRect(a0, b0, a1 - a0, b1 - b0, Math.max(3, 18 * s));
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  /** Başlık kartuşu: PADROSİA */
+  #drawTitle(g) {
+    const { W } = this.k, x = 16, y = 14, w = Math.min(250, W * 0.42);
+    g.save();
+    g.fillStyle = "rgba(8,14,26,.72)";
+    g.strokeStyle = "rgba(255,206,96,.55)";
+    g.lineWidth = 1.2;
+    g.beginPath(); g.roundRect(x, y, w, 62, 10); g.fill(); g.stroke();
+    g.textAlign = "left";
+    g.textBaseline = "alphabetic";
+    g.fillStyle = "#ffd27a";
+    g.font = '800 30px "Barlow Condensed", system-ui, sans-serif';
+    g.letterSpacing = "4px";
+    g.fillText("PADROSİA", x + 14, y + 34);
+    g.letterSpacing = "0px";
+    g.fillStyle = "rgba(255,255,255,.75)";
+    g.font = '600 13px "Barlow Condensed", system-ui, sans-serif';
+    g.fillText("Ada ülkesi · Altay · Körfez", x + 15, y + 52);
+    g.restore();
+  }
+
+  /** Lejant: sınırlar, radar, polis noktası */
+  #drawLegend(g) {
+    const { W, H } = this.k;
+    const rows = [["radar", "Radar (hız kamerası)"], ["cop", "Polis noktası"], ["city", "Şehir sınırı"], ["sea", "Kara suları"]];
+    const w = 150, h = 14 + rows.length * 20, x = W - w - 12, y = H - h - 12;
+    g.save();
+    g.fillStyle = "rgba(8,14,26,.72)";
+    g.beginPath(); g.roundRect(x, y, w, h, 8); g.fill();
+    g.font = '600 13px "Barlow Condensed", system-ui, sans-serif';
+    g.textAlign = "left";
+    g.textBaseline = "middle";
+    rows.forEach(([k, t], i) => {
+      const cy = y + 17 + i * 20, cx = x + 16;
+      if (k === "radar") radarIcon(g, cx, cy, 8);
+      else if (k === "cop") copIcon(g, cx, cy, 8);
+      else {
+        g.strokeStyle = k === "city" ? "rgba(255,206,96,.9)" : "rgba(200,226,240,.9)";
+        g.lineWidth = 2;
+        g.setLineDash(k === "city" ? [6, 4] : [3, 3]);
+        g.beginPath(); g.moveTo(cx - 9, cy); g.lineTo(cx + 9, cy); g.stroke();
+        g.setLineDash([]);
+      }
+      g.fillStyle = "rgba(255,255,255,.88)";
+      g.fillText(t, x + 32, cy + 1);
+    });
+    g.restore();
   }
 
   #drawLabels(g) {
@@ -799,14 +999,36 @@ export class BigMap {
     g.textAlign = "center";
     g.textBaseline = "middle";
     for (const L of this.labels) {
-      if (L.big && (s * 300 < 60 || s > 2)) continue;
+      if (L.sea && s > 1.4) continue;
+      if (!L.city && !L.water && s < 0.42) continue; // uzaktan yalnız şehir ve deniz adları
       const [x, y] = this.#p(L.x, L.z);
-      const size = L.big ? Math.min(54, Math.max(18, s * 40)) : Math.min(22, Math.max(13, s * 9));
-      g.font = `${L.big ? 800 : 600} ${Math.round(size)}px "Barlow Condensed", system-ui, sans-serif`;
+      if (L.city) {
+        // şehir adı: sınırın üst kenarında künye
+        const size = Math.round(Math.min(30, Math.max(17, s * 26)));
+        g.font = `800 ${size}px "Barlow Condensed", system-ui, sans-serif`;
+        g.letterSpacing = "3px";
+        const tw = g.measureText(L.t).width;
+        g.letterSpacing = "0px";
+        const bw = tw + 26, bh = size + 16, by = y - bh - 4;
+        g.fillStyle = "rgba(8,14,26,.8)";
+        g.strokeStyle = "rgba(255,206,96,.85)";
+        g.lineWidth = 1.5;
+        g.beginPath(); g.roundRect(x - bw / 2, by, bw, bh, 6); g.fill(); g.stroke();
+        g.fillStyle = "#ffd27a";
+        g.letterSpacing = "3px";
+        g.fillText(L.t, x + 1.5, by + bh / 2 - 3);
+        g.letterSpacing = "0px";
+        g.font = '600 11px "Barlow Condensed", system-ui, sans-serif';
+        g.fillStyle = "rgba(255,255,255,.7)";
+        g.fillText(L.sub || "", x, by + bh - 6);
+        continue;
+      }
+      const size = L.sea ? Math.round(Math.min(20, Math.max(13, s * 30))) : Math.round(Math.min(22, Math.max(13, s * 9)));
+      g.font = `${L.sea ? "italic 600" : 600} ${size}px "Barlow Condensed", system-ui, sans-serif`;
       g.lineWidth = 3;
-      g.strokeStyle = "rgba(10,8,16,.7)";
-      g.fillStyle = L.big ? "rgba(255,255,255,.16)" : L.water ? "#9fd3ef" : L.off ? "#f0b070" : "rgba(255,255,255,.85)";
-      if (!L.big) g.strokeText(L.t, x, y);
+      g.strokeStyle = L.water ? "rgba(4,24,40,.55)" : "rgba(10,8,16,.7)";
+      g.fillStyle = L.water ? "#bfe6fa" : L.off ? "#f0b070" : "rgba(255,255,255,.9)";
+      g.strokeText(L.t, x, y);
       g.fillText(L.t, x, y);
     }
   }
@@ -828,17 +1050,31 @@ export class BigMap {
     g.textBaseline = "bottom";
     g.fillStyle = "#fff";
     g.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, x + L + 6, y + 4);
-    // kuzey
-    const nx = W - 26, ny = 30;
-    g.fillStyle = "rgba(10,8,16,.6)";
-    g.beginPath(); g.arc(nx, ny, 16, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#ff6a2a";
-    g.beginPath(); g.moveTo(nx, ny - 12); g.lineTo(nx + 6, ny + 2); g.lineTo(nx - 6, ny + 2); g.closePath(); g.fill();
+    // pusula gülü (sağ üst, düğmelerin solunda)
+    const nx = W - 92, ny = 46, R = 24;
+    g.save();
+    g.fillStyle = "rgba(8,14,26,.7)";
+    g.beginPath(); g.arc(nx, ny, R + 9, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(255,206,96,.6)";
+    g.lineWidth = 1;
+    g.beginPath(); g.arc(nx, ny, R + 5, 0, Math.PI * 2); g.stroke();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4, L = k % 2 ? R * 0.55 : R, w = k % 2 ? 3.5 : 5.5;
+      const cx = Math.sin(a), cy = -Math.cos(a), px = -cy, py = cx;
+      g.fillStyle = k === 0 ? "#ff5a2a" : k % 2 ? "rgba(255,255,255,.55)" : "rgba(255,255,255,.9)";
+      g.beginPath();
+      g.moveTo(nx + cx * L, ny + cy * L);
+      g.lineTo(nx + px * w, ny + py * w);
+      g.lineTo(nx - px * w, ny - py * w);
+      g.closePath();
+      g.fill();
+    }
     g.fillStyle = "#fff";
-    g.font = '700 12px "Barlow Condensed", system-ui, sans-serif';
+    g.font = '800 12px "Barlow Condensed", system-ui, sans-serif';
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText("K", nx, ny + 8);
+    g.fillText("K", nx, ny - R - 2);
+    g.restore();
   }
 
   #renderList() {

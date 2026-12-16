@@ -1,5 +1,5 @@
 #!/bin/sh
-# Blender varlıklarını yeniden üretir: assets/*.glb (14 motor + ATV + 2 araba, şehir, trafik araçları, tekel, döner, hamburgerci, çiğköfteci, pano, ara sahneler), city.json, track.json
+# Blender varlıklarını yeniden üretir: assets/*.glb (14 motor + ATV + 2 araba, şehir, Körfez, polis, trafik araçları, tekel, döner, hamburgerci, çiğköfteci, pano, ara sahneler), city.json, track.json
 # Önizleme için: ./build-assets.sh --preview  (renders/ altına PNG)
 set -e
 cd "$(dirname "$0")"
@@ -11,8 +11,10 @@ blender -b -P blender/scooter.py
 blender -b -P blender/atv.py
 blender -b -P blender/car_ride.py
 blender -b -P blender/city.py
+PMG_CITY=korfez blender -b -P blender/city.py # ikinci şehir: korfez.glb + korfez.json
 blender -b -P blender/trees.py
 blender -b -P blender/ambulance.py
+blender -b -P blender/police.py
 blender -b -P blender/cutscene_ambulance.py
 blender -b -P blender/hospital.py
 blender -b -P blender/cars.py
@@ -27,7 +29,7 @@ blender -b -P blender/cutscene_office.py
 blender -b -P blender/cutscene_intro.py # bluebird.glb gerekir
 mkdir -p web/assets
 for b in $BIKES; do cp "assets/$b.glb" web/assets/; done
-cp assets/city.glb assets/city.json assets/trees.glb assets/cars.glb assets/track.json assets/tekel.glb assets/doner.glb assets/burger.glb assets/cigkofte.glb assets/billboard_abla.glb assets/cutscene.glb assets/cutscene_office.glb assets/cutscene_intro.glb assets/ambulance.glb assets/cutscene_ambulance.glb assets/hospital.glb web/assets/
+cp assets/city.glb assets/city.json assets/trees.glb assets/cars.glb assets/track.json assets/tekel.glb assets/doner.glb assets/burger.glb assets/cigkofte.glb assets/billboard_abla.glb assets/cutscene.glb assets/cutscene_office.glb assets/cutscene_intro.glb assets/ambulance.glb assets/cutscene_ambulance.glb assets/hospital.glb assets/police.glb assets/korfez.glb assets/korfez.json web/assets/
 if [ "$1" = "--preview" ]; then
   for b in $BIKES; do blender -b -P blender/preview.py -- "$b"; done
   blender -b -P blender/preview.py -- city

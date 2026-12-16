@@ -29,7 +29,7 @@ function mulberry(seed) {
 const TAIL_ON = new THREE.Color(2.4, 0.1, 0.05), TAIL_OFF = new THREE.Color(0.8, 0.03, 0.02);
 
 export class Traffic {
-  constructor(data, carsGltf, scene, count, { shadows = true, camera = null, lodDist = 90, farDist = 900 } = {}) {
+  constructor(data, carsGltf, scene, count, { shadows = true, camera = null, lodDist = 90, farDist = 900, extraCars = 0 } = {}) {
     this.camera = camera;
     this.lodDist = lodDist;
     this.farDist = farDist;
@@ -41,8 +41,11 @@ export class Traffic {
       return { ...s, cum, len: cum[cum.length - 1] };
     });
     this.nodes = data.nodes;
+    this.split = data.segSplit; // bu dizinden sonraki şeritler ikinci şehrin
+    this.extra = data.segSplit !== undefined ? extraCars : 0;
     this.t = 0;
     this.rng = mulberry(42);
+    this.rng2 = mulberry(1453); // ikinci şehrin ayrı dizisi: Altay trafiği eskisiyle aynı akar
     this.#buildMeshes(carsGltf, scene, count);
     this.events = [];
     // Maganda alt neonu: aracın altında yere düşen renkli ışık
@@ -163,25 +166,33 @@ export class Traffic {
   spawnAll(count, avoid = null) {
     for (const k of Object.values(this.kinds)) k.n = 0;
     this.cars.length = 0;
-    const lanes = this.segs.map((s, i) => i).filter((i) => this.segs[i].node !== undefined && this.segs[i].len > 20);
+    const all = this.segs.map((s, i) => i).filter((i) => this.segs[i].node !== undefined && this.segs[i].len > 20);
+    // İkinci şehir (Körfez) ayrı ağdır: önce Altay'ın araçları aynı sırayla, sonra Körfez'inkiler
+    const split = this.split ?? this.segs.length, extra = Math.min(count, this.extra || 0);
+    this.#spawnIn(all.filter((i) => i < split), count - extra, avoid, this.rng);
+    if (extra) this.#spawnIn(all.filter((i) => i >= split), count, avoid, this.rng2);
+  }
+
+  #spawnIn(lanes, count, avoid, R) {
+    if (!lanes.length) return;
     let guard = 0;
     while (this.cars.length < count && guard++ < count * 40) {
-      const si = pick(this.rng, lanes);
+      const si = pick(R, lanes);
       const seg = this.segs[si];
-      const s = 6 + this.rng() * (seg.len - 12);
+      const s = 6 + R() * (seg.len - 12);
       if (this.cars.some((c) => c.seg === si && Math.abs(c.s - s) < 14)) continue;
       const [x, z] = this.posAt(seg, s);
       if (avoid && Math.hypot(x - avoid[0], z - avoid[1]) < 35) continue;
-      let r = this.rng(), type = TYPES[0][0];
+      let r = R(), type = TYPES[0][0];
       for (const [n, w] of TYPES) { if ((r -= w) <= 0) { type = n; break; } }
       const kind = this.kinds[type];
-      const color = new THREE.Color(pick(this.rng, PAINT_OF[type] || PAINTS));
-      const maganda = type !== "van" && this.rng() < 0.2;
-      if (maganda) color.set(pick(this.rng, ["#0d0d0f", "#f2f2f2", "#b30000", "#101830"]));
-      const car = { type, slot: kind.n++, seg: si, s, v: seg.speed * (0.5 + this.rng() * 0.4), next: -1,
+      const color = new THREE.Color(pick(R, PAINT_OF[type] || PAINTS));
+      const maganda = type !== "van" && R() < 0.2;
+      if (maganda) color.set(pick(R, ["#0d0d0f", "#f2f2f2", "#b30000", "#101830"]));
+      const car = { type, slot: kind.n++, seg: si, s, v: seg.speed * (0.5 + R() * 0.4), next: -1,
         len: kind.length, width: kind.width, x, z, yaw: 0, brake: false, color,
-        cautious: maganda ? 1.25 + this.rng() * 0.2 : 0.85 + this.rng() * 0.3,
-        maganda, glow: new THREE.Color(pick(this.rng, GLOW)), hornCool: this.rng() * 4, blocked: 0 };
+        cautious: maganda ? 1.25 + R() * 0.2 : 0.85 + R() * 0.3,
+        maganda, glow: new THREE.Color(pick(R, GLOW)), hornCool: R() * 4, blocked: 0 };
       car.next = this.chooseNext(si);
       this.cars.push(car);
     }
@@ -193,7 +204,7 @@ export class Traffic {
     if (nx.length === 1) return nx[0];
     // Düz gitme biraz daha olası
     const weights = nx.map((id) => (this.segs[id].turn === 0 ? 2 : 1));
-    let r = this.rng() * weights.reduce((a, b) => a + b, 0);
+    let r = (si >= (this.split ?? Infinity) ? this.rng2 : this.rng)() * weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < nx.length; i++) if ((r -= weights[i]) <= 0) return nx[i];
     return nx[nx.length - 1];
   }

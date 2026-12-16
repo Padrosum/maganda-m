@@ -279,7 +279,9 @@ export class Bike {
     const engineBrake = gas < 0.05 && v > 1 ? 0.5 + 1.4 * Math.min(1, r) : 0;
     // Toprak ve çimde motor zorlanır (balon lastikli ATV ve dişli lastikli Cross pek etkilenmez)
     const roughR = this.rough * (this.quad || this.offroad ? 0.25 + 0.001 * v * v : 0.8 + 0.006 * v * v);
-    const driftDrag = this.drift * (1.6 + 2.5 * Math.abs(this.slip)) + this.scrub * (1.2 + 0.09 * v);
+    // Kayma (Shift) belirgin hız yer: lastik yanlamasına sürtünür, hızla ve kayma açısıyla artar
+    // (25 m/s'de ~6 m/s², saniyede ~20 km/s kayıp; gaz açık olsa da motor kayarken yavaşlar)
+    const driftDrag = this.drift * (3.0 + 0.06 * v + 4.5 * Math.abs(this.slip)) + this.scrub * (1.2 + 0.09 * v);
     const exitBoost = this.driftBoost > 0 && gas > 0.4 ? 2.4 : 0;
     if (this.driftBoost > 0) this.driftBoost = Math.max(0, this.driftBoost - dt);
     const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake + roughR + driftDrag;

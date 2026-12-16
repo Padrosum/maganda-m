@@ -194,6 +194,7 @@ const STEEP = 0.8; // bundan dik yamaç (tan) duvar gibi kaydırır
 export class Ground {
   constructor(data) {
     this.flat = data.flat || [-1e9, -1e9, 1e9, 1e9];
+    this.flats = data.flats || []; // ek düz şehirler (Körfez)
     this.views = (data.views || []).filter((v) => !v.y);
     this.pads = data.pads || [];
     this.bumps = data.bumps || [];
@@ -218,6 +219,25 @@ export class Ground {
     this.tg = data.tgrid || null;
     this.offroad = data.offroad || OFFROAD;
     this.railSide = new Map(); // yarıçap -> korkuluğun hangi yanında (-1 yol, 1 arazi)
+    this.water = data.terrain?.water ?? -2.6;
+  }
+
+  /**
+   * Görünmez kıyı duvarı: deniz ve göl. Su 45 cm'den derinse kıyıya (yokuş yukarı)
+   * itilir; ıslak kumda dolaşılır ama denize açılınmaz. Köprü ve iskele yol sayılır.
+   */
+  sea(x, z, r = 0.45) {
+    const lim = this.water - 0.45;
+    const h = this.terrainAt(x, z);
+    if (h > lim + r * 0.5) return null;
+    const e = 1.5;
+    const gx = (this.terrainAt(x + e, z) - this.terrainAt(x - e, z)) / (2 * e);
+    const gz = (this.terrainAt(x, z + e) - this.terrainAt(x, z - e)) / (2 * e);
+    const L = Math.hypot(gx, gz);
+    if (L < 1e-3) return null; // düz deniz dibi: komşu karadan uzak (olmaz, koruma)
+    const nx = gx / L, nz = gz / L;
+    const push = Math.min(2.5, (lim + r * 0.5 - h) / L + 0.02);
+    return { x: x + nx * push, z: z + nz * push, nx, nz, sea: true };
   }
 
   /**
@@ -267,6 +287,7 @@ export class Ground {
   inFlat(x, z) {
     const f = this.flat;
     if (x > f[0] && x < f[2] && z > f[1] && z < f[3]) return true;
+    for (const g of this.flats) if (x > g[0] && x < g[2] && z > g[1] && z < g[3]) return true;
     for (const v of this.views) {
       const r = v.rect;
       if (x > r[0] - 0.5 && x < r[2] + 0.5 && z > r[1] - 0.5 && z < r[3] + 0.5) return true;
@@ -385,7 +406,7 @@ export class Ground {
         }
       }
     }
-    if (!best || best.o > 30) return null;
+    if (!best || best.o > 30) return this.sea(x, z, r);
     return { x: best.x, z: best.z, nx: best.nx, nz: best.nz };
   }
 }

@@ -51,11 +51,13 @@ import { Rally } from "./rally.js";
 import { Missions } from "./missions.js";
 import { Navigator } from "./nav.js";
 import { Ambulance } from "./ambulance.js";
+import { Police } from "./police.js";
 import { Hospital } from "./hospital.js";
 import { Fx } from "./fx.js";
 import { GRADES, SKY_MIAMI, installGrade, applyCityPalette } from "./grade.js";
 import { PAINTS, applyPaint } from "./paint.js";
-import { Radar, RADAR, ticket } from "./radar.js";
+import { Sea } from "./sea.js";
+import { Radar, RADARS, CHECKPOINTS, Checkpoints, addHighway, ticket } from "./radar.js";
 import { GetUp } from "./getup.js";
 installGrade(); // CustomToneMapping kancası ilk gölgelendirici derlemesinden önce
 import { speak, hush } from "./voice.js";
@@ -237,10 +239,11 @@ const loadBike = (id, track = false) => {
 let lastRide = store.get("bike.ridden", "");
 let currentId = byId[params.get("bike")] ? params.get("bike")
   : [lastRide, store.get("bike")].find((id) => byId[id] && !isLocked(byId[id], store)) || "zx6r";
-const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf, hospitalGltf] = await Promise.all([
-  load("./assets/city.glb?v=20261219", true),
-  fetch("./assets/track.json").then((r) => r.json()),
-  fetch("./assets/city.json?v=20261219").then((r) => r.json()),
+const KORFEZ = !params.has("nokorfez");
+const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf, hospitalGltf, korfezGltf, korfezData] = await Promise.all([
+  load("./assets/city.glb?v=20261221", true),
+  fetch("./assets/track.json?v=20261221").then((r) => r.json()),
+  fetch("./assets/city.json?v=20261221").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
@@ -248,41 +251,47 @@ const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyG
   load("./assets/doner.glb?v=20261216", true),
   load("./assets/burger.glb?v=20261217", true),
   load("./assets/cigkofte.glb?v=20261217", true),
-  params.has("notrees") ? null : load("./assets/trees.glb?v=20261218", true),
+  params.has("notrees") ? null : load("./assets/trees.glb?v=20261220", true),
   load("./assets/hospital.glb?v=20261219", true).catch((e) => { console.error(e); return null; }),
+  KORFEZ ? load("./assets/korfez.glb?v=20261221", true).catch((e) => { console.error(e); return null; }) : null,
+  KORFEZ ? fetch("./assets/korfez.json?v=20261221").then((r) => r.json()).catch((e) => { console.error(e); return null; }) : null,
   loadBike(currentId, true),
 ]);
+// İkinci şehir Körfez (blender/korfez_layout.py): verisi Altay'ınkiyle birleşir, sahnesi şehir kökünün altına girer
+if (korfezGltf && korfezData && cityData.korfez) mergeCity(cityData, korfezData);
+else if (cityData.korfez) cityData.korfez = null;
+/** Körfez'in ızgara verisini Altay'ınkine ekler: düğüm ve şerit dizinleri kaydırılır */
+function mergeCity(A, K) {
+  const nOff = Math.max(...A.nodes.map((n) => n.id)) + 1, sOff = A.segs.length, lOff = A.lots.length;
+  const cat = (k) => { A[k] = [...(A[k] || []), ...(K[k] || [])]; };
+  K.tree_spots = (K.tree_spots || []).map((t) => [...t, "P"]); // sahil şehri: çoğu palmiye
+  for (const k of ["solids", "solid_curb", "parks", "trees", "tree_spots", "buildings", "walls", "roads", "boards"]) cat(k);
+  A.segs = [...A.segs, ...K.segs.map((s) => ({ ...s, next: s.next.map((i) => i + sOff), ...(s.node !== undefined ? { node: s.node + nOff } : {}) }))];
+  A.nodes = [...A.nodes, ...K.nodes.map((n) => ({ ...n, id: n.id + nOff }))];
+  A.signals = [...A.signals, ...K.signals.map((g) => ({ ...g, node: g.node + nOff }))];
+  A.lots = [...A.lots, ...K.lots.map((L) => ({ ...L, id: L.id + lOff, town: K.name }))];
+  A.flats = [K.flat];
+  // Körfez şubeleri (aynı dükkânlar) ve görev durakları
+  A.korfezShops = Object.fromEntries(["tekel", "doner", "burger", "cigkofte"].map((k) => [k, K[k]]).filter(([, v]) => v));
+  A.korfezPlaces = K.places || [];
+  A.segSplit = sOff; // trafik: Körfez şeritleri ayrı doldurulur
+  // Altay'ın doğu çıkışı: kavşaktan Körfez Yolu'nun başına (yol bulucu için)
+  const L = A.korfez.link;
+  A.roads.push({ a: L.a, b: L.b, hw: 5, boulevard: false });
+}
 
 const city = cityGltf.scene;
-const waterTime = { value: 0 }; // göl dalgaları
+if (cityData.korfez) city.add(korfezGltf.scene);
+let seaMesh = null, sea = null; // tek su düzlemi (Padrosia denizi ve göl)
 const SHADOW_RECEIVERS = new Set(["Road", "Markings", "Sidewalk", "Lots", "StartLine", "Grass", "ViewRoads", "ViewProps"]);
 city.traverse((o) => {
   if (!o.isMesh) return;
   let top = o;
-  while (top.parent && top.parent !== city && top.parent.name !== "PMG_City") top = top.parent;
+  while (top.parent && top.parent !== city && !/^PMG_(City|Korfez)$/.test(top.parent.name)) top = top.parent;
   o.receiveShadow = SHADOW_RECEIVERS.has(top.name) || SHADOW_RECEIVERS.has(o.name);
   o.castShadow = false;
   const mt = o.material;
-  if (mt?.name?.startsWith("Lake_Water")) {
-    // Göl: mavi-yeşil, dalgalı (dünya konumundan normal sapması), gökyüzünü yansıtır
-    mt.color.set("#16506a");
-    mt.roughness = 0.07;
-    mt.metalness = 0;
-    mt.envMapIntensity = 1.0;
-    mt.fog = true;
-    mt.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = waterTime;
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP;")
-        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP;\nuniform float uTime;")
-        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-          vec2 q = vWP.xz;
-          float t = uTime;
-          float dx = 0.035 * cos(q.x * 0.21 + t * 1.1) + 0.035 * cos((q.x + q.y) * 0.37 - t * 1.6) + 0.02 * cos(q.x * 0.9 - q.y * 0.4 + t * 2.3);
-          float dz = 0.035 * cos(q.y * 0.18 - t * 0.9) + 0.035 * cos((q.x - q.y) * 0.33 + t * 1.3) + 0.02 * cos(q.y * 1.1 + q.x * 0.3 - t * 2.0);
-          normal = normalize((viewMatrix * vec4(normalize(vec3(dx, 1.0, dz)), 0.0)).xyz);`);
-    };
-  }
+  if (mt?.name?.startsWith("Lake_Water")) seaMesh = o; // deniz + göl: web/src/sea.js gölgelendiricisi
   if (mt?.name?.startsWith("Terrain_")) mt.envMapIntensity = 0.6;
 });
 city.updateMatrixWorld(true);
@@ -302,9 +311,14 @@ const ABLA_BOARD = { x: -151.4, y: 0.15, z: -5.6, yaw: 0.62 };
 cityData.walls = [...(cityData.walls || []), [ABLA_BOARD.x - 2.3, ABLA_BOARD.z - 1.3, ABLA_BOARD.x + 2.3, ABLA_BOARD.z + 1.3]];
 const track = new Track(trackData);
 const cityMap = new City(cityData);
-const CAR_COUNT = params.has("notraffic") ? 0 : +params.get("traffic") || (mobile ? 55 : 85);
+if (seaMesh) {
+  const mb = cityData.map_bounds || [-2000, -2000, 2000, 2000];
+  sea = new Sea(seaMesh, cityMap.ground, { water: cityData.terrain?.water ?? -2.6, box: [mb[0] - 500, mb[1] - 500, mb[2] + 500, mb[3] + 500], mobile });
+}
+const KORFEZ_CARS = cityData.korfez && !params.has("notraffic") ? (mobile ? 20 : 35) : 0;
+const CAR_COUNT = params.has("notraffic") ? 0 : (+params.get("traffic") || (mobile ? 55 : 85)) + KORFEZ_CARS;
 const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT,
-  { shadows: !mobile, camera, lodDist: mobile ? 45 : 90, farDist: mobile ? 420 : 900 });
+  { shadows: !mobile, camera, lodDist: mobile ? 45 : 90, farDist: mobile ? 420 : 900, extraCars: KORFEZ_CARS });
 const input = new Input();
 const engine = new EngineSound();
 const sfx = new Sfx(engine);
@@ -341,6 +355,13 @@ const flagWave = turkFlag(scene, cityData.pads || []);
 // Şehrin adı Altay: giriş tabelaları (tepe yolu ve kordonun iki ucu, gelene bakar)
 townSigns(scene, [[158, 336, 0], [249, -376, Math.PI], [-311, -376, Math.PI]]
   .map(([x, z, yaw]) => ({ x, z, yaw, y: cityMap.groundAt(x, z) })), "ALTAY", "Hoş geldiniz · Nüfus 120.000");
+// Körfez giriş tabelaları (Körfez Yolu'nun iki ucunda)
+if (cityData.korfez) {
+  const [a, b] = cityData.korfez.signs;
+  // yolun sağında, gelen sürücüye bakar (doğuya giden için güney yanı, batıya giden için kuzey)
+  townSigns(scene, [{ x: a[0], z: a[1] + 8, y: a[2], yaw: -Math.PI / 2 }], "KÖRFEZ", "Hoş geldiniz · Sahil şehri");
+  townSigns(scene, [{ x: b[0], z: b[1] - 8, y: b[2], yaw: Math.PI / 2 }], "ALTAY", "Körfez Yolu · Dağ geçidi");
+}
 // Köy giriş tabelaları ve şehir merkezindeki altın motor heykelinin plaketi
 for (const v of cityData.villages || []) if (v.sign) townSigns(scene, [{ x: v.sign[0], z: v.sign[1], y: v.sign[2], yaw: v.sign[3] }], v.name.toLocaleUpperCase("tr"), "Köyü · Altay");
 goldPlaques(scene, cityData.gold_statue);
@@ -442,12 +463,23 @@ function autoGfx(fps) {
   }
 }
 const fx = params.has("nofx") ? null : new Fx(scene, { groundAt: (x, z) => cityMap.groundAt(x, z), sfx, mobile });
+// Körfez şubeleri aynı modellerin kopyasıyla kurulur (önce kopyala: kurucu modeli sahneye taşır)
+const KS = cityData.korfezShops || {};
+const twin = (g, on) => (g && on ? { ...g, scene: g.scene.clone(true) } : null);
+const kGltf = { tekel: twin(tekelGltf, KS.tekel), doner: twin(donerGltf, KS.doner), burger: twin(burgerGltf, KS.burger), cigkofte: twin(cigkofteGltf, KS.cigkofte) };
 const tekel = new Tekel(scene, cityData.tekel, tekelGltf, sfx, crowd.bubbles, { shadows: !mobile });
 const doner = new Doner(scene, cityData.doner, donerGltf, sfx, crowd.bubbles, { shadows: !mobile });
 const burger = new FoodShop(scene, cityData.burger, burgerGltf, sfx, crowd.bubbles, { shadows: !mobile, kind: "burger" });
 const cigkofte = new FoodShop(scene, cityData.cigkofte, cigkofteGltf, sfx, crowd.bubbles, { shadows: !mobile, kind: "cigkofte" });
+const branches = {
+  tekel: new Tekel(scene, KS.tekel, kGltf.tekel, sfx, crowd.bubbles, { shadows: !mobile }),
+  doner: new Doner(scene, KS.doner, kGltf.doner, sfx, crowd.bubbles, { shadows: !mobile }),
+  burger: new FoodShop(scene, KS.burger, kGltf.burger, sfx, crowd.bubbles, { shadows: !mobile, kind: "burger" }),
+  cigkofte: new FoodShop(scene, KS.cigkofte, kGltf.cigkofte, sfx, crowd.bubbles, { shadows: !mobile, kind: "cigkofte" }),
+};
 const rally = new Rally(scene, cityData.rally, rallyGltf, sfx, crowd.bubbles, { shadows: !mobile });
 // Hız kamerası (bulvar): ceza + maganda puanı
+addHighway((cityData.ribbons || []).find((r) => r.name === "Körfez Yolu"));
 const radar = new Radar(scene, (x, z) => cityMap.groundAt(x, z), { shadows: !mobile });
 let magandaPts = Number(store.get("maganda", 0)) || 0;
 function renderMaganda(pop = false) {
@@ -459,9 +491,9 @@ function renderMaganda(pop = false) {
   if (pop) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
 }
 renderMaganda();
-function radarCatch(kmh) {
-  const t = ticket(kmh);
-  if (!t) { toast(`Radar · ${kmh} km/s`, `Sınır ${RADAR.limit}, temiz geçtin`); return null; }
+function radarCatch(kmh, R = radar.last.R) {
+  const t = ticket(kmh, R.limit);
+  if (!t) { toast(`Radar · ${kmh} km/s`, `${R.name} · sınır ${R.limit}, temiz geçtin`); return null; }
   radar.shoot();
   sfx.cameraFlash?.();
   const fl = $("radar-flash");
@@ -471,9 +503,11 @@ function radarCatch(kmh) {
   magandaPts += t.pts;
   store.set("maganda", magandaPts);
   renderMaganda(true);
-  toast(`📸 Radara yakalandın! ${kmh} km/s`, `Ceza −${paid} ₺ · Maganda puanı +${t.pts} (toplam ${magandaPts})`);
+  toast(`📸 Radara yakalandın! ${kmh} km/s`, `${R.name} (${R.limit}) · Ceza −${paid} ₺ · Maganda +${t.pts} (toplam ${magandaPts})`);
   buzz([30, 40, 30]);
-  report("radar", { kmh, fine: paid, pts: t.pts });
+  // 25 km/s'den fazla aşım ekip çağırır (60+ aşımda iki yıldız)
+  if (t.over >= 25) setTimeout(() => wanted(t.over >= 60 ? 2 : 1, `Radar ${kmh} km/s · ekip yolda`), 1400);
+  report("radar", { kmh, fine: paid, pts: t.pts, at: R.id });
   return { ...t, paid };
 }
 const ablaBoard = ablaBoardGltf.scene;
@@ -641,6 +675,7 @@ function runOver(ped, vx, vz, speed) {
   crowd.scare(ped.x, ped.z);
   runOvers++;
   if (runOvers === 5) setTimeout(() => playCutscene("aglama"), 2600);
+  wanted(1, "Yaya ezdin, polis peşinde");
   toast(runOvers === 1 ? "Yaya ezdin!" : `${runOvers}. yaya!`, bike.car ? "Maganda!" : "Yavaşla, kendin de uçarsın");
   report("runover", { v: +speed.toFixed(1), n: runOvers });
 }
@@ -675,7 +710,7 @@ function checkRunOver() {
   }
 }
 /** Yürürken trafikteki araç çarparsa */
-let walkHitAt = -10;
+let walkHitAt = -10, policeHitAt = -10;
 function checkWalkerHit() {
   const c = traffic.collide(walk.pos.x, walk.pos.z, 0.35);
   if (!c) return;
@@ -715,9 +750,12 @@ function updateGore(dt) {
     hp = Math.min(100, hp + dt * 5);
   }
   if ((goreFrame++ & 7) === 0 || dead) renderHp();
-  if (ambulance) {
-    const d = ambulance.update(dt, camera.position);
-    sfx.siren(d, ambulance.state === "coming" && ambulance.remaining < 50 ? 2 : 1);
+  const dp = updatePolice(dt);
+  if (ambulance || police) {
+    const d = ambulance ? ambulance.update(dt, camera.position) : Infinity;
+    // tek siren sesi: en yakındaki; polis yakında "yelp" (hızlı) çalar
+    if (dp < d) sfx.siren(dp, dp < 60 ? 2 : 1);
+    else sfx.siren(d, ambulance.state === "coming" && ambulance.remaining < 50 ? 2 : 1);
   }
 }
 function renderDeadText() {
@@ -746,9 +784,16 @@ function updateLife(dt) {
   doner.update(dt, live ? who : null, honk);
   burger.update(dt, live ? who : null, honk);
   cigkofte.update(dt, live ? who : null, honk);
+  for (const b of Object.values(branches)) if (b.obj) b.update(dt, live ? who : null, honk);
   rally.update(dt, live ? who : null, honk);
   const rk = radar.update(dt, mode === "ride" && !bike.crashed && !AUTO ? bike : null);
   if (rk !== null) radarCatch(rk);
+  updateRadarWarn();
+  const cp = checkpoints?.update(dt, mode === "ride" && !bike.crashed && !AUTO && !dead ? playerState() : null);
+  if (cp && !police?.active) {
+    wanted(1, `${cp.name} · ${cp.kmh} km/s`);
+    sfx.megaphone?.(0);
+  }
   honk = false;
   hornCool -= dt;
   if (tipsy > 0) {
@@ -805,6 +850,94 @@ load("./assets/ambulance.glb?v=20261219").then((g) => {
   hospital?.addAmbulances(g.scene); // önce kopyala: oyun ambulansı ışık malzemelerini değiştirir
   ambulance = new Ambulance(scene, g, nav, cityMap, { shadows: !mobile });
 }).catch((e) => console.error(e));
+// Polis kovalamacası (blender/police.py): radar, yaya ezme ya da ekibe çarpma aranma yıldızı yakar
+let police = null, checkpoints = null;
+if (!params.has("nopolice")) load("./assets/police.glb?v=20261217").then((g) => {
+  checkpoints = new Checkpoints(scene, (x, z) => cityMap.groundAt(x, z), g, { shadows: !mobile }); // önce kopyala
+  police = new Police(scene, g, nav, cityMap, { shadows: !mobile });
+}).catch((e) => console.error(e));
+/** Radar uyarısı (belirteç): önde 170 m içinde radar varsa HUD'da kamera + sınır */
+let radarWarnShown = "";
+function updateRadarWarn() {
+  const el = $("radar-warn");
+  if (!el) return;
+  const a = mode === "ride" && !dead && !AUTO ? radar.ahead(bike.object.position.x, bike.object.position.z, bike.yaw) : null;
+  const txt = a ? `${a.R.limit}|${Math.round(a.dist / 10) * 10}` : "";
+  if (txt === radarWarnShown) return;
+  radarWarnShown = txt;
+  el.hidden = !a;
+  if (!a) return;
+  el.querySelector("b").textContent = a.R.limit;
+  el.querySelector("small").textContent = `Radar ${Math.round(a.dist / 10) * 10} m`;
+  el.classList.toggle("over", bike.speed * 3.6 > a.R.limit);
+}
+function playerState() {
+  const riding = mode === "ride";
+  const P = riding ? bike.object.position : walk.pos;
+  return {
+    x: P.x, z: P.z, yaw: riding ? bike.yaw : walk.yaw ?? 0, speed: riding ? bike.speed : 0,
+    down: riding ? bike.crashed > 0 || bike.speed < 2 : true,
+    present: (riding || mode === "walk") && !dead,
+  };
+}
+/** Aranma yıldızını yak (level en az, aktifse +1) */
+function wanted(level, why) {
+  if (!police || AUTO || dead || (mode !== "ride" && mode !== "walk")) return;
+  const was = police.stars;
+  const st = police.raise(level, playerState());
+  if (st === was) return;
+  renderWanted(true);
+  toast(was ? `🚨 Aranma ${"★".repeat(st)}` : "🚨 Polis peşinde!", why || "Ekipleri atlat ya da kenara çek");
+  sfx.megaphone?.(0);
+  report("wanted", { stars: st, why });
+}
+let wantedShown = "";
+function renderWanted(pop = false) {
+  const el = $("wanted");
+  if (!el) return;
+  const on = !!police?.active;
+  if (el.hidden !== !on) el.hidden = !on;
+  document.body.classList.toggle("chase", on);
+  if (!on) { wantedShown = ""; return; }
+  const st = "★".repeat(police.stars) + "☆".repeat(3 - police.stars);
+  const esc = Math.min(99, Math.round((100 * police.escape) / police.escapeNeed));
+  const txt = police.bust > 0.3 ? `🚨 ${st} · YAKALANIYORSUN` : esc > 0 ? `🚨 ${st} · Kaçış %${esc}` : `🚨 ${st} · Aranıyorsun`;
+  if (txt !== wantedShown) { el.textContent = txt; wantedShown = txt; }
+  el.classList.toggle("bust", police.bust > 0.3);
+  if (pop) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+}
+function updatePolice(dt) {
+  if (!police) return Infinity;
+  if (dead && police.active) { police.clear(); renderWanted(); }
+  const r = police.update(dt, playerState(), camera.position);
+  if (r.busted) {
+    const fine = Math.min(money, 150 * r.busted + 50);
+    if (fine > 0) addMoney(-fine, "Polis cezası");
+    const lost = Math.min(magandaPts, r.busted);
+    magandaPts -= lost;
+    store.set("maganda", magandaPts);
+    renderMaganda(true);
+    toast("🚔 Yakalandın!", `Ceza −${fine} ₺${lost ? ` · Maganda puanı −${lost}` : ""}`);
+    crowd.bubbles.say("Ehliyet, ruhsat!", playerState(), 2.6, "#7fb2ff", 3);
+    speak("Ehliyet, ruhsat lütfen!", { force: true });
+    buzz([80, 60, 80]);
+    report("busted", { stars: r.busted, fine });
+  } else if (r.escaped) {
+    const pts = 2 * r.escaped;
+    magandaPts += pts;
+    store.set("maganda", magandaPts);
+    renderMaganda(true);
+    toast("😎 Polisi ektin!", `Maganda puanı +${pts} (toplam ${magandaPts})`);
+    report("escaped", { stars: r.escaped });
+  }
+  if (r.line && r.linePos) {
+    crowd.bubbles.say(r.line, r.linePos, 3.2, "#7fb2ff", 2.6);
+    sfx.megaphone?.(Math.hypot(r.linePos.x - camera.position.x, r.linePos.z - camera.position.z));
+    speak(r.line, { rate: 1.05 });
+  }
+  if ((goreFrame & 7) === 0 || r.busted || r.escaped) renderWanted();
+  return r.siren;
+}
 function callAmbulance() {
   if (!ambulance || !dead) return;
   const p = dead.from === "walk" ? walk.pos : ragdoll.active ? ragdoll.hips : bike.object.position;
@@ -837,6 +970,7 @@ const missions = new Missions(scene, cityMap, store, {
   doner,
   burger,
   cigkofte,
+  branches,
   toast,
   onTarget: (P) => bigMap.setTarget(P),
 });
@@ -995,6 +1129,11 @@ const SHOPS = {
 };
 SHOPS.tekel.icon = "🍺";
 SHOPS.tekel.short = "Tekel";
+// Körfez şubeleri: aynı ad ve menü, Körfez'e özgü görev listesi
+for (const [k, npc] of Object.entries(branches)) {
+  if (!npc.obj) continue;
+  SHOPS[`k_${k}`] = { ...SHOPS[k], id: `k_${k}`, npc, sub: `${SHOPS[k].sub} · Körfez şubesi` };
+}
 for (const S of Object.values(SHOPS)) {
   S.jobs = () => missions.offers[S.id];
   S.active = () => missions.delivery;
@@ -1016,6 +1155,8 @@ function hideShopPrompts() {
   $("mission-hud").hidden = true;
   $("nav-hud").hidden = true;
   $("money-meter").hidden = true;
+  $("radar-warn").hidden = true;
+  radarWarnShown = "";
   $("earn-pop")?.classList.remove("show");
   earnTimer = 0;
 }
@@ -1937,6 +2078,8 @@ function toGarage() {
   hideShopPrompts();
   missions.cancelHill();
   missions.cancelDelivery();
+  police?.reset();
+  renderWanted();
   $("crash-prompt").hidden = true;
   mode = "garage";
   $("garage").hidden = false;
@@ -2322,7 +2465,7 @@ function step(dt) {
   for (const o of bike.car ? [0, 1.6, -1.6] : [0]) {
     const fx_ = -Math.sin(bike.yaw) * o, fz_ = -Math.cos(bike.yaw) * o;
     const qx = p.x + fx_, qz = p.z + fz_;
-    const h = cityMap.collideBike(qx, qz, bike.radius) || traffic.collide(qx, qz, bike.radius - 0.05);
+    const h = cityMap.collideBike(qx, qz, bike.radius) || traffic.collide(qx, qz, bike.radius - 0.05) || police?.collide(qx, qz, bike.radius - 0.05) || checkpoints?.collide(qx, qz, bike.radius - 0.05);
     if (h) { wall = { ...h, x: h.x - fx_, z: h.z - fz_ }; break; }
   }
   if (wall) {
@@ -2330,6 +2473,7 @@ function step(dt) {
     p.z = wall.z;
     if (bike.speed > 2 && !bike.crashed) {
       const vx = -Math.sin(bike.yaw) * bike.speed * bike.dir, vz = -Math.cos(bike.yaw) * bike.speed * bike.dir;
+      if (wall.police && clock - policeHitAt > 3) { policeHitAt = clock; wanted(1, "Ekip otosuna çarptın!"); }
       let rx = vx, rz = vz;
       if (wall.car) { rx -= wall.car[0]; rz -= wall.car[1]; }
       const close = -(rx * wall.nx + rz * wall.nz);
@@ -2458,7 +2602,7 @@ function drawHud() {
   const bl = bestLap(currentId);
   $("best").textContent = isFinite(bl) ? `En iyi ${fmt(bl)}` : "";
   // küçük harita telefonda iki karede bir (2B canvas çizimi ucuz değil)
-  if (!mobile || (hudFrame++ & 1) === 0) minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw, activeRoute);
+  if (!mobile || (hudFrame++ & 1) === 0) minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw, activeRoute, police?.active ? police.blips() : null, checkpoints?.list);
   updateDirtMeter();
 
   const w = $("wheelie");
@@ -2492,7 +2636,10 @@ renderer.setAnimationLoop((now) => {
   last = now;
   const loc = step(dt);
   radioLevel(dt);
-  waterTime.value = now / 1000;
+  if (sea) {
+    const su = sky.material.uniforms;
+    sea.update(now / 1000, { sunDir: weather.sunDir, top: su?.top?.value, horizon: su?.horizon?.value, sunColor: sun.color, sunInt: sun.intensity, night: weather.night });
+  }
   if (camera.position.y > 20) flagWave(now / 1000); // yalnız tepeye yakınken dalgalandır
   if (grass) {
     if (mode === "walk") grassPush.set(walk.pos.x, walk.gy ?? 0, walk.pos.z);
@@ -2560,7 +2707,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, balconies, trees, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get ambulance() { return ambulance; }, hospital, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, balconies, trees, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get ambulance() { return ambulance; }, get police() { return police; }, get checkpoints() { return checkpoints; }, RADARS, wanted, hospital, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   missions, buyTekel, toggleCourier, nav, buyBike, doner, burger, cigkofte, rally, shopPanel, openShop, buyItem, takeJob, SHOPS,
   get tipsy() { return tipsy; }, set tipsy(v) { tipsy = v; },

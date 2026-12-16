@@ -86,7 +86,7 @@ if which in ("all", "desktop"):
         print("kaza:", json.dumps(k))
         if not (k["ragdoll"] and k["yatti"] and k["dugme"]) or k["devrik"] or k["ragdoll2"] or k["sonra"] != "ride":
             print("HATA: kaza"); ok = False
-        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 24 or m["hedef"] is None:
+        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 36 or m["hedef"] is None:
             print("HATA: harita"); ok = False
         # Miting Alanı: harita POI + sahne + korna ile tezahürat
         rl = b.eval("""(()=>{
