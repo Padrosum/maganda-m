@@ -26,7 +26,7 @@
     <div id="eds-flash" aria-hidden="true"></div>
     <div id="radio-name" aria-live="polite"></div>
     <div id="hp-meter" hidden title="Can"><i></i><span>Can 100</span></div>
-    <div id="money-meter" hidden title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b></div>
+    <div id="money-meter" hidden title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b><em id="maganda-pts" hidden>Maganda ★ 0</em></div>
     <div id="earn-pop" aria-live="polite"></div>
     <div id="energy-meter" hidden>⚡ Enerji · <b>0</b> sn</div>
     <div id="tipsy-meter" hidden>🍺 Çakırkeyif · <b>0</b> sn</div>
@@ -102,6 +102,7 @@
         <p id="bike-kind"></p>
         <dl id="bike-spec"></dl>
         <div id="bike-bars"></div>
+        <div class="paint-row"><span>Boya <b id="paint-name">Fabrika</b></span><div id="paint" role="group" aria-label="Motor boyası"></div></div>
         <p id="bike-best"></p>
         <form id="unlock" hidden autocomplete="off">
           <p class="lock-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v10H5z" /></svg> <span>Bu araç kilitli. Satın al ya da kodu gir.</span></p>
@@ -209,6 +210,7 @@
 
     <div id="loading"><span class="wordmark">MAGANDA</span><span class="load-sub">Motoriçe</span><div id="load-text">Yükleniyor</div><div class="load-made"><b>p3ge</b> motoru ile yapılmıştır</div></div>
     <div id="fade"></div>
+    <div id="radar-flash"></div>
     <button id="flip" class="chip" aria-label="Görüntüyü çevir"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4" /></svg></button>
     <div id="a2hs" hidden>Tam ekran için Safari'de <b>Paylaş</b> → <b>Ana Ekrana Ekle</b> <button id="a2hs-close" aria-label="Kapat">✕</button></div>
     </div>
@@ -216,6 +218,6 @@
       { "imports": { "three": "./vendor/three/build/three.module.js",
                      "three/addons/": "./vendor/three/addons/" } }
     </script>
-    <script type="module" src="./src/main.js?v=20261217f"></script>
+    <script type="module" src="./src/main.js?v=20261217g"></script>
   </body>
 </html>

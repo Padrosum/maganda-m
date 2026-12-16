@@ -80,8 +80,9 @@ if which in ("all", "desktop"):
             for (let i=0;i<60 && !pmg.ragdoll.active;i++) pmg.simulate(1/30);
             const r0=pmg.ragdoll.active; pmg.simulate(4);
             return {ragdoll:r0, yatti:pmg.ragdoll.settled, dugme:!document.getElementById("crash-prompt").hidden}})()""")
-        b.eval("pmg.getUp()"); b.sleep(1.2)
-        k.update(b.eval("({sonra: pmg.mode, devrik: pmg.bike.crashed > 0, ragdoll2: pmg.ragdoll.active})"))
+        # kalkış animasyonu (yerden kalkar, silkelenir, motora yürür) bitene dek ilerlet
+        b.eval("pmg.getUp(); for (let i = 0; i < 48 && pmg.getUpAnim; i++) pmg.simulate(0.25)"); b.sleep(0.5)
+        k.update(b.eval("({sonra: pmg.mode, devrik: pmg.bike.crashed > 0, ragdoll2: pmg.ragdoll.active, anim: !!pmg.getUpAnim})"))
         print("kaza:", json.dumps(k))
         if not (k["ragdoll"] and k["yatti"] and k["dugme"]) or k["devrik"] or k["ragdoll2"] or k["sonra"] != "ride":
             print("HATA: kaza"); ok = False
@@ -193,7 +194,7 @@ if which in ("all", "desktop"):
                     moneyAfterHill, hillBest: pmg.missions.hillBest};
         })()""")
         print("dükkânlar, para & görevler:", json.dumps(ms, ensure_ascii=False))
-        if not (ms["shopBtn"] and ms["panel"] == "tekel" and ms["poorShown"] and ms["deniedHp"] == 50
+        if not (ms["shopBtn"] and ms["panel"] == "tekel" and ms["poorShown"] and abs(ms["deniedHp"] - 50) < 2  # kendiliğinden iyileşme 0,2 sn
                 and ms["moneyAfterBuy"] == 135 and ms["hpAfter"] > 50 and ms["boost"] > 0 and ms["energyHud"]
                 and ms["tipsy"] > 0 and ms["tipsyHud"] and ms["sober"] and ms["jobsTab"]
                 and ms["order"] and ms["hudOn"] and ms["navHudOn"] and ms["routePts"] >= 2
@@ -212,6 +213,33 @@ if which in ("all", "desktop"):
         print("animasyon:", json.dumps(an))
         if not (an["bad"] == 0 and an["shins"] == 2 * an["st"]["drawn"] and an["fore"] == an["shins"] and an["gest"] == "wave" and an["bones"] == 4):
             print("HATA: animasyon"); ok = False
+        # Boya, radar (ceza + maganda puanı), kalkış animasyonu
+        ex = b.eval("""(()=>{
+            const id = pmg.bike.phys ? null : null;
+            pmg.setPaint('teal');
+            let teal = 0; pmg.bike.model.traverse(o => { if (o.isMesh && /(_Paint|^Paint_|^cross_Red)$/.test(o.material.name) && o.material.color.getHexString() === '13b5c4') teal++; });
+            pmg.setPaint('orig');
+            const m0 = pmg.money, p0 = pmg.maganda;
+            pmg.money = 500;
+            const t = pmg.radarCatch(130);
+            const r = { fine: 500 - pmg.money, pts: pmg.maganda - p0, hud: document.getElementById('maganda-pts').textContent };
+            pmg.money = m0;
+            return { teal, t, r };
+        })()""")
+        print("boya/radar:", json.dumps(ex))
+        if not (ex["teal"] > 0 and ex["t"] and ex["r"]["fine"] == ex["t"]["fine"] and ex["r"]["pts"] == ex["t"]["pts"] > 0):
+            print("HATA: boya/radar"); ok = False
+        up = b.eval("""(()=>{
+            pmg.ragdoll.start(pmg.bike.model, {x: -6, y: 1, z: 0}, 1); pmg.bike.crash('wall');
+            for (let i = 0; i < 40 && !(pmg.ragdoll.settled && pmg.bike.crashed > 1.3); i++) pmg.simulate(0.25);
+            pmg.getUp();
+            const started = !!pmg.getUpAnim;
+            let t = 0; while (pmg.getUpAnim && t < 12) { pmg.simulate(0.25); t += 0.25; }
+            return { started, t, crashed: pmg.bike.crashed, rider: pmg.bike.model.getObjectByName('Rider').visible };
+        })()""")
+        print("kalkış:", json.dumps(up))
+        if not (up["started"] and up["t"] < 12 and up["crashed"] == 0 and up["rider"]):
+            print("HATA: kalkış animasyonu"); ok = False
         # Renk filtresi: Miami varsayılan (CustomToneMapping + Miami gökyüzü), Doğal'a geçiş ve geri
         gr = b.eval("""(()=>{
             const m0 = pmg.grade, tm0 = pmg.renderer.toneMapping;
