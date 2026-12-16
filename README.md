@@ -18,6 +18,13 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   direği ve "70" tabelası. Sınırı aşıp geçen flaşa yakalanır: ceza
   (25 ₺ + aşım başına, en çok 300 ₺) ama **maganda puanı** da kazanır
   (her 30 km/s aşım +1). Puan cüzdanın altında görünür, saklanır.
+- **Garaj ekranı**: üstte marka, cüzdan, bağış ve ⚙ ayarlar paneli
+  (direksiyon, grafik, renk, ön kaldırma desteği); solda motor kartı (kendi
+  içinde kayar); sağda sürüklenince dönen motor; altta kaydırılabilir motor
+  seçici ve *Sür* (kilitli satılık motorda *Satın al*). Boyutlar oyun
+  yüksekliğine göre `--ui` ölçeğiyle küçülür (`orient.js`; telefonda alt
+  sınır 0,78, dokunma hedefi en az 36 px); 640×300'den masaüstüne kadar hiçbir
+  öğe ekran dışına taşmaz. Dar/dik masaüstü penceresinde kart sahnenin altına iner.
 - **Motor boyası** (`web/src/paint.js`): garajda ana boya rengi seçilir
   (Fabrika, kırmızı, siyah, beyaz, turkuaz, pembe, mor, yeşil, turuncu,
   metalik altın); motor başına saklanır.

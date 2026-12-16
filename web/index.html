@@ -91,19 +91,17 @@
     </div>
 
     <div id="garage">
-      <header class="brand"><span class="plate" aria-hidden="true"><b>TR</b>63 MGD 66</span><span class="wordmark">MAGANDA</span><span class="sub">Motoriçe</span></header>
-      <aside class="credits">
-        <div id="garage-money" title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b></div>
-        <a class="made" href="https://github.com/Padrosum/p3ge" target="_blank" rel="noopener"><b>p3ge</b> motoru ile yapılmıştır</a>
-        <a class="coffee" href="https://buymeacoffee.com/padrosum" target="_blank" rel="noopener"><span aria-hidden="true">☕</span> Bağış yap</a>
-      </aside>
-      <section class="bike-info" aria-live="polite">
+      <header class="g-top">
+        <div class="brand"><span class="plate" aria-hidden="true"><b>TR</b>63 MGD 66</span><span class="wordmark">MAGANDA</span><span class="sub">Motoriçe</span></div>
+        <div class="g-tools">
+          <div id="garage-money" title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b></div>
+          <a class="coffee" href="https://buymeacoffee.com/padrosum" target="_blank" rel="noopener" aria-label="Bağış yap"><span aria-hidden="true">☕</span><span class="lbl">Bağış yap</span></a>
+          <button id="g-settings-btn" class="icon-btn" aria-label="Ayarlar" aria-expanded="false" aria-controls="g-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></svg></button>
+        </div>
+      </header>
+      <section class="bike-info" id="bike-card" aria-live="polite">
         <h1 id="bike-name">—</h1>
         <p id="bike-kind"></p>
-        <dl id="bike-spec"></dl>
-        <div id="bike-bars"></div>
-        <div class="paint-row"><span>Boya <b id="paint-name">Fabrika</b></span><div id="paint" role="group" aria-label="Motor boyası"></div></div>
-        <p id="bike-best"></p>
         <form id="unlock" hidden autocomplete="off">
           <p class="lock-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v10H5z" /></svg> <span>Bu araç kilitli. Satın al ya da kodu gir.</span></p>
           <button type="button" id="buy-bike" class="buy-btn">Satın al</button>
@@ -112,36 +110,48 @@
             <button type="submit" class="primary">Aç</button>
           </div>
         </form>
+        <dl id="bike-spec"></dl>
+        <div id="bike-bars"></div>
+        <div class="paint-row"><span>Boya <b id="paint-name">Fabrika</b></span><div id="paint" role="group" aria-label="Motor boyası"></div></div>
+        <p id="bike-best"></p>
+        <p class="keys">Oklar ya da WASD ile sür, boşluk ön kaldırır, Shift kaydırır, T vakit, Y hava. Enter başlatır.</p>
       </section>
-      <button class="nav prev" id="prev" aria-label="Önceki motor"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg></button>
-      <button class="nav next" id="next" aria-label="Sonraki motor"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg></button>
-      <footer>
-        <nav id="bike-list" aria-label="Motor seç"></nav>
-        <div class="go">
-          <div class="settings">
-            <div class="seg touch-only" id="steer-mode" role="radiogroup" aria-label="Direksiyon">
-              <button data-mode="drag" role="radio">Kaydır</button>
-              <button data-mode="buttons" role="radio">Düğme</button>
-              <button data-mode="tilt" role="radio">Eğim</button>
-            </div>
-            <div class="seg desk-only" id="gfx" role="radiogroup" aria-label="Grafik kalitesi">
-              <span class="seg-label" aria-hidden="true">Grafik</span>
-              <button data-gfx="auto" role="radio" title="FPS düşerse kendiliğinden azaltır">Oto</button>
-              <button data-gfx="low" role="radio">Düşük</button>
-              <button data-gfx="med" role="radio">Orta</button>
-              <button data-gfx="high" role="radio">Yüksek</button>
-            </div>
-            <div class="seg" id="grade" role="radiogroup" aria-label="Renk filtresi">
-              <span class="seg-label" aria-hidden="true">Renk</span>
-              <button data-grade="miami" role="radio" title="Turkuaz gök, sıcak gün batımı, pastel cepheler">Miami</button>
-              <button data-grade="natural" role="radio">Doğal</button>
-            </div>
-            <label class="toggle"><input type="checkbox" id="assist" checked /><span>Ön kaldırma desteği</span></label>
-          </div>
-          <button id="start" class="primary">Sür</button>
+      <div class="g-stage"><span class="drag-hint" aria-hidden="true">⟷ Sürükle, motoru çevir</span></div>
+      <footer class="g-bottom">
+        <div class="picker">
+          <button class="nav prev" id="prev" aria-label="Önceki motor"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg></button>
+          <nav id="bike-list" aria-label="Motor seç"></nav>
+          <button class="nav next" id="next" aria-label="Sonraki motor"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg></button>
         </div>
+        <button id="buy-cta" class="primary buy-cta" hidden>Satın al</button>
+        <button id="start" class="primary">Sür</button>
       </footer>
-      <p class="keys">Oklar ya da WASD ile sür, boşluk ön kaldırır, Shift kaydırır, T vakit, Y hava. Enter başlatır.</p>
+      <div id="g-settings" class="g-sheet" hidden>
+        <h2>Ayarlar</h2>
+        <div class="opt touch-only"><span>Direksiyon</span>
+          <div class="seg" id="steer-mode" role="radiogroup" aria-label="Direksiyon">
+            <button data-mode="drag" role="radio">Kaydır</button>
+            <button data-mode="buttons" role="radio">Düğme</button>
+            <button data-mode="tilt" role="radio">Eğim</button>
+          </div>
+        </div>
+        <div class="opt desk-only"><span>Grafik</span>
+          <div class="seg" id="gfx" role="radiogroup" aria-label="Grafik kalitesi">
+            <button data-gfx="auto" role="radio" title="FPS düşerse kendiliğinden azaltır">Oto</button>
+            <button data-gfx="low" role="radio">Düşük</button>
+            <button data-gfx="med" role="radio">Orta</button>
+            <button data-gfx="high" role="radio">Yüksek</button>
+          </div>
+        </div>
+        <div class="opt"><span>Renk</span>
+          <div class="seg" id="grade" role="radiogroup" aria-label="Renk filtresi">
+            <button data-grade="miami" role="radio" title="Turkuaz gök, sıcak gün batımı, pastel cepheler">Miami</button>
+            <button data-grade="natural" role="radio">Doğal</button>
+          </div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="assist" checked /><span>Ön kaldırma desteği</span></label>
+        <a class="made" href="https://github.com/Padrosum/p3ge" target="_blank" rel="noopener"><b>p3ge</b> motoru ile yapılmıştır</a>
+      </div>
     </div>
 
     <div id="cutscene" hidden>
@@ -218,6 +228,6 @@
       { "imports": { "three": "./vendor/three/build/three.module.js",
                      "three/addons/": "./vendor/three/addons/" } }
     </script>
-    <script type="module" src="./src/main.js?v=20261217h"></script>
+    <script type="module" src="./src/main.js?v=20261217i"></script>
   </body>
 </html>

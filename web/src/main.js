@@ -36,7 +36,7 @@ import { Dirt } from "./dirt.js";
 import { Walk } from "./walk.js";
 import { Ragdoll } from "./ragdoll.js";
 import { Sfx } from "./sfx.js";
-import { view, pt, onView, setFlip, askMotion, isIOS } from "./orient.js";
+import { view, pt, rect, onView, setFlip, askMotion, isIOS } from "./orient.js";
 import { Billboards, billboardSpots, teaSigns, statuePlaques, offroadSigns, townSigns, turkFlag, goldPlaques } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
 import { Animals } from "./animals.js";
@@ -1641,6 +1641,14 @@ function renderGarage() {
     buyBtn.classList.toggle("poor", poor);
     buyBtn.textContent = poor ? `Satın al · ${b.price} ₺ (${b.price - money} ₺ eksik)` : `Satın al · ${b.price} ₺`;
   } else if (buyBtn) buyBtn.hidden = true;
+  // Kilitli ve satılık: alt şeritte Sür'ün yerinde satın alma düğmesi
+  const cta = $("buy-cta"), sell = locked && !!b.price;
+  cta.hidden = !sell;
+  $("start").hidden = sell;
+  if (sell) {
+    cta.classList.toggle("poor", money < b.price);
+    cta.textContent = `Satın al · ${b.price} ₺`;
+  }
   if (locked) {
     $("bike-best").textContent = b.id === "impala"
       ? "Altay'da 10 kedi besle, parayla al ya da kodu gir."
@@ -1669,6 +1677,7 @@ function buyBike(id = currentId) {
   return true;
 }
 $("buy-bike").addEventListener("click", () => buyBike());
+$("buy-cta").addEventListener("click", () => buyBike());
 // Kilit kodu: "sena" (büyük/küçük harf fark etmez) kilitli araçların hepsini açar
 $("unlock").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1706,9 +1715,21 @@ setSteerMode(store.get("steer", "drag") === "tilt" ? "drag" : store.get("steer",
 $("assist").checked = store.get("assist", "1") === "1";
 $("assist").addEventListener("change", (e) => { store.set("assist", e.target.checked ? 1 : 0); if (bike) bike.assist = e.target.checked; });
 
-// Garajda sürükleyerek motorun çevresinde dön
+// Garaj ayarlar paneli (dişli düğmesi)
+function toggleSettings(open = $("g-settings").hidden) {
+  $("g-settings").hidden = !open;
+  $("g-settings-btn").setAttribute("aria-expanded", String(open));
+}
+$("g-settings-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleSettings(); });
+$("garage").addEventListener("pointerdown", (e) => {
+  if (!$("g-settings").hidden && !e.target.closest("#g-settings, #g-settings-btn")) toggleSettings(false);
+});
+
+// Garajda sahneyi sürükleyerek motorun çevresinde dön
 let orbit = 0.6, orbitDrag = null;
-$("garage").addEventListener("pointerdown", (e) => { if (e.target === $("garage")) orbitDrag = { x: pt(e).x, o: orbit }; });
+$("garage").addEventListener("pointerdown", (e) => {
+  if (e.target === $("garage") || e.target.classList.contains("g-stage")) orbitDrag = { x: pt(e).x, o: orbit };
+});
 addEventListener("pointermove", (e) => { if (orbitDrag) orbit = orbitDrag.o - (pt(e).x - orbitDrag.x) * 0.008; });
 addEventListener("pointerup", () => (orbitDrag = null));
 
@@ -1808,6 +1829,8 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (mode === "garage") {
+    if (e.code === "Escape" && !$("g-settings").hidden) { toggleSettings(false); return; }
+    if (e.target?.tagName === "INPUT") return; // kilit kodu yazarken
     if (e.code === "Enter") startRide();
     if (e.code === "ArrowLeft") cycle(-1);
     if (e.code === "ArrowRight") cycle(1);
@@ -1898,6 +1921,19 @@ function resetFreeCam(zoom = false) {
   cv.style.touchAction = "none";
 }
 
+// Garaj sahnesinin merkezi, ekran ortasına göre NDC olarak (x sağa, y yukarı)
+let stageNdc = { x: 0.32, y: 0 }, stageAt = 0;
+function garageStage() {
+  const now = performance.now();
+  if (now - stageAt < 250) return stageNdc;
+  stageAt = now;
+  const el = document.querySelector("#garage .g-stage");
+  if (!el || $("garage").hidden) return stageNdc;
+  const r = rect(el);
+  if (r.width < 10) return stageNdc;
+  stageNdc = { x: ((r.left + r.width / 2) / view.w) * 2 - 1, y: -(((r.top + r.height / 2) / view.h) * 2 - 1) };
+  return stageNdc;
+}
 function placeCamera(dt, snap = false) {
   const p = bike.object.position;
   const gy = cityMap.groundAt(p.x, p.z); // yokuşta kamera zeminle yükselir
@@ -1907,11 +1943,15 @@ function placeCamera(dt, snap = false) {
     tmp.set(p.x + Math.sin(orbit + bike.yaw) * r, gy + 1.25 + (bike.car ? 0.6 : 0), p.z + Math.cos(orbit + bike.yaw) * r);
     camPos.lerp(tmp, snap ? 1 : 1 - Math.exp(-dt * 4));
     camera.position.copy(camPos);
-    // Motor ekranın sağ yarısında dursun: bakış noktası sola kaydırılır
-    const right = new THREE.Vector3().subVectors(p, camPos).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP);
-    camera.lookAt(tmp.set(p.x, gy + 0.75, p.z).addScaledVector(right, -1.25));
+    // Motor kartın yanındaki boş sahnenin ortasında dursun: bakış noktası,
+    // sahne merkezinin ekran ortasından sapması kadar kaydırılır (NDC → dünya).
     camera.fov = baseFov() - 8;
     camera.updateProjectionMatrix();
+    const st = garageStage();
+    const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const dist = camPos.distanceTo(tmp.set(p.x, gy + 0.75, p.z));
+    const right = new THREE.Vector3().subVectors(p, camPos).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP);
+    camera.lookAt(tmp.addScaledVector(right, -st.x * tv * camera.aspect * dist).setY(gy + 0.75 - st.y * tv * dist));
     return;
   }
   if (mode === "dead" && dead?.body) {
