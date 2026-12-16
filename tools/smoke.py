@@ -291,6 +291,20 @@ if which in ("all", "desktop"):
         print("otopilot trafiksiz 240 sn:", json.dumps(r))
         if r["lap"] < 3 or r["hits"] > 0:
             print("HATA: otopilot turu (bordür)"); ok = False
+    # Araba ve ATV: otopilot turu (tutunma sınırı, dönüş ataleti, understeer ile)
+    for car in ("impala", "cabrio", "atv"):
+        with Browser(1280, 720) as b:
+            b.open(URL + "?nocut=1&nomenu=1"); b.wait_for("window.pmg && pmg.bike", 120)
+            b.eval("localStorage.setItem('pmg.unlock.sena', '1')")  # kilitli araçlar
+            b.open(URL + f"?auto=1&nomenu=1&bike={car}&notraffic=1")
+            b.sleep(1.5)
+            b.wait_for("window.pmg && pmg.simulate && pmg.bike && pmg.mode === 'ride'", 120)
+            r = b.eval("pmg.simulate(200)")
+            r.pop("hitAt", None)
+            r["hasar"] = round(b.eval("pmg.bike.damage"))
+            print(f"otopilot {car} 200 sn:", json.dumps(r))
+            if r["lap"] < 2 or r["hits"] > 1 or r["crashes"] > 0 or r["hasar"] > 10:
+                print(f"HATA: {car} otopilot turu"); ok = False
     with Browser(1280, 720) as b:
         b.open(URL + "?auto=1&nomenu=1&bike=panigale&nocrash=1")  # otopilot sola dönüşte yol vermez; kaza ayrı denetlenir
         b.wait_for("window.pmg && pmg.simulate && pmg.bike && pmg.mode === 'ride'", 120)

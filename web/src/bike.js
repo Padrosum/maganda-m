@@ -7,8 +7,11 @@
 // Ön kaldırma: arka aks çevresinde yunuslama; itiş torku (a·h) ile yerçekimi
 // torku (g·b) yarışır. Sürücü geri yüklenince (lift) b kısalır. Denge
 // açısını (atan(b/h)) aşan motor devrilir.
-// ATV (userData.quad): yatış yok; dönüş gidon geometrisinden (ω = v·tan(δ)/L),
-// yanal tutunmayla sınırlı; gövde viraj dışına hafif yatar, sürücü içe yaslanır.
+// Islak asfalt ve toprak/çim (yol motorunda) en büyük yatışı kısar.
+// ATV ve araba (userData.quad): yatış yok; dönüş hıza duyarlı gidon geometrisinden
+// (ω = v·tan(δ)/L, δ hızla karesel azalır), araca özgü yanal tutunmayla (phys.grip)
+// sınırlı. Dönüş ataleti (phys.yawResp) ağır aracı yavaş tepkili yapar; sınır
+// aşılınca ön kayar, hız düşer (understeer). Gövde yaylı yuvarlanır (phys.roll).
 // Geri vites: dururken fren basılı tutulunca geri gidilir (motor ayakla,
 // ATV vitesle); gaz verince ileri.
 // Model hiyerarşisi blender/chopper.py, blender/sport.py ve blender/atv.py'de.
@@ -135,6 +138,12 @@ export class Bike {
     this.driftHold = 0; // kaymada geçirilen süre (çıkış tutuşu için)
     this.driftBoost = 0; // kaymadan temiz çıkışta kısa itiş (sn)
     this.energyBoost = 0; // Kara Panter Tekel içecek enerjisi (sn)
+    this.gripLean = 1; // ıslak/toprakta kullanılabilir yatış payı
+    this.scrub = 0; // ATV/araba: tutunma sınırı aşılınca ön tekerin kayma payı (0..1, understeer)
+    this.yawTarget = 0;
+    this.roll = 0; // araba gövde yuvarlanması (yaylı)
+    this.rollVel = 0;
+    this.dive = 0; // frende ön dalış / stoppie (rad, + burun aşağı)
   }
 
   /** İlerleme yönü: geri giderken -1 */
@@ -247,7 +256,7 @@ export class Bike {
     const engineBrake = gas < 0.05 && v > 1 ? 0.5 + 1.4 * Math.min(1, r) : 0;
     // Toprak ve çimde motor zorlanır (balon lastikli ATV ve dişli lastikli Cross pek etkilenmez)
     const roughR = this.rough * (this.quad || this.offroad ? 0.25 + 0.001 * v * v : 0.8 + 0.006 * v * v);
-    const driftDrag = this.drift * (1.6 + 2.5 * Math.abs(this.slip));
+    const driftDrag = this.drift * (1.6 + 2.5 * Math.abs(this.slip)) + this.scrub * (1.2 + 0.09 * v);
     const exitBoost = this.driftBoost > 0 && gas > 0.4 ? 2.4 : 0;
     if (this.driftBoost > 0) this.driftBoost = Math.max(0, this.driftBoost - dt);
     const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake + roughR + driftDrag;
@@ -289,7 +298,10 @@ export class Bike {
     }
     const leanAuth = smooth(1.5, 9, vs);
     const driftLean = 1 + 0.14 * this.drift;
-    let target = input.steer * this.maxLean * leanAuth * driftLean;
+    // Islak asfaltta ve toprak/çimde (yol motoru) lastik daha az yatışa izin verir
+    const gripLean = (1 - 0.16 * wet) * (1 - this.rough * (this.offroad ? 0.04 : 0.22));
+    this.gripLean = gripLean;
+    let target = input.steer * this.maxLean * gripLean * leanAuth * driftLean;
     if (air) target *= 0.35;
     const w = P.agility * (1 + 0.35 * this.drift) * (1 - 0.25 * smooth(30, 80, vs)); // driftte daha çevik
     const leanAcc = w * w * (target - this.lean) - 2 * 0.92 * w * this.leanVel;
@@ -331,17 +343,38 @@ export class Bike {
     this.#visuals(dt, input);
   }
 
-  /** ATV / araba dönüşü: gidon geometrisi, yanal tutunma sınırı, gövde yuvarlanması ve el freni kayması */
+  /** ATV / araba dönüşü: gidon geometrisi, araca özgü yanal tutunma (phys.grip, g),
+   *  dönüş ataleti (phys.yawResp, 1/s), sınır aşılınca understeer (ön kayar, hız düşer),
+   *  yaylı gövde yuvarlanması (phys.roll) ve el freni kayması. */
   #quadTurn(dt, input, vs, air) {
+    const P = this.phys;
+    const wet = this.wetness || 0;
     const steerMul = 1 + 0.42 * this.drift;
-    const dEff = (input.steer * this.steerMax * steerMul) / (1 + vs / (16 + 10 * this.drift));
-    let yawRate = (vs * Math.tan(dEff)) / this.wheelbase;
-    if (this.drift > 0.01) yawRate += input.steer * 0.85 * this.drift * smooth(5, 16, vs);
-    const latMax = (0.78 + 0.55 * this.drift) * G;
-    if (vs > 0.5) yawRate = Math.max(-latMax / vs, Math.min(latMax / vs, yawRate));
-    if (air) yawRate *= 0.4;
-    this.yawRate = yawRate;
-    this.yaw += yawRate * dt;
+    // Hıza duyarlı direksiyon: hızlandıkça teker açısı karesel azalır; tam direksiyon yüksek hızda
+    // tutunma sınırını biraz aşar (understeer hissi), yarım direksiyon sınırın içinde kalır
+    const kv = vs / (8 + 6 * this.drift);
+    const dEff = (input.steer * this.steerMax * steerMul) / (1 + kv * kv);
+    let want = (vs * Math.tan(dEff)) / this.wheelbase;
+    if (this.drift > 0.01) want += input.steer * 0.85 * this.drift * smooth(5, 16, vs);
+    // Tutunma: araca özgü; ıslakta ve toprakta azalır (ATV toprağa alışkın), frenlerken ön yük artar
+    const grip = (P.grip ?? 0.78) * (1 - 0.18 * wet) * (1 - this.rough * (this.offroad || (this.quad && !this.car) ? 0.05 : 0.2))
+      * (1 + 0.06 * Math.min(1, input.brake));
+    const latMax = (grip + 0.55 * this.drift) * G;
+    let target = want;
+    let excess = 0;
+    if (vs > 0.5) {
+      const cap = latMax / vs;
+      if (Math.abs(want) > cap) excess = Math.min(1, (Math.abs(want) - cap) / cap);
+      target = Math.max(-cap, Math.min(cap, want));
+    }
+    // Understeer: ön kayarken burun biraz dışa açılır, lastik hızı yer
+    this.scrub += ((this.drift > 0.3 ? 0 : excess) - this.scrub) * Math.min(1, 8 * dt);
+    if (air) target *= 0.4;
+    // Dönüş ataleti: ağır araç yavaş tepki verir, el freninde arka hemen savrulur
+    const resp = (P.yawResp ?? 9) * (1 + 0.8 * this.drift) * (1 + 0.6 * smooth(4, 0, vs));
+    this.yawRate += (target - this.yawRate) * Math.min(1, resp * dt);
+    this.yaw += this.yawRate * dt;
+    const yawRate = this.yawRate;
     const slipScale = this.car ? 1.25 : 1.05;
     const slipTarget = this.drift > 0.02
       ? Math.sign(yawRate || input.steer) * (0.24 + 0.28 * Math.min(1, Math.abs(input.steer))) * slipScale * this.drift * smooth(5, 14, vs)
@@ -349,12 +382,19 @@ export class Bike {
     this.slip += (slipTarget - this.slip) * Math.min(1, (this.drift > 0.05 ? 8 : 7) * dt);
     const lat = (vs * yawRate) / G; // yanal ivme (g)
     this.latG += (lat - this.latG) * Math.min(1, 6 * dt);
-    this.lean += (-this.latG * 0.08 - this.lean) * Math.min(1, 6 * dt); // gövde dışa yatar
+    // Gövde yuvarlanması: yay + sönüm (İmpala yumuşak ve salınımlı, Cabrio sıkı)
+    const rollK = P.roll ?? 0.08, rw = this.car ? 7 : 10, rz = this.car ? 0.45 : 0.7;
+    const rollAcc = rw * rw * (-this.latG * rollK - this.roll) - 2 * rz * rw * this.rollVel;
+    this.rollVel += rollAcc * dt;
+    this.roll += this.rollVel * dt;
+    this.lean = this.roll;
     this.leanVel = 0;
     const dVis = input.steer * this.steerMax - this.slip * 0.55;
     this.steer += (Math.max(-this.steerMax, Math.min(this.steerMax, dVis)) - this.steer) * Math.min(1, 12 * dt);
-    const suspT = Math.max(-0.04, Math.min(0.025, this.accel * 0.003));
-    this.susp += (suspT - this.susp) * Math.min(1, 6 * dt);
+    // Süspansiyon: gazda arka çöker, frende burun dalar (araba daha belirgin)
+    const sk = this.car ? 0.0045 : 0.003;
+    const suspT = Math.max(this.car ? -0.055 : -0.04, Math.min(0.03, this.accel * sk));
+    this.susp += (suspT - this.susp) * Math.min(1, (this.car ? 5 : 6) * dt);
   }
 
   /** Geri: fren geri götürür, gaz durdurur; durunca gazla ileri vitese geçer */
@@ -378,8 +418,11 @@ export class Bike {
     this.yaw += this.yawRate * dt;
     this.steer += (steer - this.steer) * Math.min(1, 12 * dt);
     this.lean -= this.lean * Math.min(1, 6 * dt);
+    this.roll = this.lean;
+    this.rollVel = 0;
     this.leanVel = 0;
     this.latG = 0;
+    this.scrub = 0;
     this.pitch = Math.max(0, this.pitch - dt);
     this.pitchVel = 0;
     this.gearIdx = 0;
