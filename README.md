@@ -15,12 +15,13 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 ## Şehir hayatı
 
 - **Miami renk filtresi** (`web/src/grade.js`): varsayılan görünüm canlı
-  Miami renkleri. Öğlen turkuaz gök, gün batımında pembe-mor gök ve turuncu
-  ufuk, gece mor; cepheler pastele çekilir (tuğla somon, sıva pembe-lila,
-  beton nane, cam turkuaz), neonlar parlar. Derecelendirme three'nin
-  `CustomToneMapping` kancasında yapılır (doygunluk, gölgede mor, ışıkta
-  sıcak pembe), bu yüzden son işlemsiz telefonda da aynı görünür. Garajda
-  *Renk: Miami / Doğal* ile ya da `?grade=natural` ile değiştirilir.
+  Miami renkleri, pembe ölçülü. Öğlen turkuaz gök, gün batımında mor-mavi gök
+  ve şeftali-turuncu ufuk, gece lacivert; cepheler pastele çekilir (tuğla
+  şeftali-terakota, sıva limon-krem, beton nane, cam turkuaz), neonlar parlar.
+  Derecelendirme three'nin `CustomToneMapping` kancasında yapılır (doygunluk,
+  gölgede turkuaz-mavi, ışıkta sıcak şeftali), bu yüzden son işlemsiz
+  telefonda da aynı görünür. Garajda *Renk: Miami / Doğal* ile ya da
+  `?grade=natural` ile değiştirilir.
 - **Maganda trafiği** (`web/src/traffic.js`): araçların %20'si maganda;
   koyu/beyaz/kırmızı boya, altta renkli neon, hız sınırının ~%35 üstü, yakın
   takip, sert kalkış; sarıda (hızlı ve çizgiye yakınsa) basıp geçer, yeşil
