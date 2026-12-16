@@ -14,6 +14,17 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 
 ## Şehir hayatı
 
+- **Animasyon sistemi** (`web/src/anim.js`): klip yerine her karede durumdan
+  hesaplanan yordamsal poz. Yayalar eklemli (uyluk, baldır, ayakkabı, üst
+  kol, ön kol): adım fazı yürünen yola bağlı (ayak kaymaz), yürü→koş geçişi
+  hızla harmanlanır, kalça basan ayağa göre iner kalkar, köşelerde yumuşak
+  döner. Durup telefona bakar, sohbet eder, etrafa bakınır; diva eller belde
+  yürür. Kornada irkilip motora döner, yumruk sallar; hızla gelen motordan
+  kenara çekilir; yakından geçen motora başını çevirir; kazada kollar havada
+  kaçar. Sürücüde klip katmanlarının üstüne yaylı ikincil hareket: frende
+  gövde öne gider, gazda geri, süspansiyon göğse gecikmeli gelir, baş
+  virajın içine bakar ve yatışta ufka göre dik kalır, dururken etrafa
+  bakınır. 120 yaya kare başına ~0,2 ms.
 - **Miami renk filtresi** (`web/src/grade.js`): varsayılan görünüm canlı
   Miami renkleri, pembe ölçülü. Öğlen turkuaz gök, gün batımında mor-mavi gök
   ve şeftali-turuncu ufuk, gece lacivert; cepheler pastele çekilir (tuğla

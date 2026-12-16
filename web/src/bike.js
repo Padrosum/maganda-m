@@ -16,6 +16,18 @@
 // ATV vitesle); gaz verince ileri.
 // Model hiyerarşisi blender/chopper.py, blender/sport.py ve blender/atv.py'de.
 import * as THREE from "three";
+import { Spring, clamp, damp } from "./anim.js";
+
+const _sq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _dq = new THREE.Quaternion();
+const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sz = new THREE.Vector3();
+/** Kemiği kendi ekleminde, DÜNYA ekseni çevresinde döndür */
+function rotWorld(bone, axis, ang) {
+  if (!ang) return;
+  bone.parent.getWorldQuaternion(_pq);
+  _dq.setFromAxisAngle(axis, ang);
+  // yerel = ebeveyn⁻¹ · d · ebeveyn · yerel
+  bone.quaternion.premultiply(_pq.clone().invert().multiply(_dq).multiply(_pq));
+}
 
 const G = 9.81;
 const DEG = Math.PI / 180;
@@ -97,6 +109,17 @@ export class Bike {
       a.play();
       this.layers[name] = a;
     }
+
+    // İkincil hareket (anim.js): klip katmanlarının üstüne gövde ataleti, başı virajın içine
+    // çevirme, yatışta başı ufka göre dik tutma, dururken etrafa bakınma
+    this.riderBones = {};
+    this.model.getObjectByName("Rider_Armature")?.traverse((o) => {
+      if (o.isBone && ["spine", "chest", "neck", "head"].includes(o.name)) this.riderBones[o.name] = o;
+    });
+    this.sec = {
+      pitch: new Spring(1.5, 0.32), look: new Spring(1.1, 0.85), bob: new Spring(2.6, 0.28),
+      acc: 0, prevV: 0, t: Math.random() * 10, base: new Map(), on: false,
+    };
 
     this.maxLean = P.maxLean * DEG;
     this.assist = true; // ön kaldırma desteği
@@ -470,7 +493,53 @@ export class Bike {
     w.Tuck?.setEffectiveWeight(this.throttle * Math.min(1, this.speed / 25) * ride * (1 - wh));
     w.FootDown_L?.setEffectiveWeight(this.footDown);
     w.Wheelie?.setEffectiveWeight(wh);
+    this.#secRestore();
     this.mixer.update(dt * (0.6 + Math.min(1, this.speed / 30)));
+    this.#secondary(dt, s);
+  }
+
+  /** Önceki karenin ikincil eklerini geri al (klipte anahtarı olmayan kemikte birikmesin) */
+  #secRestore() {
+    if (!this.sec.on) return;
+    for (const [b, q] of this.sec.base) b.quaternion.copy(q);
+    this.sec.on = false;
+  }
+
+  /** Sürücünün ikincil hareketi: yaylarla atalet, bakış ve denge */
+  #secondary(dt, steerFrac) {
+    const B = this.riderBones, S = this.sec;
+    if (!B.spine || dt <= 0) return;
+    S.t += dt;
+    const sv = this.speed * this.dir;
+    // ivme (yumuşatılmış): frende gövde öne, gazda geri gider, yay sallanarak oturur
+    const a = (sv - S.prevV) / dt;
+    S.prevV = sv;
+    S.acc = damp(S.acc, clamp(a, -14, 14), 9, dt);
+    const k = this.car ? 0.45 : 1;
+    const pitch = S.pitch.step(clamp(-S.acc * 0.022, -0.16, 0.24) * k, dt);
+    // süspansiyon/yunuslama sarsıntısı göğüse gecikmeli gelir
+    const bob = S.bob.step(this.susp * 2.2 + this.pitch * 0.4, dt) - (this.susp * 2.2 + this.pitch * 0.4);
+    // bakış: virajın içine; dururken (ayak yerde) yavaşça etrafa bakınır
+    const moving = 1 - this.footDown;
+    const around = Math.sin(S.t * 0.45) * 0.5 + Math.sin(S.t * 1.13) * 0.15;
+    const lookT = clamp(this.yawRate * 0.32 + steerFrac * 0.12, -0.55, 0.55) * moving + around * this.footDown;
+    const look = S.look.step(lookT, dt);
+    for (const name of ["spine", "chest", "neck", "head"]) if (B[name]) S.base.set(B[name], B[name].quaternion.clone());
+    S.on = true;
+    this.leanNode.getWorldQuaternion(_sq);
+    _sx.set(1, 0, 0).applyQuaternion(_sq);
+    _sy.set(0, 1, 0).applyQuaternion(_sq);
+    _sz.set(0, 0, -1).applyQuaternion(_sq);
+    // öne +: üst gövde -Z'ye; X ekseni çevresinde eksi açı
+    rotWorld(B.spine, _sx, -(pitch * 0.55 + bob * 0.3));
+    if (B.chest) rotWorld(B.chest, _sx, -(pitch * 0.45 + bob * 0.5));
+    // baş gözleri ufukta tutar: gövde eğimini ve yatışın bir kısmını telafi eder
+    if (B.head) {
+      rotWorld(B.head, _sx, pitch * 0.75 + bob * 0.6);
+      rotWorld(B.head, _sz, -this.lean * 0.3 * (this.quad ? 0 : 1));
+      rotWorld(B.head, _sy, look * 0.75);
+    }
+    if (B.neck) rotWorld(B.neck, _sy, look * 0.25);
   }
 
   /** Dış çarpma (bordür, araç): motor yere yatar, kayarak durur. */
@@ -501,6 +570,7 @@ export class Bike {
     this.#move(dt);
     this.leanNode.rotation.z = this.lean;
     this.pitchNode.rotation.x = this.pitch;
+    this.#secRestore();
     this.mixer.update(0);
     return this;
   }
