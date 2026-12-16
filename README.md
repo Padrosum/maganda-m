@@ -21,9 +21,10 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 - **Motor boyası** (`web/src/paint.js`): garajda ana boya rengi seçilir
   (Fabrika, kırmızı, siyah, beyaz, turkuaz, pembe, mor, yeşil, turuncu,
   metalik altın); motor başına saklanır.
-- **Kazadan kalkış** (`web/src/getup.js`): ragdoll durunca sürücü
-  sırtüstü yatıştan doğrulur, tek dize kalkar, ayağa kalkıp üstünü silker,
-  başını sallar, motora yürüyüp biner. E ile geçilebilir.
+- **Kazadan kalkış** (`web/src/getup.js`): motordaki asıl sürücü (aynı
+  kask, tulum, iskelet) kalkar. Ragdoll durunca kinematik moda geçer;
+  sürücü sırtüstü yatıştan doğrulur, tek dize kalkar, ayağa kalkıp üstünü
+  silker, başını sallar, motora yürüyüp biner. E ile geçilebilir.
 - **Animasyon sistemi** (`web/src/anim.js`): klip yerine her karede durumdan
   hesaplanan yordamsal poz. Yayalar eklemli (uyluk, baldır, ayakkabı, üst
   kol, ön kol): adım fazı yürünen yola bağlı (ayak kaymaz), yürü→koş geçişi

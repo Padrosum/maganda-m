@@ -98,6 +98,7 @@ export class Ragdoll {
       pt.o.copy(pt.p).addScaledVector(_v, -H);
     }
     this.active = true;
+    this.kinematic = false;
     this.time = 0;
     this.rest = 0;
     this.acc = 0;
@@ -114,7 +115,7 @@ export class Ragdoll {
   }
 
   update(dt) {
-    if (!this.active) return;
+    if (!this.active || this.kinematic) return;
     this.time += dt;
     this.acc = Math.min(this.acc + dt, 0.1);
     let moved = 0;
@@ -164,6 +165,29 @@ export class Ragdoll {
     return maxd;
   }
 
+  /** Parçacıkların şu anki konumları (ad → Vector3 kopyası) */
+  snapshot() {
+    const out = {};
+    for (const k in this.by) out[k] = this.P[this.by[k]].p.clone();
+    return out;
+  }
+
+  /**
+   * Kinematik sürüş: fizik durur, parçacıklar verilen dünya konumlarına konur ve
+   * iskelet onlardan kurulur (kalkış animasyonu aynı sürücü modelini oynatır).
+   */
+  drive(targets) {
+    if (!this.active) return;
+    this.kinematic = true;
+    for (const k in targets) {
+      const i = this.by[k];
+      if (i == null) continue;
+      this.P[i].p.copy(targets[k]);
+      this.P[i].o.copy(targets[k]);
+    }
+    this.#pose();
+  }
+
   /** Kemik yönlerini parçacıklardan kur */
   #pose() {
     const armQ = this.arm.getWorldQuaternion(new THREE.Quaternion());
@@ -204,5 +228,6 @@ export class Ragdoll {
     this.bones.forEach((b, i) => { b.position.copy(this.boneSaved[i][0]); b.quaternion.copy(this.boneSaved[i][1]); });
     for (const m of this.meshes) m.frustumCulled = true;
     this.active = false;
+    this.kinematic = false;
   }
 }

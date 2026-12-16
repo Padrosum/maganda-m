@@ -1444,14 +1444,14 @@ function finishGetUp() {
   if (!getUpAnim) return;
   getUpAnim.dispose();
   getUpAnim = null;
-  setRider(true);
+  ragdoll.stop(); // sürücü iskeleti seleye geri takılır
   standBike();
 }
 function cancelGetUp() {
   if (!getUpAnim) return;
   getUpAnim.dispose();
   getUpAnim = null;
-  setRider(true);
+  ragdoll.stop();
 }
 function getUp() {
   if (getUpAnim) { finishGetUp(); return; } // ikinci basış: animasyonu geç
@@ -1461,10 +1461,8 @@ function getUp() {
     const h = ragdoll.hips.clone();
     const hd = ragdoll.P[ragdoll.by.head]?.p || h;
     const yaw = Math.atan2(hd.x - h.x, hd.z - h.z);
-    ragdoll.stop();
-    setRider(false);
-    // kask yerine saç küresi motorun rengini alır
-    getUpAnim = new GetUp(scene, { ...PLAYER_LOOK, hair: byId[currentId].color }, { x: h.x, y: 0, z: h.z, yaw }, mountPoint, { shadows: !mobile });
+    // aynı sürücü modeli: ragdoll kinematik moda geçer, iskelet animasyonla kalkar
+    getUpAnim = new GetUp(scene, ragdoll, { x: h.x, z: h.z, yaw }, mountPoint);
     getUpAnim.update(0, (x, z) => cityMap.groundAt(x, z));
     input.release();
     return;
@@ -2101,7 +2099,7 @@ function step(dt) {
   if (getUpAnim && getUpAnim.update(dt, (x, z) => cityMap.groundAt(x, z))) finishGetUp();
   if (ragdoll.active) {
     const ready = bike.crashed > 1.2 && ragdoll.settled;
-    if (ready && $("crash-prompt").hidden && !getUpBusy && !dead) $("crash-prompt").hidden = false;
+    if (ready && $("crash-prompt").hidden && !getUpBusy && !dead && !getUpAnim) $("crash-prompt").hidden = false;
     if (ready && AUTO && bike.crashed > 2.5) getUp();
   }
   const p = bike.object.position;
