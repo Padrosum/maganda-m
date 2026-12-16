@@ -2,9 +2,11 @@
 // bir tuvale çizilir; her karede motor merkezde, gidiş yönü yukarı olacak
 // biçimde dairesel pencereden gösterilir. Yıkama ve seyir noktaları simge.
 
-import { poiIcon, makePois, fmtDist, drawCityBase, TARGET } from "./washmap.js";
+import { poiIcon, makePois, fmtDist, drawCityBase, TARGET, radarIcon, copIcon } from "./washmap.js";
+import { RADARS } from "./radar.js";
 
-const PX = 1.1; // piksel / metre (arka plan tuvali)
+// piksel / metre (arka plan tuvali): ada büyük, telefonda tuval belleği sınırlı
+const PX = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 0.75 : 0.95;
 const VIEW = 170; // pencere yarıçapı (m)
 
 export class Minimap {
@@ -21,12 +23,12 @@ export class Minimap {
     this.bg.width = W;
     this.bg.height = H;
     const g = this.bg.getContext("2d");
-    g.fillStyle = "rgba(14,12,20,.85)";
+    g.fillStyle = "#08304a";
     g.fillRect(0, 0, W, H);
     drawCityBase(g, city, track, (x, z) => [(x - this.x0) * PX, (z - this.z0) * PX], PX);
   }
 
-  draw(x, z, yaw, route = null) {
+  draw(x, z, yaw, route = null, blips = null, cops = null) {
     const g = this.ctx, W = this.c.width, H = this.c.height;
     const R = Math.min(W, H) / 2;
     const s = R / VIEW / PX; // tuval pikseli -> ekran pikseli
@@ -68,6 +70,28 @@ export class Minimap {
     for (const P of this.pois) {
       const [sx, sy] = toScr(P.center[0], P.center[1]);
       if (Math.hypot(sx - W / 2, sy - H / 2) < R - 9) poiIcon(g, P, sx, sy, 8, P === this.target);
+    }
+    // Radarlar ve polis noktaları
+    for (const R_ of RADARS) {
+      const [sx, sy] = toScr(R_.c[0], R_.c[1]);
+      if (Math.hypot(sx - W / 2, sy - H / 2) < R - 9) radarIcon(g, sx, sy, 7);
+    }
+    for (const k of cops || []) {
+      const [sx, sy] = toScr(k.x, k.z);
+      if (Math.hypot(sx - W / 2, sy - H / 2) < R - 9) copIcon(g, sx, sy, 7);
+    }
+    // Polis ekipleri: kırmızı-mavi yanıp sönen nokta (pencere dışındaysa kenarda)
+    for (const b of blips || []) {
+      let [sx, sy] = toScr(b.x, b.z);
+      const d = Math.hypot(sx - W / 2, sy - H / 2), lim = R - 7;
+      if (d > lim) { sx = W / 2 + ((sx - W / 2) * lim) / d; sy = H / 2 + ((sy - H / 2) * lim) / d; }
+      g.fillStyle = b.on ? "#ff2b3a" : "#2f7bff";
+      g.strokeStyle = "#fff";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(sx, sy, 4.5, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
     }
     // Hedef: görünmüyorsa kenarda yön oku (rotadaki bir sonraki dönüşe bakar), altta yol mesafesi
     if (this.target) {

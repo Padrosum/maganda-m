@@ -616,3 +616,30 @@ body.mag #earn-pop { top: calc(var(--pad-t) + 152px); }
 body.narrow .coffee { padding: 0 10px; }
 body.narrow .coffee .lbl { display: none; }
 .buy-btn { white-space: normal; line-height: 1.15; }
+
+/* ---------------- Polis kovalamacası: aranma yıldızı ---------------- */
+#wanted { position: fixed; z-index: 13; left: 50%; top: calc(var(--pad-t) + 92px); transform: translateX(-50%);
+  padding: 4px 12px; border-radius: 3px; background: var(--glass); pointer-events: none; white-space: nowrap;
+  font-size: 15px; font-weight: 700; letter-spacing: .05em; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.6);
+  border-left: 3px solid #ff2b3a; border-right: 3px solid #2f7bff; animation: wantedglow 1s steps(2) infinite; }
+#wanted[hidden] { display: none; }
+#wanted.bust { color: #ffd34d; }
+#wanted.pop { animation: catpop .45s, wantedglow 1s steps(2) infinite; }
+@keyframes wantedglow { 0% { box-shadow: -6px 0 14px -4px #ff2b3a; } 50% { box-shadow: 6px 0 14px -4px #2f7bff; } }
+@media (prefers-reduced-motion: reduce) { #wanted, #wanted.pop { animation: none; } }
+
+/* Radar uyarısı (belirteç): önde radar varken mavi tabela + hız sınırı */
+#radar-warn { position: fixed; z-index: 13; left: 50%; top: calc(var(--pad-t) + 126px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 6px; border-radius: 6px; pointer-events: none;
+  background: linear-gradient(180deg, #1d64d6, #1449a6); border: 2px solid #fff; box-shadow: 0 4px 14px rgba(0,0,0,.35);
+  color: #fff; font-weight: 700; white-space: nowrap; }
+#radar-warn[hidden] { display: none; }
+#radar-warn i { width: 26px; height: 18px; background: no-repeat center/contain
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 18'%3E%3Cpath fill='white' fill-rule='evenodd' d='M2 3h15a2 2 0 0 1 2 2v1l5-3v12l-5-3v1a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm7 3a3.4 3.4 0 1 0 0 6.8A3.4 3.4 0 0 0 9 6z'/%3E%3C/svg%3E"); }
+#radar-warn b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #fff;
+  color: #111; border: 4px solid #d0141c; font-size: 13px; line-height: 1; }
+#radar-warn small { font-size: 14px; letter-spacing: .04em; }
+#radar-warn.over { animation: radarblink .5s steps(2) infinite; }
+@keyframes radarblink { 50% { background: #c8141c; } }
+@media (prefers-reduced-motion: reduce) { #radar-warn.over { animation: none; background: #c8141c; } }
+body.walking #radar-warn { display: none; }

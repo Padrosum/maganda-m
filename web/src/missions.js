@@ -19,6 +19,9 @@ export const SHOP_PLACES = {
   cigkofte: { kind: "cigkofte", name: "Urfa Çiğköfte" },
 };
 const ROAD = 1.35; // kuş uçuşu -> yol mesafesi tahmini
+/** Körfez şubeleri "k_" önekli: aynı ad, aynı menü ve görev şablonları */
+export const shopBase = (shop) => shop.replace(/^k_/, "");
+const shopTown = (shop) => (shop.startsWith("k_") ? 1 : 0);
 
 /** Görev şablonları: kind, ikon, başlık, açıklama, hız (m/s, süre hesabı), ödeme çarpanı */
 const TEMPLATES = {
@@ -118,7 +121,7 @@ function makeGate(color) {
 }
 
 export class Missions {
-  constructor(scene, city, store, { sfx, tekel, doner, burger, cigkofte, toast, onTarget }) {
+  constructor(scene, city, store, { sfx, tekel, doner, burger, cigkofte, branches = {}, toast, onTarget }) {
     this.scene = scene;
     this.city = city;
     this.store = store;
@@ -134,8 +137,9 @@ export class Missions {
 
     this.places = this.#buildPlaces(city);
     this.seq = Number(store.get("missions.seq", 0)) || 0; // görev çekilişi sırası (kalıcı)
-    this.offers = { tekel: [], doner: [], burger: [], cigkofte: [] };
     this.npcs = { tekel, doner, burger, cigkofte };
+    for (const [k, npc] of Object.entries(branches)) if (npc?.obj) this.npcs[`k_${k}`] = npc;
+    this.offers = Object.fromEntries(Object.keys(this.npcs).map((k) => [k, []]));
     for (const k of Object.keys(this.offers)) this.refill(k);
     this.delivery = null; // aktif görev: { ...job, stopIdx, center, name, timeLeft, total, dist }
 
@@ -188,7 +192,12 @@ export class Missions {
       const fx = -Math.sin(S.yaw || 0), fz = -Math.cos(S.yaw || 0);
       P.push({ kind, id, name, center: [S.p[0] + fx * 4, S.p[1] + fz * 4], r: 9, shop: true });
     };
-    for (const [k, sp] of Object.entries(SHOP_PLACES)) front(d[k], sp.name, sp.kind, 0);
+    for (const [k, sp] of Object.entries(SHOP_PLACES)) {
+      front(d[k], sp.name, sp.kind, 0);
+      front(d.korfezShops?.[k], sp.name, sp.kind, 1);
+    }
+    // Körfez durakları: kavşaklar ve sahil (Altay'dan gelen kurye için uzak, Körfez'in sıcak paketi için yakın)
+    (d.korfezPlaces || []).forEach((q, i) => P.push({ kind: "town", id: i, name: q.name, center: q.p, r: 16, far: true }));
     if (d.rally?.p) P.push({ kind: "rally", id: 0, name: "Miting Alanı", center: d.rally.p, r: 22, far: true });
     (d.villages || []).forEach((v, i) => P.push({ kind: "village", id: i, name: `${v.name} Köyü`, center: v.c, r: 24, far: true, village: true }));
     (d.views || []).forEach((v) => P.push({ kind: "view", id: v.id, name: v.name, center: v.center, r: 22, far: v.id === 3 }));
@@ -210,21 +219,22 @@ export class Missions {
   }
 
   #shopPlace(shop) {
-    return this.places.find((p) => p.kind === SHOP_PLACES[shop]?.kind);
+    const kind = SHOP_PLACES[shopBase(shop)]?.kind, town = shopTown(shop);
+    return this.places.find((p) => p.kind === kind && p.id === town);
   }
 
   /** Şablondan somut görev üret */
   #makeJob(shop, T) {
     const home = this.#shopPlace(shop);
     if (!home) return null;
-    const cargo = CARGO[shop][Math.floor(this.#rand() * 5)];
+    const cargo = CARGO[shopBase(shop)][Math.floor(this.#rand() * 5)];
     // aynı dükkânın listesinde zaten hedef olan yerler son çare olarak seçilsin
     const taken = new Set((this.offers?.[shop] || []).flatMap((j) => j.stops.map((x) => x.name)));
     const fresh = this.places.filter((p) => !p.shop && !taken.has(p.name));
     const others = fresh.length >= 3 ? fresh : this.places.filter((p) => !p.shop);
     const stops = [];
     if (T.to) {
-      const to = this.#shopPlace(T.to);
+      const to = this.#shopPlace(shopTown(shop) ? `k_${T.to}` : T.to);
       if (!to) return null;
       stops.push(to);
     } else if (T.statue) stops.push(this.places.find((p) => p.statue) || this.#pick(others));
@@ -257,7 +267,7 @@ export class Missions {
 
   /** Dükkânın görev listesini 4'e tamamla (her şablon türünden en çok bir) */
   refill(shop) {
-    const T = TEMPLATES[shop];
+    const T = TEMPLATES[shopBase(shop)];
     const list = this.offers[shop];
     if (!T || !list) return;
     let guard = 0;
@@ -374,7 +384,7 @@ export class Missions {
       const dist = Math.hypot(who.x - D.center[0], who.z - D.center[1]);
       D.dist = dist;
       if (D.fragile && crashed) {
-        this.#fail({ doner: "Ayran kasası kırıldı!", burger: "Kola kasası kırıldı!", cigkofte: "Şalgam kasası kırıldı!" }[D.shop] || "Bira kasası kırıldı!", "Kaza yaptın, görev başarısız · Dükkândan yenisini al");
+        this.#fail({ doner: "Ayran kasası kırıldı!", burger: "Kola kasası kırıldı!", cigkofte: "Şalgam kasası kırıldı!" }[shopBase(D.shop)] || "Bira kasası kırıldı!", "Kaza yaptın, görev başarısız · Dükkândan yenisini al");
       } else if (dist <= D.r && !crashed) {
         if (D.stopIdx < D.stops.length - 1) {
           D.stopIdx++;

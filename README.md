@@ -14,6 +14,50 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 
 ## Şehir hayatı
 
+- **Körfez** (`blender/korfez_layout.py`): Altay'ın doğusunda, dağların ardında
+  ikinci şehir, bir sahil şehri. Altay'ın doğu çıkışından (x = 330) **Körfez Yolu**
+  dağ geçidinden 556 m kıvrılarak iner: bariyerler, lambalar, Başkan Adrian ve
+  Şovelye Kedi panoları, iki uçta mavi şehir tabelaları. Körfez'de kendi ızgarası,
+  bulvarları, trafiği ve ışıkları, yayaları, 8 yıkama yeri ve palmiyeleri var.
+  Doğusunda palmiyeli sahil şeridi, kumsal ve dalgalı deniz yer alır. Aynı şehir
+  üreticisi iki kez çalışır: `blender -b -P blender/city.py` (Altay, arazi, deniz,
+  yol) ve `PMG_CITY=korfez blender -b -P blender/city.py` (`korfez.glb` +
+  `korfez.json`). Oyunda Körfez'in verisi Altay'ınkiyle birleşir (`mergeCity`).
+  Trafik iki ağa ayrı dağıtılır, bu yüzden Altay trafiği eskisiyle aynı akar.
+  `?nokorfez` kapatır.
+- **Padrosia**: oyun bir ada ülkesinde geçiyor. Şimdilik iki şehir var: Altay ve
+  Körfez. Adanın kıyısı gürültülü bir süperelips (`korfez_layout.ISLAND`, `city.py`
+  `island_s`). Dağlar kıyıya doğru alçalır, Körfez bir koyun içinde durur. Tek su
+  düzlemini `web/src/sea.js` çizer: derinliğe göre turkuazdan laciverte geçen renk,
+  hareketli dalgalar, gökyüzü yansıması, güneş parıltısı ve kıyı köpüğü. Derinlik
+  araziden bir kez örneklenir. Görünmez kıyı duvarı (`Ground.sea`) denize
+  açılmayı engeller.
+- **Körfez şubeleri**: Kara Panter Tekel, Maviş Döner, Kırmızı Hamburger ve Urfa
+  Çiğköfte Körfez bulvarında da var. Aynı ad, menü ve görev şablonlarını kullanırlar.
+  Görev durakları Körfez'in kavşakları ve sahili (`korfez_layout.PLACES`).
+- **Radarlar ve polis noktaları** (`web/src/radar.js`):
+  - 6 radar: Altay'da 2, Körfez'de 3, Körfez Yolu'nda 1 (sınır 90).
+  - Her radardan ~65 m önce iki yönde mavi "RADAR DENETİMİ" tabelası durur.
+    Önde radar varken HUD'da uyarı çıkar, sınırı aşıyorsan yanıp söner.
+  - 5 polis noktası, yol kenarında park hâlinde ekip otosu. Önünden sınırın
+    30 km/s üstünde geçen aranır.
+  - İkisi de haritada ve küçük haritada simgeyle görünür.
+- **Harita**: Padrosia'nın kabartması tek seferde tuvale çizilir: deniz derinliği,
+  kıyı köpüğü, kıyıdan 180 m'deki kara suları çizgisi, yükseklik renkleri ve
+  eş yükselti eğrileri. Üstünde şehir sınırları, şehir künyeleri, deniz adları,
+  pusula gülü, başlık kartuşu ve lejant yer alır.
+- **Polis kovalamacası** (`web/src/police.js`, model `blender/police.py`):
+  radarda 25 km/s'den fazla aşım, yaya ezmek ya da ekip otosuna çarpmak aranma
+  yıldızı yakar (en çok ★★★). Yıldız sayısı kadar beyaz-lacivert ekip otosu
+  arkanda bir yol düğümünde doğar ve yol ağı rotasıyla sirenli kovalar. Yakına
+  gelince doğrudan sıkıştırır, megafonla bağırır ("Sağa çek!"). Ekip dibindeyken
+  durur ya da yere düşersen **yakalanırsın**: ceza ve maganda puanı kaybı.
+  Ekipleri 150 m'den uzakta tutarsan kaçış çubuğu dolar ve **polisi ektin** olur:
+  maganda puanı kazanırsın. Ekipler küçük haritada kırmızı-mavi yanıp söner.
+  `?nopolice` kapatır.
+- **Kayma (Shift)**: kayarken lastik yanlamasına sürtünür, motor belirgin hız
+  kaybeder (25 m/s'de saniyede yaklaşık 20 km/s; hızla ve kayma açısıyla artar).
+
 - **Hız kamerası** (`web/src/radar.js`): bulvarda (x = -78) iki yanda radar
   direği ve "70" tabelası. Sınırı aşıp geçen flaşa yakalanır: ceza
   (25 ₺ + aşım başına, en çok 300 ₺) ama **maganda puanı** da kazanır

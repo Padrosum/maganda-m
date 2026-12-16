@@ -2,7 +2,7 @@
 
 Şehirdeki eski top ağaçların (iki ikosfer + silindir) yerine dallı gövde ve
 yaprak kartlarından oluşan üç tür: geniş taçlı çınar (A), yuvarlak ıhlamur (B),
-tepelerde çam (C). Her türün yakın (hi) ve uzak (lo) sürümü var.
+tepelerde çam (C), Körfez sahilinde palmiye (P). Her türün yakın (hi) ve uzak (lo) sürümü var.
 
 Nesneler: Tree_<tür>_<hi|lo>_bark / _leaf. Orijin gövde dibinde, ölçek 1 =
 eski `tree(s=1)` boyu (taç tepesi ~5,5 m). Yaprak kartlarının UV'si tam doku;
@@ -174,12 +174,54 @@ def pine(lod, seed):
     return bark, leaf
 
 
+def palm(lod, seed):
+    """P: palmiye (Körfez); hafif kavisli halkalı gövde, tepede kemer gibi sarkan yaprak kolları."""
+    rnd = random.Random(seed)
+    bark, leaf = Mesh(), Mesh()
+    seg = 7 if lod == "hi" else 5
+    H = 6.8
+    lean = Vector((rnd.uniform(0.5, 0.8), rnd.uniform(-0.2, 0.2), 0))
+    n = 9 if lod == "hi" else 5
+    trunk = [V((0, 0, -0.15)) + lean * ((i / n) ** 2) + V((0, 0, H * i / n)) for i in range(n + 1)]
+    # gövde halkaları: palmiyenin pürüzlü kabuğu (yarıçap hafif dalgalı)
+    radii = [0.2 - 0.06 * i / n + (0.018 if i % 2 else 0) for i in range(n + 1)]
+    bark.tube(trunk, radii, seg)
+    top = trunk[-1]
+    nf = 11 if lod == "hi" else 7
+    for f in range(nf):
+        a = 2 * math.pi * (f + rnd.uniform(-0.25, 0.25)) / nf
+        d = Vector((math.cos(a), math.sin(a), 0))
+        L = rnd.uniform(2.6, 3.4)
+        steps = 6 if lod == "hi" else 4
+        pts = []
+        for k in range(steps + 1):
+            t = k / steps
+            # kemer: önce yükselir, sonra uca doğru sarkar
+            pts.append(top + d * (L * t) + V((0, 0, 0.9 * math.sin(t * math.pi * 0.8) - 1.3 * t * t)))
+        if lod == "hi":
+            bark.tube(pts, [0.035 * (1 - 0.8 * k / steps) for k in range(steps + 1)], 3)
+        side = Vector((-d.y, d.x, 0))
+        for k in range(1, steps + 1):
+            t = k / steps
+            p = pts[k]
+            sz = (1.25 - 0.55 * t) * (1 if lod == "hi" else 1.35)
+            # yaprakçıklar kolun iki yanında aşağı sarkar
+            for sg in (-1, 1):
+                q = p + side * (sg * sz * 0.38) - V((0, 0, 0.12))
+                nrm = (V((0, 0, 1)) + side * (sg * 0.9) - d * 0.2).normalized()
+                leaf.card(q, sz, nrm, a + sg * 0.7)
+    for k in range(5 if lod == "hi" else 3):  # tepe tomurcuğu
+        a = rnd.uniform(0, 6.28)
+        leaf.card(top + V((math.cos(a) * 0.3, math.sin(a) * 0.3, 0.35)), 0.9, (math.cos(a), math.sin(a), 1.2), a)
+    return bark, leaf
+
+
 root = empty("Trees_Lib", size=1)
 tris = {}
-for kind in ("A", "B", "C"):
+for kind in ("A", "B", "C", "P"):
     for lod in ("hi", "lo"):
-        seed = {"A": 11, "B": 23, "C": 37}[kind]
-        b, lf = pine(lod, seed) if kind == "C" else broadleaf(kind, lod, seed)
+        seed = {"A": 11, "B": 23, "C": 37, "P": 41}[kind]
+        b, lf = pine(lod, seed) if kind == "C" else palm(lod, seed) if kind == "P" else broadleaf(kind, lod, seed)
         ob_b = b.build(f"Tree_{kind}_{lod}_bark", BARK, root)
         ob_l = lf.build(f"Tree_{kind}_{lod}_leaf", NEEDLE if kind == "C" else LEAF, root)
         tris[f"{kind}_{lod}"] = sum(len(p.vertices) - 2 for o in (ob_b, ob_l) for p in o.data.polygons)

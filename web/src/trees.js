@@ -5,7 +5,7 @@
 // tek InstancedMesh, her 0,4 sn kameraya göre yeniden doldurulur.
 import * as THREE from "three";
 
-const KINDS = ["A", "B", "C"];
+const KINDS = ["A", "B", "C", "P"];
 
 function rand(seed) {
   let s = seed >>> 0 || 1;
@@ -159,9 +159,10 @@ export class Trees {
     windify(mats.needle, true, this.time);
     this.materials = mats;
     // ağaç başına tür, yön, boy ve yaprak tonu (konumdan sabit)
-    this.data = this.spots.map(([x, z, y, s], i) => {
+    this.data = this.spots.map(([x, z, y, s, hint], i) => {
       const r = rand((Math.floor(x * 13.7) * 73856093) ^ (Math.floor(z * 7.3) * 19349663) ^ i);
-      const kind = y > 1.2 && r() < 0.75 ? "C" : r() < 0.5 ? "A" : "B";
+      // hint "P": Körfez (sahil şehri) ağaçlarının çoğu palmiye
+      const kind = hint === "P" && r() < 0.8 ? "P" : y > 1.2 && r() < 0.75 ? "C" : r() < 0.5 ? "A" : "B";
       const sc = s * (0.88 + r() * 0.24);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
         new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28), new THREE.Vector3(sc, sc * (0.92 + r() * 0.16), sc));

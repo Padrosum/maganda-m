@@ -36,8 +36,12 @@ from mathutils import Matrix  # noqa: E402
 import lib  # noqa: E402
 from lib import V, Builder, empty, mat  # noqa: E402
 
+import korfez_layout as KL  # noqa: E402
+
+# PMG_CITY=korfez: aynı ızgara üreticisiyle ikinci şehir (korfez.glb + korfez.json)
+KORFEZ = os.environ.get("PMG_CITY") == "korfez"
 lib.reset()
-rng = random.Random(11)
+rng = random.Random(KL.SEED if KORFEZ else 11)
 
 # ---------------- Yerleşim ----------------
 XS = [-320, -220, -130, -40, 50, 150, 240, 330]  # kuzey-güney caddeleri (x)
@@ -55,6 +59,10 @@ REMOVED = {("ns", -130, -70, 20), ("ew", 200, -220, -130), ("ns", 240, 110, 200)
            ("ns", -220, -250, -160)}
 ROUTE = [(-220, 20), (240, 20), (240, 110), (150, 110), (150, 290), (-40, 290), (-40, 110), (-220, 110)]
 STREET_KMH, BLVD_KMH = 50, 70
+TALL_C = (0.0, 60.0)  # yüksek binaların merkezi (bulvarların kesişimi)
+if KORFEZ:
+    XS, YS, BLVD_X, BLVD_Y = list(KL.XS), list(KL.YS), KL.BLVD_X, KL.BLVD_Y
+    REMOVED, ROUTE, TALL_C = set(KL.REMOVED), list(KL.ROUTE), KL.CENTER
 
 
 def hw_x(x):  # x'teki kuzey-güney caddesinin yarı genişliği
@@ -374,6 +382,8 @@ BLOCKS += [[X0 - OUTER, Y0 - OUTER, X1 + OUTER, Y0, "outer_s"], [X0 - OUTER, Y1,
 # kenarındaki (uçurum üstü) terasa varır. Trafik buraya girmez.
 VIEW_DEFS = [((-40, 290), (0, 1), "Göl Terası"), ((330, 200), (1, 0), "Doğu Yamacı"),
              ((-130, -250), (0, -1), "Dağ Terası")]
+if KORFEZ:
+    VIEW_DEFS = []
 PW, PD = 56.0, 30.0  # teras eni, derinliği
 VIEWS = []
 for (nx, ny), (dx, dy), name in VIEW_DEFS:
@@ -400,11 +410,19 @@ PLAZAS = [v["plaza"] for v in VIEWS]
 # ---------------- Dış yollar: koridorlar ----------------
 # Göl kıyısı yolu (kordon) kuzeyde iki kavşaktan çıkar, tepe yolu güneyden.
 rngX = random.Random(77)  # yeni eklemeler: eski yerleşimin rastgele dizisi bozulmasın
-EXITS = [((240, 290), 1), ((-320, 290), 1), ((150, -250), -1)]
+# dy: 1 kuzey, -1 güney, "e" doğu, "w" batı. Doğu çıkışı Körfez Yolu'na (dağ geçidi) bağlanır.
+EXITS = [((240, 290), 1), ((-320, 290), 1), ((150, -250), -1), (KL.ALTAY_EXIT, "e")]
+if KORFEZ:
+    EXITS = [(KL.EXIT, "w")]
 EXIT_CORRS = []
 for (nx, ny), dy in EXITS:
     assert (nx, ny) in NODES, (nx, ny)
-    corr = (nx - ST_HW, Y1, nx + ST_HW, Y1 + OUTER) if dy == 1 else (nx - ST_HW, Y0 - OUTER, nx + ST_HW, Y0)
+    if dy == "e":
+        corr = (X1, ny - ST_HW, X1 + OUTER, ny + ST_HW)
+    elif dy == "w":
+        corr = (X0 - OUTER, ny - ST_HW, X0, ny + ST_HW)
+    else:
+        corr = (nx - ST_HW, Y1, nx + ST_HW, Y1 + OUTER) if dy == 1 else (nx - ST_HW, Y0 - OUTER, nx + ST_HW, Y0)
     EXIT_CORRS.append((corr, dy))
 # Not: koridorlar BLOCKS'u bölmez (eski şehrin rastgele dizisi ve trafik ışığı
 # zamanlamaları aynı kalsın). Kaldırım/bordür parçaları koridordan ayrılır,
@@ -460,6 +478,10 @@ SITES = {
     "burger": {"at": (-193.0, BLVD_Y + BV_HW + SW + 5.0), "face": -1},   # Kırmızı Hamburger
     "cigkofte": {"at": (-130.0, BLVD_Y - BV_HW - SW - 5.0), "face": 1},  # Urfa Çiğköfte
 }
+if KORFEZ:  # Körfez bulvarında aynı dükkânlar (korfez_layout.py)
+    TEKEL_AT = KL.TEKEL_AT
+    SITES = {k: dict(v) for k, v in KL.SITES.items()}
+    DONER_AT = SITES["doner"]["at"]
 for _s in SITES.values():
     _s["slot"] = None
 
@@ -602,7 +624,7 @@ def tree(x, y, s=1.0, z=CURB, r_=None):
 
 
 def height_at(cx, cy):
-    tall = max(0.0, 1 - math.hypot(cx, cy - 60) / 260)  # merkez: bulvarların kesişimi
+    tall = max(0.0, 1 - math.hypot(cx - TALL_C[0], cy - TALL_C[1]) / 260)  # merkez: bulvarların kesişimi
     h = rng.uniform(9, 20) + tall * rng.uniform(20, 85)
     return round(h / 3.2) * 3.2
 
@@ -640,6 +662,19 @@ for x0, y0, x1, y1, kind in BLOCKS:
         slab_box(slab, r, PAVE, radii=rad)
         CURB_IDS.add(len(SOLIDS))
         SOLIDS.append((r, rad))
+    if KORFEZ and kind == "outer_e":
+        # Sahil şeridi: binasız kordon (kaldırım + çim + iki sıra ağaç), doğusu kumsal ve deniz
+        gx0, gx1 = x0 + SW + 8, x1 - 10
+        if gx1 - gx0 > 6:
+            grass.box(((gx0 + gx1) / 2, (y0 + y1) / 2, CURB + 0.03), (gx1 - gx0, y1 - y0 - 2 * SW, 0.06), GRASS)
+            PARKS.append((gx0, y0 + SW, gx1, y1 - SW))
+        rP = random.Random(KL.SEED + 7)
+        for gx in (x0 + SW + 4, x1 - 5):
+            yy = y0 + SW + 6
+            while yy < y1 - SW - 4:
+                tree(gx, yy, rP.uniform(0.95, 1.25), CURB, rP)
+                yy += rP.uniform(11, 15)
+        continue
     if lot:
         lx0, ly0, lx1, ly1 = lot
         uv_quad(lotb, [(lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1)], LOT, 0.015, 6.0)
@@ -779,9 +814,9 @@ for x0, y0, x1, y1, kind in BLOCKS:
             if skip:
                 bld, buv, neon = _keep
 print("ADA", len(BLOCKS), "ARSA", len(LOTS), "BINA", len(WALLS))
-for r_ in HOSP.WALLS:
+for r_ in [] if KORFEZ else HOSP.WALLS:
     WALLS.append((HOSP_O[0] + r_[0], HOSP_O[1] + r_[1], HOSP_O[0] + r_[2], HOSP_O[1] + r_[3]))
-for ax_, ay_ in HOSP.PARKED_AMB:  # park hâlindeki ambulanslar (uzunluk 6, en 2; burnu yola)
+for ax_, ay_ in [] if KORFEZ else HOSP.PARKED_AMB:  # park hâlindeki ambulanslar (uzunluk 6, en 2; burnu yola)
     WALLS.append((HOSP_O[0] + ax_ - 1.05, HOSP_O[1] + ay_ - 3.05, HOSP_O[0] + ax_ + 1.05, HOSP_O[1] + ay_ + 3.0))
 
 # Döner parselinin kalanı: dükkânın iki yanında ve arkasında alçak binalar. Ayrı rng ile
@@ -1118,6 +1153,91 @@ print("TERAS", len(VIEWS))
 vroad.build("ViewRoads", parent=root, weighted=False)
 vprop.build("ViewProps", parent=root, weighted=False)
 
+# ---------------- Körfez: yalnız şehir (arazi, deniz ve Körfez Yolu Altay çalışmasında) ----------------
+if KORFEZ:
+    xroad = Builder()
+    for (x0, y0, x1, y1), dy in EXIT_CORRS:  # batı çıkışı: dış halkadan geçen asfalt
+        x1 = X0 - SW
+        uv_quad(xroad, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], ASPHALT, 0.0)
+    for b_, n_ in ((xroad, "OuterRoads"), (slab, "Sidewalk"), (grass, "Grass"), (lotb, "Lots"), (bld, "Buildings"),
+                   (trees, "Trees"), (neon, "Neon"), (lamps, "Streetlights"), (poles, "Signals")):
+        b_.build(n_, parent=root, weighted=False)
+    root.name = "PMG_Korfez"
+    lib.export_glb(root, os.path.join(lib.ASSETS, "korfez.glb"), draco=True)
+
+    def t3(v):
+        return [round(v[0], 2), round(-v[1], 2)]
+
+    def rect3(r):
+        x0, y0, x1, y1 = r
+        return [round(x0, 2), round(-y1, 2), round(x1, 2), round(-y0, 2)]
+
+    def shop_json(sl):
+        if not sl:
+            return None
+        return {"p": t3(sl["p"]), "yaw": round(math.atan2(-sl["n"].x, sl["n"].y), 4), "rect": rect3(sl["rect"])}
+
+    print("KORFEZ DUKKAN", {k: bool(v) for k, v in (("tekel", TEKEL_SLOT), ("doner", DONER_SLOT),
+                                                   ("burger", SITES["burger"]["slot"]), ("cigkofte", SITES["cigkofte"]["slot"]))})
+    rngX.shuffle(ROOF_CAND)
+    roofs = []
+    for x, y, z, nrm in ROOF_CAND:
+        if all(math.hypot(x - a, y - b) > 70 for a, b, *_ in roofs):
+            roofs.append((x, y, z, nrm, 1.0))
+        if len(roofs) >= 10:
+            break
+    segs_json = []
+    for s_ in SEGS:
+        e = {"pts": [t3(p) for p in s_["pts"]], "len": round(s_["len"], 2), "next": s_["next"],
+             "speed": round(s_["speed"], 2)}
+        if s_["node"] is not None:
+            e["node"] = NODE_ID[s_["node"]]
+            e["approach"] = s_["approach"]
+        if "turn" in s_:
+            e["turn"] = s_["turn"]
+        segs_json.append(e)
+    ex = KL.EXIT
+    kj = {
+        "name": KL.NAME,
+        "solids": [rect3(r) + [round(rad[3], 2), round(rad[2], 2), round(rad[1], 2), round(rad[0], 2)] for r, rad in SOLIDS],
+        "solid_curb": [1 if i in CURB_IDS else 0 for i in range(len(SOLIDS))],
+        "parks": [rect3(r) for r in PARKS],
+        "trees": [[round(x, 2), round(-y, 2), round(r, 2)] for x, y, r, *_ in TREES],
+        "tree_spots": [[round(x, 2), round(-y, 2), round(z, 2), round(s_, 3)] for x, y, _r, z, s_ in TREES],
+        "buildings": [[round(a, 2) for a in b[:6]] + [b[6], b[7]] for b in BLDS],
+        "walls": [rect3(r) for r in WALLS],
+        "roads": [{"a": t3(edge_nodes(e)[0]), "b": t3(edge_nodes(e)[1]),
+                   "hw": BV_HW if is_blvd(e[0], e[1]) else ST_HW, "boulevard": is_blvd(e[0], e[1])} for e in EDGES]
+        # batı çıkışı: kavşaktan Körfez Yolu'nun ucuna (yol bulucu iki şehri bağlasın)
+        + [{"a": t3(ex), "b": t3((KL.KCR[0], ex[1])), "hw": ST_HW, "boulevard": False}],
+        "segs": segs_json,
+        "nodes": [{"id": NODE_ID[n], "p": t3(n), "approaches": sorted(NODES[n]), "lit": len(NODES[n]) >= 3,
+                   "offset": round(rng.uniform(0, 40), 2)} for n in NODE_LIST],
+        "signals": [{"node": s_["node"], "approach": s_["approach"],
+                     "p": [round(s_["p"].x, 2), 3.85, round(-s_["p"].y, 2)],
+                     "yaw": round(math.atan2(s_["dir"].x, -s_["dir"].y), 4)} for s_ in SIGNALS],
+        "lots": [{"id": i, "rect": rect3(L["rect"]),
+                  "center": t3(((L["rect"][0] + L["rect"][2]) / 2, (L["rect"][1] + L["rect"][3]) / 2)),
+                  "entry": t3(L["entry"]), "yaw": round(math.atan2(L["dir"].x, -L["dir"].y), 4),
+                  "machine": t3(L["machine"])} for i, L in enumerate(LOTS)],
+        "boards": [{"p": t3((x, y)), "y": round(z, 2), "yaw": round(math.atan2(n[0], -n[1]), 4), "s": sc}
+                   for x, y, z, n, sc in roofs],
+        **{k: shop_json(sl) for k, sl in (("tekel", TEKEL_SLOT), ("doner", DONER_SLOT),
+                                          ("burger", SITES["burger"]["slot"]), ("cigkofte", SITES["cigkofte"]["slot"]))},
+        "places": [{"name": n_, "p": t3(p_)} for n_, p_ in KL.PLACES],
+        "flat": rect3(KL.KCR),
+        "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],
+        "center": t3(KL.CENTER),
+    }
+    with open(os.path.join(lib.ASSETS, "korfez.json"), "w") as f:
+        json.dump(kj, f, separators=(",", ":"))
+    tris = sum(len(p.vertices) - 2 for o in lib.descendants(root) if o.type == "MESH" for p in o.data.polygons)
+    print("KORFEZ UCGEN", tris, "ADA", len(BLOCKS), "BINA", len(BLDS), "SERIT", len(SEGS), "ARSA", len(LOTS),
+          "JSON KB", os.path.getsize(os.path.join(lib.ASSETS, "korfez.json")) // 1024)
+    if "--preview" in sys.argv:
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(lib.ROOT, "blender", "korfez.blend"))
+    sys.exit(0)
+
 # ---------------- Arazi: vadi, göl, dağlar ----------------
 CR = (X0 - OUTER, Y0 - OUTER, X1 + OUTER, Y1 + OUTER)
 LAKE = (-40.0, 600.0, 430.0, 205.0)  # merkez x, y, yarıçaplar
@@ -1133,10 +1253,53 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+KCR = KL.KCR
+# Körfez Yolu'nun kaba ekseni (dağları yararak geçit açar)
+_KR = np.array([(CR[2], KL.ALTAY_EXIT[1])] + KL.ROAD_CTRL + [(KCR[0], KL.EXIT[1])], np.float64)
+
+
+def pass_dist(x, y):
+    a, b = _KR[:-1], _KR[1:]
+    v = b - a
+    t = np.clip(((x - a[:, 0]) * v[:, 0] + (y - a[:, 1]) * v[:, 1]) / (v ** 2).sum(1), 0, 1)
+    return float(np.hypot(a[:, 0] + v[:, 0] * t - x, a[:, 1] + v[:, 1] * t - y).min())
+
+
 def terrain_nat(x, y):
     d = rect_dist(x, y, CR)
-    if d <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
+    dk = rect_dist(x, y, KCR)
+    if d <= 0.5 or dk <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
         return -0.05
+    h = terrain_altay(x, y, d)
+    # Körfez çevresi alçalır; iki şehir arasında yolun geçtiği vadi (geçit)
+    gap = smoothstep(CR[2] - 60, CR[2] + 40, x) * (1 - smoothstep(KCR[0] - 40, KCR[0] + 60, x))
+    low = min(smoothstep(30, 380, dk), 1 - 0.82 * gap * (1 - smoothstep(30, 230, pass_dist(x, y))))
+    base = 0.6 + 1.2 * smoothstep(0, 60, dk)
+    h = base + (h - base) * low
+    # deniz: kıyı çizgisinin doğusu (kumsal kıyıdan suya iner)
+    # Körfez Koyu: düz kıyı yalnız şehrin önünde; kuzey ve güneyde burunlar koyu sarar
+    k = smoothstep(KL.COAST - 30, KL.COAST + 70, x) * (1 - smoothstep(330, 560, abs(y - KL.BLVD_Y)))
+    h = h * (1 - k) - 12.0 * k
+    # Padrosia adası: kıyıya yaklaştıkça dağlar alçalır, kıyıdan sonra deniz
+    s = island_s(x, y)
+    if s > 700:
+        return h
+    h = min(h, 0.8 + 0.5 * max(s, 0.0))
+    k = 1 - smoothstep(-70, 30, s)
+    return h * (1 - k) + (-14.0 + 0.012 * min(0.0, s + 70)) * k
+
+
+def island_s(x, y):
+    """Padrosia kıyısına içeriden uzaklık (m, denizde negatif): gürültülü süperelips."""
+    cx, cy = KL.ISLAND["c"]
+    rx, ry = KL.ISLAND["r"]
+    u, v = (x - cx) / rx, (y - cy) / ry
+    rho = (u ** 4 + v ** 4) ** 0.25
+    rho *= 1 + 0.06 * mnoise.noise(V((x / 420, y / 420, 5.1))) + 0.025 * mnoise.noise(V((x / 130, y / 130, 8.3)))
+    return (1 - rho) * (rx if abs(u) > abs(v) else ry)
+
+
+def terrain_altay(x, y, d):
     n = mnoise.fractal(V((x / 520, y / 520, 0.3)), 0.55, 2.1, 5)
     ridge = 1 - abs(mnoise.noise(V((x / 280, y / 280, 1.7))))
     mount = smoothstep(80, 560, d) * (70 + 160 * (n * 0.5 + 0.5) + 170 * ridge ** 3)
@@ -1186,6 +1349,10 @@ def ground_nat(x, y):
     if rect_dist(x, y, CR) <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
         return n
     hh_ = hill_h(x, y)
+    if hh_ > 0 and y < HILL_Y1:  # tepe adanın güney kıyısına doğru denize iner
+        hh_ *= smoothstep(-60, 260, island_s(x, y))
+        if hh_ <= 0.05:
+            return n
     return max(n, hh_) if hh_ > 0 else n
 
 
@@ -1333,6 +1500,22 @@ village("Pınarbaşı", "Kordon", (240, 385), [(300, 390), (370, 392), (430, 394
 # Kekliktepe: tepe yolunun batı virajından açık araziye
 village("Kekliktepe", "Tepe Yolu", (-86, -420), [(-136, -426), (-196, -431)], (-262, -434))
 
+# Körfez Yolu: Altay'ın doğu çıkışından dağ geçidiyle sahil şehri Körfez'e (korfez_layout.py)
+_kc = [(CR[2], KL.ALTAY_EXIT[1])] + KL.ROAD_CTRL + [(KCR[0], KL.EXIT[1])]
+kp = path_pts(_kc)
+ks_ = cum_len(kp)
+kz = [max(WATER_Z + 2.0, ground_nat(p_.x, p_.y)) for p_ in kp]
+# kaba arazi izlemesi: yerel ortalama (yol dalgalanmasın), uçlar şehir düzleminde
+kz = [sum(kz[max(0, i - 12):i + 13]) / len(kz[max(0, i - 12):i + 13]) for i in range(len(kz))]
+# iki uç şehir düzleminde (0 m): yükseklik, iki uçtan %6,5 eğimle çıkan zarfı aşmaz
+kz = [min(z, 0.065 * s_, 0.065 * (ks_[-1] - s_)) for z, s_ in zip(kz, ks_)]
+kz[0] = kz[-1] = 0.0
+kz = grade_limit(kz, ks_, 0.07)
+kz[0] = kz[-1] = 0.0
+RIBBONS.append({"name": "Körfez Yolu", "pts": [V((p_.x, p_.y, z)) for p_, z in zip(kp, kz)], "hw": 5.6,
+                "surf": ["asphalt"] * len(kp), "cap": (0, 0), "kind": "hill", "shelf": 12.0, "fade": 26.0})
+print("KORFEZ YOLU", round(ks_[-1]), "m, zirve", round(max(kz), 1), "m")
+
 
 def in_junction(p):
     return any((V((p.x, p.y, 0)) - j).length < r for j, r in JUNCTIONS)
@@ -1379,7 +1562,27 @@ def terrain_h(x, y):
     target = float((k * BZ).sum() / k.sum()) - 0.15
     return n + (target - n) * W
 
-AX = axis(CR[0] - 90, CR[2] + 90, 10.0, 2600)
+def axis_k():
+    """Altay sık (10 m), geçit 16 m, Körfez ve kıyı 12 m; dışarı doğru seyrelir."""
+    a = axis(CR[0] - 90, CR[2] + 90, 10.0, 2600)
+    left = [x for x in a if x < CR[0] - 90]
+    mid = [x for x in a if CR[0] - 90 <= x <= CR[2] + 90]
+    x = mid[-1]
+    while x < KCR[0] - 60:
+        x = min(KCR[0] - 60, x + 16.0)
+        mid.append(x)
+    while x < KL.COAST + 160:
+        x = min(KL.COAST + 160, x + 12.0)
+        mid.append(x)
+    st = 12.0
+    while x < KL.COAST + 2600:
+        st *= 1.18
+        x += st
+        mid.append(x)
+    return left + mid
+
+
+AX = axis_k()
 AY = axis(CR[1] - 330, CR[3] + 150, 10.0, 2600)
 terr = Builder()
 tb = terr.bm
@@ -1427,13 +1630,15 @@ for j in range(len(AY) - 1):
         xs, ys = (AX[i], AX[i + 1]), (AY[j], AY[j + 1])
         if xs[0] >= CR[0] + 1 and xs[1] <= CR[2] - 1 and ys[0] >= CR[1] + 1 and ys[1] <= CR[3] - 1:
             continue  # şehrin altı görünmez
+        if xs[0] >= KCR[0] + 1 and xs[1] <= KCR[2] - 1 and ys[0] >= KCR[1] + 1 and ys[1] <= KCR[3] - 1:
+            continue  # Körfez'in altı
         hs = (H[j][i], H[j][i + 1], H[j + 1][i + 1], H[j + 1][i])
         hm = sum(hs) / 4
         slope = (max(hs) - min(hs)) / max(xs[1] - xs[0], ys[1] - ys[0])
         cx, cy = (xs[0] + xs[1]) / 2, (ys[0] + ys[1]) / 2
         jit = mnoise.noise(V((cx / 90, cy / 90, 4.2))) * 40
-        if hm < WATER_Z + 1.2 and hm > -9:
-            m = T_SAND
+        if (hm < WATER_Z + 1.2 and hm > -9) or (cx > KCR[2] - 2 and hm < 2.5):
+            m = T_SAND  # göl kıyısı ve Körfez kumsalı
         elif hm > 235 + jit:
             m = T_SNOW
         elif slope > 0.85 or hm > 150 + jit:
@@ -1446,7 +1651,7 @@ for j in range(len(AY) - 1):
         f.material_index = terr._mi(m)
         f.smooth = True
         d = rect_dist(cx, cy, CR)
-        if (m is T_GRASS and 15 < d < 700 and slope < 0.6 and hm > WATER_Z + 2
+        if (m is T_GRASS and 15 < d < 700 and slope < 0.6 and hm > WATER_Z + 2 and rect_dist(cx, cy, KCR) > 15
                 and not any(rect_dist(cx, cy, P) < 6 for P in PLAZAS) and road_clear(cx, cy, 7)):
             tree_spots.append((cx, cy, hm))
 rng2 = random.Random(5)
@@ -1460,11 +1665,15 @@ for x, y, hm in tree_spots[:300]:
     tree(x, y, rng2.uniform(1.1, 1.9), terrain_h(x, y) - 0.3)
 terr.build("Terrain", parent=root, weighted=False)
 wat = Builder()
-wat.poly([(LAKE[0] - LAKE[2] * 1.4, LAKE[1] - LAKE[3] * 1.4, WATER_Z), (LAKE[0] + LAKE[2] * 1.4, LAKE[1] - LAKE[3] * 1.4,
-                                                                          WATER_Z),
-          (LAKE[0] + LAKE[2] * 1.4, LAKE[1] + LAKE[3] * 1.4, WATER_Z),
-          (LAKE[0] - LAKE[2] * 1.4, LAKE[1] + LAKE[3] * 1.4, WATER_Z)], [(0, 1, 2, 3)], WATER)
+# Tek su düzlemi: göl ve adayı çevreleyen deniz (karada arazinin altında kalır;
+# web/src/sea.js gölgelendiricisi dalga, köpük ve derinliği çizer)
+wat.poly([(-6500, -6500, WATER_Z), (6500, -6500, WATER_Z), (6500, 6500, WATER_Z), (-6500, 6500, WATER_Z)],
+         [(0, 1, 2, 3)], WATER)
 wat.build("Lake", parent=root, weighted=False)
+# Ada sınırları (harita): karanın kapsadığı kutu
+_land = [(AX[i], AY[j]) for j in range(len(AY)) for i in range(len(AX)) if H[j][i] > WATER_Z]
+ISLE_BOX = (min(p[0] for p in _land), min(p[1] for p in _land), max(p[0] for p in _land), max(p[1] for p in _land))
+print("ADA KUTUSU", [round(v) for v in ISLE_BOX])
 print("ARAZI", len(AX), "x", len(AY), "AGAC", min(300, len(tree_spots)))
 
 
@@ -1655,7 +1864,9 @@ def posts_and_rails(R, F, sgn, off, kind, skip):
 
 # Koridorlar (dış halkadan geçen asfalt)
 for (x0, y0, x1, y1), dy in EXIT_CORRS:
-    if dy == 1:
+    if dy == "e":
+        x0 = X1 + SW
+    elif dy == 1:
         y0 = Y1 + SW
     else:
         y1 = Y0 - SW
@@ -1667,7 +1878,8 @@ for R in RIBBONS:
     F = ribbon_mesh(R)
     pts, hw, kind = R["pts"], R["hw"], R["kind"]
     R["frames"] = F
-    city_skip = lambda p: rect_dist(p.x, p.y, CR) < 1.0 or in_pad(p, 1.0) or in_junction(p)
+    city_skip = lambda p: (rect_dist(p.x, p.y, CR) < 1.0 or rect_dist(p.x, p.y, KCR) < 1.0
+                           or in_pad(p, 1.0) or in_junction(p))
     if kind == "lake":
         mid = len(pts) // 2
         lake_sgn = 1 if F[mid][1].dot(LAKE_C - pts[mid]) > 0 else -1
@@ -2069,6 +2281,15 @@ for x, y, z, nrm in ROOF_CAND:
     if len(roofs) >= 16:
         break
 BOARDS += roofs
+# Körfez Yolu: geçitte panolar (Başkan Adrian, Şovelye Kedi), yolun iki yanında sırayla
+KRB = next(R for R in RIBBONS if R["name"] == "Körfez Yolu")
+for n_, i in enumerate(range(60, len(KRB["pts"]) - 60, 70)):
+    p = KRB["pts"][i]
+    t, sd = KRB["frames"][i]
+    sg = 1 if n_ % 2 else -1
+    q = p + sd * (sg * (KRB["hw"] + 5))
+    if board_ok(q.x, q.y) and road_clear(q.x, q.y, 2.5):
+        BOARDS.append((q.x, q.y, p.z, (sd * (-sg) - t * 0.45).normalized(), 1.2))
 print("PANO", len(BOARDS), "CATI", len(roofs))
 
 # ---- Tepe Mahallesi: yamaçta gecekondular ----
@@ -2406,11 +2627,16 @@ city = {
     "villages": [{"name": P["name"], "c": t3(P["c"]), "r": P["r"], "y": round(P["c"].z, 3),
                   "kiosk": t3(P["kiosk"]), "sign": P.get("sign")} for P in PADS if P["kind"] == "village"],
     "terrain": terrain_json,
+    # İkinci şehir: web korfez.json'u bu bilgiyle yükleyip birleştirir
+    "korfez": {"name": KL.NAME, "flat": rect3(KCR), "center": t3(KL.CENTER),
+               "link": {"a": t3(KL.ALTAY_EXIT), "b": t3((CR[2], KL.ALTAY_EXIT[1]))},
+               "signs": [[round(KRB["pts"][k].x, 2), round(-KRB["pts"][k].y, 2), round(KRB["pts"][k].z, 2)]
+                         for k in (len(KRB["pts"]) - 14, 14)]},
     "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],
-    "map_bounds": [round(min(X0 - SW, *(P[0] for P in PLAZAS), *(q.x - 30 for q in EXT_PTS)) - 10, 1),
-                   round(-max(Y1 + SW, *(P[3] for P in PLAZAS), *(q.y + 30 for q in EXT_PTS)) - 10, 1),
-                   round(max(X1 + SW, *(P[2] for P in PLAZAS), *(q.x + 30 for q in EXT_PTS)) + 10, 1),
-                   round(-min(Y0 - SW, *(P[1] for P in PLAZAS), *(q.y - 30 for q in EXT_PTS)) + 10, 1)],
+    # Harita: Padrosia adasının tamamı ve çevresindeki kara suları
+    "map_bounds": [round(ISLE_BOX[0] - 160, 1), round(-ISLE_BOX[3] - 160, 1), round(ISLE_BOX[2] + 160, 1),
+                   round(-ISLE_BOX[1] + 160, 1)],
+    "island": {"name": KL.ISLAND["name"], "box": rect3(ISLE_BOX)},
 }
 with open(os.path.join(lib.ASSETS, "city.json"), "w") as f:
     json.dump(city, f, separators=(",", ":"))
