@@ -12,6 +12,9 @@ blender -b -P blender/atv.py
 blender -b -P blender/car_ride.py
 blender -b -P blender/city.py
 blender -b -P blender/trees.py
+blender -b -P blender/ambulance.py
+blender -b -P blender/cutscene_ambulance.py
+blender -b -P blender/hospital.py
 blender -b -P blender/cars.py
 blender -b -P blender/tekel.py
 blender -b -P blender/doner.py
@@ -24,7 +27,7 @@ blender -b -P blender/cutscene_office.py
 blender -b -P blender/cutscene_intro.py # bluebird.glb gerekir
 mkdir -p web/assets
 for b in $BIKES; do cp "assets/$b.glb" web/assets/; done
-cp assets/city.glb assets/city.json assets/trees.glb assets/cars.glb assets/track.json assets/tekel.glb assets/doner.glb assets/burger.glb assets/cigkofte.glb assets/billboard_abla.glb assets/cutscene.glb assets/cutscene_office.glb assets/cutscene_intro.glb web/assets/
+cp assets/city.glb assets/city.json assets/trees.glb assets/cars.glb assets/track.json assets/tekel.glb assets/doner.glb assets/burger.glb assets/cigkofte.glb assets/billboard_abla.glb assets/cutscene.glb assets/cutscene_office.glb assets/cutscene_intro.glb assets/ambulance.glb assets/cutscene_ambulance.glb assets/hospital.glb web/assets/
 if [ "$1" = "--preview" ]; then
   for b in $BIKES; do blender -b -P blender/preview.py -- "$b"; done
   blender -b -P blender/preview.py -- city

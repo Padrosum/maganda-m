@@ -10,6 +10,7 @@ export const SHOP = "#f2ae2e";
 export const TARGET = "#ff8a2a";
 export const OFFROAD = "#c9782e";
 export const RALLY = "#e94b82";
+export const HOSPITAL = "#1f6fe0";
 export const VILLAGE = "#2dd4bf";
 export const HILL = "#38bdf8";
 export const DONER = "#5b7cfa";
@@ -154,6 +155,20 @@ export function rallyIcon(g, x, y, r, color = RALLY, text = "") {
   label(g, x, y, r, text);
 }
 
+/** Yuvarlak rozet içinde beyaz "H" (Altay Devlet Hastanesi). */
+export function hospitalIcon(g, x, y, r, color = HOSPITAL, text = "") {
+  badge(g, x, y, r, color);
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  const w = r * 0.16, h = r * 0.9, s = r * 0.62;
+  g.fillRect(-s / 2 - w / 2, -h / 2, w, h);
+  g.fillRect(s / 2 - w / 2, -h / 2, w, h);
+  g.fillRect(-s / 2, -w / 2, s, w);
+  g.restore();
+  label(g, x, y, r, text);
+}
+
 /** Yuvarlak rozet içinde köy evi (köy meydanı). */
 export function villageIcon(g, x, y, r, color = VILLAGE, text = "") {
   badge(g, x, y, r, color);
@@ -286,6 +301,7 @@ export function poiIcon(g, p, x, y, r, target = false, text = "") {
   else if (p.kind === "cigkofte") cigkofteIcon(g, x, y, r, target ? TARGET : CIGKOFTE, text);
   else if (p.kind === "statue") statueIcon(g, x, y, r, target ? TARGET : STATUE, text);
   else if (p.kind === "rally") rallyIcon(g, x, y, r, target ? TARGET : RALLY, text);
+  else if (p.kind === "hospital") hospitalIcon(g, x, y, r, target ? TARGET : HOSPITAL, text);
   else if (p.kind === "village") villageIcon(g, x, y, r, target ? TARGET : VILLAGE, text);
   else if (p.kind === "hill") hillIcon(g, x, y, r, target ? TARGET : HILL, text);
   else viewIcon(g, x, y, r, target ? TARGET : VIEW, text);
@@ -319,6 +335,9 @@ export function makePois(city) {
   const R = city.data.rally;
   if (R) list.push({ kind: "rally", id: 0, name: "Miting Alanı", sub: "Başkan Adrian konuşuyor",
     short: "MA", center: [R.p[0], R.p[1]], rect: R.rect, src: R });
+  const HS = city.data.hospital;
+  if (HS) list.push({ kind: "hospital", id: 0, name: "Altay Devlet Hastanesi", sub: "Acil servis · 7/24 · 112",
+    short: "", center: [HS.p[0], HS.p[1] + 22], rect: HS.rect, src: HS });
   (city.data.villages || []).forEach((v, i) => {
     list.push({
       kind: "village", id: i, name: `${v.name} Köyü`, sub: "Köy meydanı", short: v.name.slice(0, 2).toUpperCase(),
@@ -527,6 +546,12 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
     g.fillStyle = col;
     g.fillRect(Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b));
   }
+  const HS = city.data.hospital;
+  if (HS) {
+    const [a, b] = m(HS.rect[0] + 4, HS.rect[1] + 4), [c, d] = m(HS.rect[2] - 4, HS.rect[3] - 4);
+    g.fillStyle = "rgba(31,111,224,.3)";
+    g.fillRect(a, b, c - a, d - b);
+  }
   const RL = city.data.rally;
   if (RL) {
     const [a, b] = m(RL.rect[0], RL.rect[1]), [c, d] = m(RL.rect[2], RL.rect[3]);
@@ -549,7 +574,7 @@ const FILTERS = [
   { id: "all", name: "Tümü", kinds: [] },
   { id: "shops", name: "Dükkân", kinds: ["shop", "doner", "burger", "cigkofte"] },
   { id: "wash", name: "Yıkama", kinds: ["wash"] },
-  { id: "view", name: "Manzara", kinds: ["view", "statue", "hill"] },
+  { id: "view", name: "Manzara", kinds: ["view", "statue", "hill", "hospital"] },
   { id: "out", name: "Köy & Arazi", kinds: ["village", "offroad", "rally"] },
 ];
 
@@ -832,7 +857,7 @@ export class BigMap {
     for (const P of pois) {
       const b = document.createElement("button");
       b.className = `wash-item ${P.kind}` + (P === this.target ? " on" : "");
-      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "doner" ? "🌯" : P.kind === "burger" ? "🍔" : P.kind === "cigkofte" ? "🥙" : P.kind === "statue" ? "★" : P.kind === "offroad" ? "◎" : "▲";
+      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "doner" ? "🌯" : P.kind === "burger" ? "🍔" : P.kind === "cigkofte" ? "🥙" : P.kind === "statue" ? "★" : P.kind === "offroad" ? "◎" : P.kind === "hospital" ? "H" : "▲";
       b.innerHTML = `<span class="dot">${dot}</span><span class="nm">${P.name}<small>${P.sub}</small></span><span class="ds">${fmtDist(this.#dist(P, x, z))}</span>`;
       b.addEventListener("click", () => this.setTarget(P === this.target ? null : P));
       this.list.append(b);

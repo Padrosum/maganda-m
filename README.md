@@ -95,8 +95,24 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   altında kan gölü kalır; çevredekiler çığlık atıp kaçar. Hızlı motorla çarpan
   sürücü de uçabilir. Sol üstte can çubuğu: kaza, araba darbesi ve yürürken
   trafiğe kapılmak can götürür, 6 sn hasarsız kalınca dolar. Can biterse
-  "BAYILDIN", ambulans seni motorun yanında ayağa kaldırır. `?nogore=1` kanı
-  kapatır.
+  "BAYILDIN" ve **112 ambulansı** çağrılır (`web/src/ambulance.js`,
+  model `blender/ambulance.py`): 35–80 m ötedeki bir yol düğümünden yol ağı
+  rotasıyla, siren (WebAudio, yaklaşırken "yelp") ve kırmızı-mavi çakarlarla
+  gelir, yanında durur; ekranda kalan mesafe yazar. İlk bayılışta ambulans ara
+  sahnesi oynar (`blender/cutscene_ambulance.py`): sağlıkçılar Elif ve Mert
+  boyunluk takıp seni sedyeyle ambulansa alır. Ardından **Altay Devlet
+  Hastanesi**'nden taburcu olursun: giriş kapısından yürüyerek çıkarsın,
+  motorun (ya da araban, onarılmış) avluda yola bakar; yanına gidip E (dokunmatikte
+  Bin) ile binersin.
+  `?ambcut=1` ara sahneyi her seferinde oynatır, `?nocut=1` hiç oynatmaz.
+  `?nogore=1` kanı kapatır.
+- **Altay Devlet Hastanesi** (`blender/hospital.py` → `hospital.glb`,
+  `web/src/hospital.js`): merkezin doğusunda, yarış rotasının geçtiği bulvara
+  bakan tam bir ada (`city.py` `HOSP_BLOCK`; adanın binaları çekilişler aynı
+  kalacak şekilde atlanır, şehrin geri kalanı değişmez). Dört katlı podyum,
+  14 katlı kule ve çatıda helikopter pisti, mavi "H" levhası, ışıklı ACİL
+  saçağı altında park hâlinde iki ambulans, yaklaşma saçağı, bayraklar ve
+  totem. Haritada mavi "H" rozeti.
 - **Altay**: şehrin adı. Girişlerde mavi "ALTAY" tabelaları; üç köy
   (Gülbahçe, Pınarbaşı, Kekliktepe) kendi yollarıyla bağlı: arnavut kaldırımlı
   meydan, çeşme, kahvehane, kiremit çatılı evler, Pınarbaşı'nda cami. Şehir
@@ -287,6 +303,9 @@ yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
 | `blender/burger.py`, `blender/cigkofte.py` | Kırmızı Hamburger ve Urfa Çiğköfte (ortak kit `blender/shop_kit.py`) → `assets/burger.glb`, `assets/cigkofte.glb` (`-- --preview in\|out\|usta`) |
 | `blender/doner.py` | Maviş Döner (içi gezilebilir), Döner Ustası, dönen şiş, kedi Maviş → `assets/doner.glb` (`-- --preview in|out` önizleme) |
 | `blender/cutscene_office.py` | Başkan Adrian'ın makam odasında ağladığı ara sahne → `assets/cutscene_office.glb` |
+| `blender/ambulance.py` | 112 ambulansı (açılan arka kapılar, sedye, tepe lambası) → `assets/ambulance.glb` (`-- --preview` .blend kaydeder) |
+| `blender/cutscene_ambulance.py` | Kaza yerine gelen 112 ekibinin ara sahnesi → `assets/cutscene_ambulance.glb` (`-- --save` .blend kaydeder) |
+| `blender/hospital.py` | Altay Devlet Hastanesi (yerleşim sabitlerini `city.py` de kullanır) → `assets/hospital.glb` (`-- --preview` .blend kaydeder) |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |
 | `blender/scene.py` | Vitrin sahnesi (`blender/pmg_sahne.blend`), kapak ve simge görselleri |

@@ -86,7 +86,7 @@ if which in ("all", "desktop"):
         print("kaza:", json.dumps(k))
         if not (k["ragdoll"] and k["yatti"] and k["dugme"]) or k["devrik"] or k["ragdoll2"] or k["sonra"] != "ride":
             print("HATA: kaza"); ok = False
-        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 23 or m["hedef"] is None:
+        if m["acik"] != "map" or m["sonra"] != "ride" or m["nokta"] != 24 or m["hedef"] is None:
             print("HATA: harita"); ok = False
         # Miting Alanı: harita POI + sahne + korna ile tezahürat
         rl = b.eval("""(()=>{
@@ -368,6 +368,29 @@ if which in ("all", "desktop"):
             print("HATA: trafik akmıyor"); ok = False
         b.sleep(2)
         b.screenshot(f"{OUT}/test_masaustu_viraj.png")
+        ok &= not errors(b)
+    # Bayılma: 112 ambulansı gelir, Altay Devlet Hastanesi'nde kapıdan yürüyerek çıkar, motora binersin
+    with Browser(1280, 720) as b:
+        b.open(URL + "?nocut=1&nomenu=1")
+        b.wait_for("window.pmg && pmg.bike && document.getElementById('loading').classList.contains('done')", 120)
+        b.eval("pmg.startRide()")
+        b.wait_for("pmg.ambulance", 30)
+        b.eval("pmg.simulate(1); pmg.hurt(200)")
+        geldi = False
+        for _ in range(25):
+            r = b.eval("(()=>{pmg.simulate(1); return {dead:!!pmg.dead, st:pmg.ambulance.state}})()")
+            geldi |= r["st"] == "arrived"
+            if not r["dead"]:
+                break
+        h = b.eval("""(()=>{const H=pmg.hospital, p=pmg.bike.object.position;
+            return {mode:pmg.mode, hp:pmg.hp, bike:Math.hypot(p.x-H.bike.x,p.z-H.bike.z)<0.5,
+                    door:Math.hypot(pmg.walk.pos.x-H.door.x,pmg.walk.pos.z-H.door.z)<0.5}})()""")
+        b.eval("pmg.walk.pos.set(pmg.bike.object.position.x - 1.5, 0, pmg.bike.object.position.z); pmg.walk.tryExit()")
+        h["bindi"] = b.eval("pmg.mode") == "ride"
+        h["ambulans"] = geldi
+        print("bayılma & hastane:", json.dumps(h))
+        if not (geldi and h["mode"] == "walk" and h["hp"] == 100 and h["bike"] and h["door"] and h["bindi"]):
+            print("HATA: ambulans/hastane"); ok = False
         ok &= not errors(b)
 
 if which in ("all", "mobile"):

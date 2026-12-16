@@ -463,6 +463,12 @@ SITES = {
 for _s in SITES.values():
     _s["slot"] = None
 
+# Altay Devlet Hastanesi: bulvara (y=20) bakan tam ada; binaları çekilişleri aynı kalacak
+# şekilde atlanır, yerine blender/hospital.py konur (yerleşim sabitleri oradan gelir).
+import hospital as HOSP  # noqa: E402
+HOSP_BLOCK = (155.0, -65.0, 235.0, 10.6)
+HOSP_O = (195.0, 10.6 - 4.0)  # yerel orijin: adanın kuzey iç kenarı (kaldırım çizgisi), +y yola
+
 
 def site_door(x, y):
     """Dükkân kapısının önü (ağaç dikilmez)."""
@@ -609,6 +615,7 @@ for x0, y0, x1, y1, kind in BLOCKS:
     inner = (x0 + SW, y0 + SW, x1 - SW, y1 - SW)
     outer = kind != "inner"
     lot = None
+    hosp = (not outer) and all(abs(a - b_) < 0.5 for a, b_ in zip((x0, y0, x1, y1), HOSP_BLOCK))
     if (not outer and len(LOTS) < lot_budget and W > 50 and H > 50
             and (near_route(*R) or rng.random() < 0.35) and rng.random() < 0.75):
         side = rng.choice(("s", "n", "w", "e"))
@@ -707,7 +714,7 @@ for x0, y0, x1, y1, kind in BLOCKS:
             site_hit = None if outer else next((k for k, st in SITES.items() if st["slot"] is None
                                                 and px0 <= st["at"][0] <= px1 and py0 <= st["at"][1] <= py1), None)
             doner_hit = site_hit is not None
-            skip = (outer and corr_hit(px0, py0, px1, py1)) or tekel_hit or doner_hit
+            skip = (outer and corr_hit(px0, py0, px1, py1)) or tekel_hit or doner_hit or hosp
             if skip:  # koridora veya tekel parseline düşen bina: çekilişler aynı, geometri çöpe
                 _keep = (bld, buv, neon)
                 bld = _Null()
@@ -749,7 +756,7 @@ for x0, y0, x1, y1, kind in BLOCKS:
                 WALLS.append((px0, py0, px1, py1))
             # çatı panosu adayı: caddeye bakan bina. Döner parselindeki bina da aday sayılır ki
             # pano çekilişi (rng sırası) değişmesin; o adaya pano düşmediği city.json'da doğrulandı.
-            if (not skip or doner_hit) and not outer and 9 < h < 32:
+            if (not skip or doner_hit or hosp) and not outer and 9 < h < 32:
                 sd = {(0, -1): py0 - y0, (0, 1): y1 - py1, (-1, 0): px0 - x0, (1, 0): x1 - px1}
                 nrm = min(sd, key=sd.get)
                 if sd[nrm] < 8:
@@ -772,6 +779,10 @@ for x0, y0, x1, y1, kind in BLOCKS:
             if skip:
                 bld, buv, neon = _keep
 print("ADA", len(BLOCKS), "ARSA", len(LOTS), "BINA", len(WALLS))
+for r_ in HOSP.WALLS:
+    WALLS.append((HOSP_O[0] + r_[0], HOSP_O[1] + r_[1], HOSP_O[0] + r_[2], HOSP_O[1] + r_[3]))
+for ax_, ay_ in HOSP.PARKED_AMB:  # park hâlindeki ambulanslar (uzunluk 6, en 2; burnu yola)
+    WALLS.append((HOSP_O[0] + ax_ - 1.05, HOSP_O[1] + ay_ - 3.05, HOSP_O[0] + ax_ + 1.05, HOSP_O[1] + ay_ + 3.0))
 
 # Döner parselinin kalanı: dükkânın iki yanında ve arkasında alçak binalar. Ayrı rng ile
 # kurulur ki şehrin geri kalan çekilişleri (bina, pano, ağaç) değişmesin.
@@ -2370,6 +2381,14 @@ city = {
         "p": t3(SITES["cigkofte"]["slot"]["p"]),
         "yaw": round(math.atan2(-SITES["cigkofte"]["slot"]["n"].x, SITES["cigkofte"]["slot"]["n"].y), 4),
         "rect": rect3(SITES["cigkofte"]["slot"]["rect"]),
+    },
+    "hospital": {
+        "p": t3(HOSP_O),
+        "yaw": 0.0,
+        "rect": rect3(HOSP_BLOCK),
+        "bike": t3((HOSP_O[0] + HOSP.SPAWN_BIKE[0], HOSP_O[1] + HOSP.SPAWN_BIKE[1])),
+        "door": t3((HOSP_O[0] + HOSP.SPAWN_DOOR[0], HOSP_O[1] + HOSP.SPAWN_DOOR[1])),
+        "ambs": [t3((HOSP_O[0] + ax_, HOSP_O[1] + ay_)) for ax_, ay_ in HOSP.PARKED_AMB],
     },
     "rally": {
         "p": t3(RALLY_C),
