@@ -14,6 +14,16 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
 
 ## Şehir hayatı
 
+- **Hız kamerası** (`web/src/radar.js`): bulvarda (x = -78) iki yanda radar
+  direği ve "70" tabelası. Sınırı aşıp geçen flaşa yakalanır: ceza
+  (25 ₺ + aşım başına, en çok 300 ₺) ama **maganda puanı** da kazanır
+  (her 30 km/s aşım +1). Puan cüzdanın altında görünür, saklanır.
+- **Motor boyası** (`web/src/paint.js`): garajda ana boya rengi seçilir
+  (Fabrika, kırmızı, siyah, beyaz, turkuaz, pembe, mor, yeşil, turuncu,
+  metalik altın); motor başına saklanır.
+- **Kazadan kalkış** (`web/src/getup.js`): ragdoll durunca sürücü
+  sırtüstü yatıştan doğrulur, tek dize kalkar, ayağa kalkıp üstünü silker,
+  başını sallar, motora yürüyüp biner. E ile geçilebilir.
 - **Animasyon sistemi** (`web/src/anim.js`): klip yerine her karede durumdan
   hesaplanan yordamsal poz. Yayalar eklemli (uyluk, baldır, ayakkabı, üst
   kol, ön kol): adım fazı yürünen yola bağlı (ayak kaymaz), yürü→koş geçişi
