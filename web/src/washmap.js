@@ -12,6 +12,8 @@ export const OFFROAD = "#c9782e";
 export const RALLY = "#e94b82";
 export const VILLAGE = "#2dd4bf";
 export const HILL = "#38bdf8";
+export const DONER = "#5b7cfa";
+export const STATUE = "#e8b923";
 
 const shopLogo = new Image();
 const logoListeners = [];
@@ -189,10 +191,53 @@ export function hillIcon(g, x, y, r, color = HILL, text = "") {
   label(g, x, y, r, text);
 }
 
+/** Yuvarlak rozet içinde döner şişi (Maviş Döner). */
+export function donerIcon(g, x, y, r, color = DONER, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.62;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  g.fillRect(-r * 0.05, -d, r * 0.1, d * 2); // şiş
+  g.fillStyle = "#7a3a12";
+  g.beginPath();
+  g.moveTo(-d * 0.62, d * 0.55);
+  g.lineTo(d * 0.62, d * 0.55);
+  g.lineTo(d * 0.36, -d * 0.62);
+  g.lineTo(-d * 0.36, -d * 0.62);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = "#f3d9a4";
+  g.lineWidth = Math.max(1, r * 0.08);
+  for (const k of [-0.25, 0.1]) { g.beginPath(); g.moveTo(-d * 0.5, d * k); g.lineTo(d * 0.5, d * k); g.stroke(); }
+  g.restore();
+  label(g, x, y, r, text);
+}
+
+/** Yuvarlak rozet içinde kaideli altın motor (şehir meydanı heykeli). */
+export function statueIcon(g, x, y, r, color = STATUE, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.6;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#2a1d05";
+  g.fillRect(-d * 0.7, d * 0.45, d * 1.4, d * 0.35); // kaide
+  g.beginPath();
+  g.arc(-d * 0.42, d * 0.12, d * 0.26, 0, Math.PI * 2);
+  g.arc(d * 0.42, d * 0.12, d * 0.26, 0, Math.PI * 2);
+  g.fill();
+  g.fillRect(-d * 0.45, -d * 0.3, d * 0.9, d * 0.22); // gövde
+  g.fillRect(d * 0.15, -d * 0.62, d * 0.12, d * 0.4); // gidon
+  g.restore();
+  label(g, x, y, r, text);
+}
+
 export function poiIcon(g, p, x, y, r, target = false, text = "") {
   if (p.kind === "wash") washIcon(g, x, y, r, target ? TARGET : WASH, text);
   else if (p.kind === "offroad") offroadIcon(g, x, y, r, target ? TARGET : OFFROAD, text);
   else if (p.kind === "shop") shopIcon(g, x, y, r, target ? TARGET : SHOP, text);
+  else if (p.kind === "doner") donerIcon(g, x, y, r, target ? TARGET : DONER, text);
+  else if (p.kind === "statue") statueIcon(g, x, y, r, target ? TARGET : STATUE, text);
   else if (p.kind === "rally") rallyIcon(g, x, y, r, target ? TARGET : RALLY, text);
   else if (p.kind === "village") villageIcon(g, x, y, r, target ? TARGET : VILLAGE, text);
   else if (p.kind === "hill") hillIcon(g, x, y, r, target ? TARGET : HILL, text);
@@ -212,6 +257,12 @@ export function makePois(city) {
   const T = city.data.tekel;
   if (T) list.push({ kind: "shop", id: 0, name: "Kara Panter Tekel", sub: "Tekel bayii · 7/24",
     short: "KP", center: [T.p[0], T.p[1]], rect: T.rect, src: T });
+  const DN = city.data.doner;
+  if (DN) list.push({ kind: "doner", id: 0, name: "Maviş Döner", sub: "Döner · ayran · görevler",
+    short: "", center: [DN.p[0], DN.p[1]], rect: DN.rect, src: DN });
+  const GS = city.data.gold_statue;
+  if (GS) list.push({ kind: "statue", id: 0, name: "Altın Motor Heykeli", sub: "Şehir meydanı · Başkan'ın sürprizi",
+    short: "", center: [GS.p[0], GS.p[1]], rect: [GS.p[0] - 14, GS.p[1] - 14, GS.p[0] + 14, GS.p[1] + 14], y: GS.y || 0, src: GS });
   const R = city.data.rally;
   if (R) list.push({ kind: "rally", id: 0, name: "Miting Alanı", sub: "Başkan Adrian konuşuyor",
     short: "MA", center: [R.p[0], R.p[1]], rect: R.rect, src: R });
@@ -409,6 +460,12 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
     g.fillStyle = "rgba(242,174,46,.35)";
     g.fillRect(a, b, c - a, d - b);
   }
+  const DK = city.data.doner;
+  if (DK) {
+    const [a, b] = m(DK.p[0] - 6, DK.p[1] - 9), [c, d] = m(DK.p[0] + 6, DK.p[1]);
+    g.fillStyle = "rgba(91,124,250,.4)";
+    g.fillRect(Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b));
+  }
   const RL = city.data.rally;
   if (RL) {
     const [a, b] = m(RL.rect[0], RL.rect[1]), [c, d] = m(RL.rect[2], RL.rect[3]);
@@ -426,6 +483,15 @@ export function drawCityBase(g, city, track, m, s, { solids = false, buildings =
   g.setLineDash([]);
 }
 
+/** Büyük haritadaki liste süzgeçleri */
+const FILTERS = [
+  { id: "all", name: "Tümü", kinds: [] },
+  { id: "shops", name: "Dükkân", kinds: ["shop", "doner"] },
+  { id: "wash", name: "Yıkama", kinds: ["wash"] },
+  { id: "view", name: "Manzara", kinds: ["view", "statue", "hill"] },
+  { id: "out", name: "Köy & Arazi", kinds: ["village", "offroad", "rally"] },
+];
+
 export class BigMap {
   constructor(root, city, track, { onTarget, nav = null }) {
     this.root = root;
@@ -436,6 +502,17 @@ export class BigMap {
     this.pois = makePois(city);
     this.canvas = root.querySelector("canvas");
     this.list = root.querySelector(".wash-list");
+    this.chips = root.querySelector(".map-filter");
+    this.filter = "all";
+    if (this.chips) {
+      this.chips.innerHTML = FILTERS.map((f) => `<button type="button" data-f="${f.id}">${f.name} <i></i></button>`).join("");
+      this.chips.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        this.filter = b.dataset.f;
+        this.#renderList();
+      });
+    }
     this.target = null;
     this.bike = { x: 0, z: 0, yaw: 0 };
     this.zoom = 1; // 1 = haritanın tamamı
@@ -680,12 +757,21 @@ export class BigMap {
 
   #renderList() {
     const { x, z } = this.bike;
-    const pois = [...this.pois].sort((a, b) => this.#dist(a, x, z) - this.#dist(b, x, z));
+    const F = FILTERS.find((f) => f.id === this.filter) || FILTERS[0];
+    const pois = this.pois.filter((p) => F.kinds.includes(p.kind) || F.id === "all")
+      .sort((a, b) => this.#dist(a, x, z) - this.#dist(b, x, z));
     this.list.innerHTML = "";
+    if (this.chips) {
+      for (const c of this.chips.children) {
+        c.classList.toggle("on", c.dataset.f === F.id);
+        const n = c.dataset.f === "all" ? this.pois.length : this.pois.filter((p) => FILTERS.find((f) => f.id === c.dataset.f).kinds.includes(p.kind)).length;
+        c.querySelector("i").textContent = n;
+      }
+    }
     for (const P of pois) {
       const b = document.createElement("button");
       b.className = `wash-item ${P.kind}` + (P === this.target ? " on" : "");
-      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "offroad" ? "◎" : "▲";
+      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "doner" ? "🌯" : P.kind === "statue" ? "★" : P.kind === "offroad" ? "◎" : "▲";
       b.innerHTML = `<span class="dot">${dot}</span><span class="nm">${P.name}<small>${P.sub}</small></span><span class="ds">${fmtDist(this.#dist(P, x, z))}</span>`;
       b.addEventListener("click", () => this.setTarget(P === this.target ? null : P));
       this.list.append(b);

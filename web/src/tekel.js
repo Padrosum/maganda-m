@@ -10,11 +10,6 @@ const IDLE_LINES = ["Buz gibi bira var!", "Tekelimiz 7/24 açık abi!", "Soğuk 
 const HONK_LINES = ["Hoş geldin abi, kornaya basma gel!", "Buz gibi bira var, çek kenara!"];
 const BYE_LINES = ["İçtiysen sürme abi!", "İyi yolculuklar abi, içtiysen sürme!"];
 const INSIDE_LINES = ["Hoş geldin abi, içeri buyur!", "Bak abi, dondurma da var!", "Kuruyemiş taze abi, ada reyonunda!", "Maçı izliyoruz abi, otur bir çay iç!"];
-const SHOP_MENU = [
-  { id: "tea", name: "Demli Çay", price: 15, hp: 35, boost: 8, line: "Tavşan kanı çay geldi abi, afiyet olsun!" },
-  { id: "soda", name: "Soğuk Gazoz", price: 30, hp: 50, boost: 12, line: "Buz gibi gazoz! İç de hararetin düşsün!" },
-  { id: "panter", name: "Panter Enerji", price: 60, hp: 70, boost: 18, line: "Kara Panter özel karışım! Gaza bas uç!" },
-];
 const NO_MONEY_LINES = [
   "Veresiye defteri kapandı yeğen! Kurye çık, para kazan!",
   "Cüzdan boş abi! İki paket taşı gel, hemen dolduralım!",
@@ -33,7 +28,6 @@ export class Tekel {
     this.near = false;
     this.inside = false;
     this.greetIdx = 0;
-    this.menuIdx = 0;
     this.buyCool = 0;
     this.obj = null;
     if (!data || !gltf) return;
@@ -181,15 +175,9 @@ export class Tekel {
     return Math.hypot(dx, dz) < 12.5 && (who.speed ?? 0) < 1.5;
   }
 
-  /** Sıradaki içecek/ürün */
-  nextItem() {
-    return SHOP_MENU[this.menuIdx % SHOP_MENU.length];
-  }
-
-  /** Çay / gazoz / Panter Enerji satın al (bakiye yeterliyse) */
-  buy(wallet = Infinity) {
-    if (!this.obj || this.buyCool > 0) return null;
-    const item = this.nextItem();
+  /** Menüden ürün satın al (bakiye yeterliyse). item: shops.js TEKEL_MENU öğesi */
+  buy(item, wallet = Infinity) {
+    if (!this.obj || this.buyCool > 0 || !item) return null;
     if (wallet < item.price) {
       this.buyCool = 0.6;
       this.cool = 3.5;
@@ -197,8 +185,7 @@ export class Tekel {
       this.bubbles?.say(rnd(NO_MONEY_LINES), this.inside ? this.pos : this.bubblePos, 1.95, GOLD, 3.4);
       return { denied: true, item };
     }
-    this.menuIdx++;
-    this.buyCool = 0.8;
+    this.buyCool = 0.35;
     this.wave = 2.4;
     this.cool = 4.5;
     this.sfx?.sip?.();

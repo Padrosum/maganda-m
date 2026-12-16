@@ -117,6 +117,25 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   reyonu (kuruyemiş), dondurma dolabı, gazete standı, duvarda maç açık TV,
   saat ve logo. Kara Panter'in gözleri sarı; içeri girince "Hoş geldin abi,
   içeri buyur!" der.
+- **Maviş Döner** (`blender/doner.py`, `web/src/doner.js`): Tekel'in tam
+  karşısında, bulvarın kuzeyinde mavi-beyaz dönerci. Işıklı tabela, çizgili
+  tente, A-pano; içeride dama karo, çini kuşak, kızıl ocakta dönen yaprak
+  döner ve davlumbaz, salata vitrini, lavaş, ayran makinesi ve bakır taslar,
+  ışıklı menü panosu, ayran dolabı, masalar ve asma lambalar. Tezgâhta bıyıklı
+  Döner Ustası ara ara şişe dönüp döner keser; dışarıdaki masada mavi gözlü
+  beyaz kedi Maviş kuyruk sallar. İçeri yürüyerek girilir.
+- **Dükkân paneli** (`web/src/shops.js`): iki dükkânda da yakında durup **G**
+  (dokunmatikte alttaki düğme) menüyü açar; *Menü* ve *Görevler* sekmeleri,
+  `1-9` seçer, `Tab` sekme değiştirir. Tekel: çay, gazoz, **Volim** (ayıltır),
+  **Soğuk Bira** (30 sn çakırkeyif: direksiyon sallanır, ekran kenarı kararır),
+  Panter Enerji, *Kara Panter Menü* ve *Maç Menüsü*. Döner: köpüklü ayran
+  (ayıltır), yarım ekmek, dürüm, *Maviş Menü*, İskender.
+- **Dükkân görevleri** (`web/src/missions.js`): her dükkân 4 görev sunar,
+  alınan görevin yerine yenisi gelir. Tekel: kurye, kırılacak bira kasası
+  (kaza = kasa kırılır), üç duraklı gece tedariki, toptancıdan mal getirme,
+  buz gibi bira servisi (dar süre), mitinge semaver çayı. Döner: sıcak paket,
+  ayran kasası, toplu İskender (iki adres), Maviş'in mahalle kedileri,
+  fırından lavaş.
 - **Teraslar**: banklar ve dürbüne ek olarak tenteli çay ocağı (tabelalı),
   çay masaları ve tabureler, piknik masaları, çiçeklikler, ağaçlar.
 - **Dokular** (`web/src/textures.js`, `?notex=1` kapatır): indirme yok, açılışta
@@ -199,6 +218,7 @@ yazısı yok. Teknik değerler (cc, hp, kg) yaklaşık. Değerler ve fizik
 | `blender/city.py` | Şehir: yol ağı, bulvarlar, kavşak ışıkları, bordürlü adalar, binalar, boş arsalar, kordon, iskele, tepe ve yayla yolları → `assets/city.glb`, `city.json`, `track.json` |
 | `blender/cars.py` | Trafik araçları (sedan, hatchback, SUV, taksi, dolmuş) → `assets/cars.glb` |
 | `blender/tekel.py` | Kara Panter Tekel bayii (içi gezilebilir), satıcı Kara Panter ve rozet logo → `assets/tekel.glb`, `web/assets/kara-panter.png` |
+| `blender/doner.py` | Maviş Döner (içi gezilebilir), Döner Ustası, dönen şiş, kedi Maviş → `assets/doner.glb` (`-- --preview in|out` önizleme) |
 | `blender/cutscene_office.py` | Başkan Adrian'ın makam odasında ağladığı ara sahne → `assets/cutscene_office.glb` |
 | `blender/preview.py` | GLB'leri içe alıp önizleme çeker (`renders/`) |
 | `blender/lib.py` | Kodla model kurma yardımcıları |

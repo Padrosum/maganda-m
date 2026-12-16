@@ -613,6 +613,38 @@ export class Sfx {
     }
   }
 
+  /** Maviş Döner: tezgâhta lavaş/döner cızırtısı + kasa çanı */
+  sizzle() {
+    if (!this.#init()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.7);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (Math.random() < 0.08 ? 1 : 0.35);
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 4200;
+    bp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
+    n.connect(bp).connect(g).connect(this.bus);
+    n.start(t);
+    n.stop(t + 0.7);
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = "triangle";
+    o.frequency.value = 1175;
+    og.gain.setValueAtTime(0.001, t + 0.5);
+    og.gain.linearRampToValueAtTime(0.12, t + 0.51);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
+    o.connect(og).connect(this.bus);
+    o.start(t + 0.5);
+    o.stop(t + 0.82);
+  }
+
   /** Kurye / Tepe Tırmanışı görevi: başlangıç veya başarı akoru */
   mission(done = false) {
     if (!this.#init()) return;
