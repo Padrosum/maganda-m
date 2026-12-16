@@ -1021,9 +1021,8 @@ const CUT_LINES = [
 // 10 kedi doymuş ama ara sahne izlenmemişse (sayfa yenilendi, sahne kaçtı) sürüşe çıkınca oynar
 /** Giriş: Adrian Padros motorun yanında (blender/cutscene_intro.py). Garajdan önce, geçilebilir. */
 const GIRIS_LINES = [
-  [0.4, "Adrian Padros", "Motoriçem'i çok seviyorum."],
-  [4.0, "Adrian Padros", "Ona bir motor aldım."],
-  [7.6, "Adrian Padros", "Onun her zaman yanında olacağım."],
+  [0.4, "Adrian Padros", "Ablam sonunda bu kırmızı motora sahip oldu."],
+  [7.6, "Adrian Padros", "Onu kutluyorum, Hayırlı uğurlu olsun!"],
 ];
 /** Beş yaya ezilince: Başkan Adrian makam odasında Motoriçe'si için ağlar (blender/cutscene_office.py) */
 const OFFICE_LINES = [
@@ -1061,7 +1060,7 @@ const CUTS = {
     done() { toast("Başkan Adrian çok üzgün", "Yayalara dikkat et, yavaş sür"); },
   },
   giris: {
-    url: "./assets/cutscene_intro.glb", lines: GIRIS_LINES, where: "garage",
+    url: "./assets/cutscene_intro.glb?v=20261217", lines: GIRIS_LINES, where: "garage",
     voice: { female: false, pitch: 0.82, rate: 0.96 },
     // açık sokak: şehrin ve makam odasının uzağında, kendi ışığıyla
     place(root) {

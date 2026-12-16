@@ -1,13 +1,14 @@
-"""Giriş sahnesi: Adrian Padros, Motoriçe'sine aldığı scooter'ın yanında.
+"""Giriş sahnesi: Adrian Padros, Motoriçe'sine (ablasına) aldığı kırmızı scooter'ın yanında.
 -> assets/cutscene_intro.glb (tek sahne animasyonu "Giris", kamera "CutCam")
 
 Oyun kökü şehrin uzağına koyar (makam odasından ayrı köşe). Yerel çerçeve:
 zemin z=0, Adrian orijinde +Y'ye (kameraya) bakar, scooter sağında (+X).
 Süre 13 sn, 30 kare/sn.
 
-  0–4 sn    ikisi birden, sonra yüze yaklaşır: "Motoriçem'i çok seviyorum."
-  4–7.5 sn  omuza geçip scooter'a bakar: "Ona bir motor aldım."
-  7.5–13 sn yeniden yüze: "Onun her zaman yanında olacağım."
+  0–7.5 sn  ikisi birden, yüz, sonra omuzdan scooter'a:
+            "Ablam sonunda bu kırmızı motora sahip oldu."
+  7.5–13 sn yeniden yüze: "Onu kutluyorum, Hayırlı uğurlu olsun!"
+  (Altyazı zamanlaması web/src/main.js GIRIS_LINES'ta.)
 
 Adrian Padros, Ablası için canını bile verir.
 """
@@ -173,6 +174,19 @@ KEEP = {"Body", "Wheel_Rear", "Wheel_Front", "Steer"}
 keep = [o for o in imported if o.type == "MESH" and o.name.split(".")[0] in KEEP]
 if len(keep) < 4:
     raise SystemExit(f"scooter parçası eksik: {[o.name for o in keep]}")
+# Ablanın motoru kırmızı: oyundaki mavi boyayı (bluebird_Paint) bu sahnede parlak kırmızıya çevir
+RED = (0.62, 0.012, 0.018, 1.0)  # doğrusal ≈ #d01a22
+painted = 0
+for o in keep:
+    for slot in o.material_slots:
+        m = slot.material
+        if m and m.name.split(".")[0] == "bluebird_Paint":
+            if not m.name.startswith("Intro_"):
+                m.name = "Intro_Red_Paint"
+            m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = RED
+            painted += 1
+if not painted:
+    raise SystemExit("scooter boyası (bluebird_Paint) bulunamadı")
 motor = empty("Motor", (0, 0, 0), parent=root, size=0.4)
 bpy.context.view_layer.update()
 for o in keep:
