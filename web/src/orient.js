@@ -58,6 +58,15 @@ function update() {
   b.toggle("short5", view.h <= 500);
   document.documentElement.style.setProperty("--vw", `${view.w / 100}px`);
   document.documentElement.style.setProperty("--vh", `${view.h / 100}px`);
+  // Arayüz ölçeği: 720p yatay ekran = 1. Kısa telefonlarda küçülür (alt sınır telefonda 0,78, masaüstünde 0,7),
+  // dokunma hedefleri ise 36 px'in altına inmez.
+  const ui = Math.min(1.12, Math.max(coarse ? 0.78 : 0.7, Math.min(view.h / 720, view.w / 1280)));
+  const rs = document.documentElement.style;
+  rs.setProperty("--ui", ui.toFixed(3));
+  rs.setProperty("--tap", `${Math.max(36, Math.round(46 * ui))}px`);
+  rs.setProperty("--tap-l", `${Math.max(42, Math.round(58 * ui))}px`);
+  rs.setProperty("--sw-size", `${Math.max(26, Math.round(30 * ui))}px`);
+  b.toggle("tall", view.h > view.w * 0.9);
   app.style.width = `${view.w}px`;
   app.style.height = `${view.h}px`;
   // Safari adres çubuğu ve dönüş sırasında aynı boyut birkaç kez gelir

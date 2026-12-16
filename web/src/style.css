@@ -10,6 +10,7 @@
 :root {
   --vw: 1vw; /* oyun düzleminin %1'i; dik telefonda orient.js yazar */
   --vh: 1vh;
+  --ui: 1; --tap: 46px; --tap-l: 58px; --sw-size: 30px; /* orient.js günceller */
   --chalk: #eef0f6;
   --dusk: #b9b6ad;
   --sodium: #ffd400;
@@ -109,95 +110,134 @@ body[data-steer="buttons"] #steer-zone, body[data-steer="tilt"] #steer-zone { di
   background: linear-gradient(to top, rgba(255, 212, 0, 0.55), rgba(255, 212, 0, 0.15)); }
 #gas .lbl, #gas small { position: relative; }
 
-/* ---------------- Garaj ---------------- */
+/* ---------------- Garaj ----------------
+   Üç şerit: üst (marka, cüzdan, ayarlar), orta (solda kaydırılabilir motor kartı,
+   sağda motorun durduğu sahne), alt (motor seçici + Sür). Boyutlar oyun düzleminin
+   yüksekliğine göre (--ui, orient.js) küçülür; hiçbir öğe ekran dışına taşmaz,
+   kart sığmazsa kendi içinde kayar. */
 #garage { position: fixed; inset: 0; z-index: 3; display: grid;
-  grid-template-columns: minmax(280px, calc(36 * var(--vw))) 1fr; grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, var(--card-w)) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "top top" "card stage" "bot bot"; gap: var(--g-gap) calc(var(--g-gap) * 1.5);
+  --card-w: clamp(250px, calc(36 * var(--vw)), 460px); --g-gap: calc(12px * var(--ui));
   padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-x);
-  background: linear-gradient(90deg, rgba(12, 12, 14, 0.86) 0%, rgba(12, 12, 14, 0.55) 30%, rgba(12, 12, 14, 0) 56%),
-              linear-gradient(0deg, rgba(12, 12, 14, 0.7) 0%, rgba(12, 12, 14, 0) 24%); }
-.brand { grid-column: 1; display: flex; align-items: center; gap: 12px; }
-.brand .wordmark { font-size: 34px; font-weight: 800; color: #111; background: var(--sodium); padding: 0 12px; line-height: 1.15; }
-.brand .sub { font-size: 22px; color: var(--chalk); font-weight: 600; letter-spacing: 0.04em; }
-/* Sağ üst: motor künyesi ve bağış */
-.credits { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; display: flex; align-items: center; gap: 14px; }
-.credits a { color: var(--dusk); text-decoration: none; font-size: 16px; }
-.credits .made b, .load-made b { color: var(--chalk); font-weight: 700; letter-spacing: 0.02em; }
-.credits .made:hover { color: var(--chalk); }
-.credits .coffee { color: #111; background: var(--sodium); font-weight: 700; font-size: 18px; padding: 6px 14px; border-radius: 6px; }
-.credits .coffee:hover { filter: brightness(1.08); }
-body.narrow .credits .made { display: none; }
-/* Türk plakası: mavi TR şeridi + siyah harfler */
-.plate { display: inline-flex; align-items: stretch; height: 30px; background: #f4f4f0; color: #111; border: 2px solid #111;
-  border-radius: 4px; font-weight: 700; font-size: 20px; letter-spacing: 0.06em; padding-right: 8px; overflow: hidden; line-height: 26px;
-  flex-shrink: 0; white-space: nowrap; }
-.plate b { background: #1f4fbf; color: #fff; font-size: 12px; padding: 0 5px; margin-right: 7px; display: flex; align-items: flex-end; padding-bottom: 2px; }
-/* eskiden @media (max-width: 700px) — oyun boyutuna göre (orient.js) */
+  background: linear-gradient(90deg, rgba(12, 12, 14, 0.72) 0%, rgba(12, 12, 14, 0.35) 34%, rgba(12, 12, 14, 0) 58%),
+              linear-gradient(0deg, rgba(12, 12, 14, 0.75) 0%, rgba(12, 12, 14, 0) 22%),
+              linear-gradient(180deg, rgba(12, 12, 14, 0.55) 0%, rgba(12, 12, 14, 0) 16%); }
+
+.g-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: calc(12px * var(--ui)); min-width: 0; }
+.brand .wordmark { font-size: calc(34px * var(--ui)); font-weight: 800; color: #111; background: var(--sodium); padding: 0 calc(12px * var(--ui)); line-height: 1.15; }
+.brand .sub { font-size: calc(22px * var(--ui)); color: var(--chalk); font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
+.plate { display: inline-flex; align-items: stretch; height: calc(30px * var(--ui)); background: #f4f4f0; color: #111; border: 2px solid #111;
+  border-radius: 4px; font-size: calc(19px * var(--ui)); font-weight: 700; letter-spacing: 0.06em; padding-right: 8px; align-items: center;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6); white-space: nowrap; overflow: hidden; }
+.plate b { background: #1f4fbf; color: #fff; font-size: calc(12px * var(--ui)); padding: 0 5px; margin-right: 7px; align-self: stretch; display: flex; align-items: flex-end; padding-bottom: 2px; }
 body.narrow .plate { display: none; }
-.bike-info { grid-column: 1; align-self: center; }
-#bike-name { margin: 0; font-size: clamp(50px, calc(8.6 * var(--vw)), 110px); line-height: 0.9; font-weight: 700;
-  transform: skewX(-6deg); transform-origin: left bottom; white-space: nowrap; }
-#bike-name::after { content: ""; display: block; width: 3.2em; max-width: 100%; height: 6px; margin-top: 10px; background: var(--livery);
-  transform: skewX(0deg); }
+.g-tools { display: flex; align-items: center; gap: calc(10px * var(--ui)); flex: 0 0 auto; }
+#garage-money { display: flex; flex-direction: column; align-items: flex-end; padding: 3px 10px 4px 12px; height: var(--tap);
+  justify-content: center; border-radius: 3px; border-right: 3px solid var(--sodium); background: var(--glass); line-height: 1; }
+#garage-money small { font-size: 10px; letter-spacing: .09em; color: var(--dusk); margin-bottom: 2px; }
+#garage-money b { font-size: calc(20px * var(--ui)); font-weight: 700; color: var(--sodium); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.coffee { display: inline-flex; align-items: center; gap: 6px; height: var(--tap); padding: 0 14px; border-radius: 6px;
+  color: #111; background: var(--sodium); font-weight: 700; font-size: calc(18px * var(--ui)); text-decoration: none; white-space: nowrap; }
+.coffee:hover { filter: brightness(1.08); }
+body.short .coffee { padding: 0 10px; }
+body.short .coffee .lbl { display: none; }
+.icon-btn { width: var(--tap); height: var(--tap); padding: calc(var(--tap) * 0.22); border-radius: 50%; border: 1px solid var(--line);
+  background: var(--glass); color: var(--chalk); flex: 0 0 auto; }
+.icon-btn[aria-expanded="true"] { background: var(--chalk); color: var(--ink); }
+
+/* Motor kartı */
+.bike-info { grid-area: card; align-self: center; max-height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  touch-action: pan-x pan-y; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  padding: calc(14px * var(--ui)) calc(16px * var(--ui)) calc(14px * var(--ui)) calc(18px * var(--ui));
+  background: rgba(14, 14, 16, 0.62); border-left: 4px solid var(--livery); border-radius: 0 6px 6px 0; }
+#bike-name { margin: 0; padding-left: 4px; font-size: clamp(30px, min(calc(12 * var(--vh)), calc(7.2 * var(--vw))), 104px); line-height: 0.92; font-weight: 700;
+  transform: skewX(-8deg); transform-origin: left bottom; overflow-wrap: anywhere; }
+#bike-name::after { content: ""; display: block; width: 3.2em; max-width: 100%; height: 5px; margin-top: 8px; background: var(--livery);
+  transform: skewX(-20deg); transform-origin: left; }
 #bike-name.swap { animation: swap 0.32s ease-out; }
-@keyframes swap { from { opacity: 0; transform: skewX(-6deg) translateX(-24px); } }
-#bike-kind { margin: 10px 0 12px; font-size: 21px; color: var(--dusk); }
-#bike-spec { display: flex; gap: 24px; margin: 0 0 14px; }
-#bike-spec dt { font-size: 13px; color: var(--dusk); }
-#bike-spec dd { margin: 0; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
-#bike-bars { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; max-width: 340px; }
-#bike-bars span { font-size: 16px; color: var(--dusk); }
-.segs { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; height: 9px; }
+@keyframes swap { from { opacity: 0; transform: skewX(-8deg) translateX(-16px); } }
+#bike-kind { margin: calc(8px * var(--ui)) 0 calc(10px * var(--ui)); font-size: calc(21px * var(--ui)); color: var(--dusk); }
+#bike-spec { display: flex; flex-wrap: wrap; gap: 4px calc(22px * var(--ui)); margin: 0 0 calc(12px * var(--ui)); }
+#bike-spec dt { font-size: max(12px, calc(13px * var(--ui))); color: var(--dusk); }
+#bike-spec dd { margin: 0; font-size: calc(21px * var(--ui)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#bike-bars { display: grid; grid-template-columns: auto 1fr; gap: calc(6px * var(--ui)) 14px; align-items: center; max-width: 360px; }
+#bike-bars span { font-size: max(13px, calc(16px * var(--ui))); color: var(--dusk); white-space: nowrap; }
+.segs { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; height: calc(9px * var(--ui)); min-height: 6px; }
 .segs i { background: rgba(238, 240, 246, 0.14); border-radius: 1px; }
 .segs i.on { background: var(--livery); }
-.paint-row { margin-top: 12px; max-width: 360px; }
-.paint-row > span { display: block; font-size: 14px; color: var(--dusk); margin-bottom: 6px; }
-.paint-row > span b { color: var(--fg, #fff); font-weight: 600; margin-left: 6px; }
-#paint { display: flex; flex-wrap: wrap; gap: 7px; }
-#paint button { width: 26px; height: 26px; border-radius: 50%; padding: 0; cursor: pointer;
+.paint-row { margin-top: calc(12px * var(--ui)); }
+.paint-row > span { display: block; font-size: max(12px, calc(14px * var(--ui))); color: var(--dusk); margin-bottom: 6px; }
+.paint-row > span b { color: var(--chalk); font-weight: 600; margin-left: 6px; }
+#paint { display: flex; flex-wrap: wrap; gap: calc(8px * var(--ui)); }
+#paint button { width: var(--sw-size); height: var(--sw-size); border-radius: 50%; padding: 0; cursor: pointer; flex: 0 0 auto;
   border: 2px solid rgba(255,255,255,.25); background: var(--sw, #888); box-shadow: inset 0 -4px 8px rgba(0,0,0,.35); }
 #paint button.orig { background: conic-gradient(#e53 0 25%, #3ae 0 50%, #fc3 0 75%, #5c5 0); }
-#paint button[aria-pressed="true"] { border-color: #fff; transform: scale(1.15); box-shadow: 0 0 0 2px var(--livery, #fff); }
-body.short .paint-row { margin-top: 6px; }
-body.short #paint button { width: 22px; height: 22px; }
-#bike-best { margin: 14px 0 0; font-size: 16px; color: var(--sodium); min-height: 1.2em; }
+#paint button[aria-pressed="true"] { border-color: #fff; transform: scale(1.12); box-shadow: 0 0 0 2px var(--livery, #fff); }
+#bike-best { margin: calc(12px * var(--ui)) 0 0; font-size: max(13px, calc(16px * var(--ui))); color: var(--sodium); min-height: 1.2em; }
+.keys { margin: calc(10px * var(--ui)) 0 0; font-size: 14px; color: var(--dusk); opacity: 0.8; }
+/* Çok kısa ekranda (eski küçük telefonlar) kart daha sıkı: çubuklar iki sütun */
+body.short #bike-bars { grid-template-columns: auto 1fr auto 1fr; column-gap: 10px; max-width: none; }
 
-.nav { position: absolute; top: 46%; width: 52px; height: 52px; padding: 12px; border-radius: 50%;
-  border: 1px solid var(--line); background: var(--glass); }
-.nav.prev { left: max(calc(calc(36 * var(--vw)) + 8px), 390px); }
-.nav.next { right: var(--pad-r); }
+/* Sahne: motorun durduğu boş alan; sürükleyince motor döner */
+.g-stage { grid-area: stage; position: relative; min-height: 0; touch-action: none; cursor: grab; }
+.g-stage:active { cursor: grabbing; }
+.drag-hint { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: max(12px, calc(15px * var(--ui))); color: var(--chalk);
+  opacity: 0.55; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 3px #000; }
+body.short .drag-hint { display: none; }
 
-#garage footer { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
-#bike-list { display: flex; flex-wrap: wrap; gap: 2px 3px; max-width: calc(60 * var(--vw)); }
-#bike-list button { background: none; border: 0; padding: 6px 8px; font-size: 16px; color: var(--dusk); border-radius: 4px; white-space: nowrap; }
+/* Alt şerit: motor seçici + Sür */
+.g-bottom { grid-area: bot; display: flex; align-items: center; gap: calc(14px * var(--ui)); min-width: 0; }
+.picker { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: var(--tap-l);
+  background: var(--glass); border: 1px solid var(--line); border-radius: calc(var(--tap-l) / 2); padding: 0 4px; }
+.nav { flex: 0 0 auto; width: var(--tap); height: var(--tap); padding: calc(var(--tap) * 0.24); border-radius: 50%; border: 0; background: none; color: var(--chalk); }
+.nav:hover { background: rgba(238, 240, 246, 0.12); }
+#bike-list { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scroll-behavior: smooth; touch-action: pan-x pan-y;
+  scrollbar-width: none; mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); padding: 0 10px; }
+#bike-list::-webkit-scrollbar { display: none; }
+#bike-list button { flex: 0 0 auto; background: none; border: 0; height: var(--tap); padding: 0 calc(10px * var(--ui) + 2px);
+  font-size: max(14px, calc(17px * var(--ui))); color: var(--dusk); border-radius: 4px; white-space: nowrap; }
 #bike-list button[aria-current="true"] { color: var(--chalk); box-shadow: inset 0 -3px 0 var(--livery); }
-.go { display: flex; align-items: flex-end; gap: 18px; }
-.settings { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+#bike-list button.locked::after { content: " 🔒"; font-size: .8em; }
+#start { flex: 0 0 auto; height: var(--tap-l); padding: 0 calc(46px * var(--ui)); font-size: calc(28px * var(--ui) + 2px); border-radius: 6px; }
+#start:disabled { opacity: .45; cursor: not-allowed; }
+.buy-cta { flex: 0 0 auto; height: var(--tap-l); padding: 0 calc(26px * var(--ui)); font-size: calc(22px * var(--ui) + 2px); border-radius: 6px;
+  background: var(--sodium); color: #111; white-space: nowrap; }
+.buy-cta.poor { background: rgba(74, 20, 22, .9); border: 1px solid #ef4444; color: #fecaca; }
+#unlock { margin: calc(4px * var(--ui)) 0 calc(12px * var(--ui)); }
+.buy-btn, .lock-row input, .lock-row button { min-height: var(--tap); }
+
+/* Ayarlar paneli: dişli düğmesinin altında, sağ üstte */
+.g-sheet { position: absolute; z-index: 2; right: var(--pad-r); top: calc(var(--pad-t) + var(--tap) + 8px);
+  max-height: calc(100% - var(--pad-t) - var(--pad-b) - var(--tap) - 16px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-x pan-y;
+  width: min(340px, calc(100% - var(--pad-x) - var(--pad-r))); display: flex; flex-direction: column; gap: calc(12px * var(--ui));
+  padding: calc(16px * var(--ui)) 18px; background: rgba(17, 18, 20, 0.95); border: 1px solid var(--line); border-top: 3px solid var(--sodium); border-radius: 4px; }
+.g-sheet h2 { margin: 0; font-size: calc(26px * var(--ui)); font-weight: 700; transform: skewX(-6deg); }
+.g-sheet .opt { display: flex; flex-direction: column; gap: 6px; }
+.g-sheet .opt > span { font-size: 14px; color: var(--dusk); }
+.g-sheet .seg { align-self: stretch; }
+.g-sheet .seg button { flex: 1; min-height: calc(var(--tap) - 6px); }
+.g-sheet .made { font-size: 14px; color: var(--dusk); text-decoration: none; padding-top: 8px; border-top: 1px solid var(--line); }
+.g-sheet .made b { color: var(--chalk); }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button { background: none; border: 0; padding: 6px 12px; font-size: 16px; color: var(--dusk); }
-.seg .seg-label { padding: 6px 4px 6px 12px; font-size: 14px; color: var(--dusk); opacity: 0.7; align-self: center; }
 .seg button[aria-checked="true"] { background: rgba(238, 240, 246, 0.16); color: var(--chalk); }
-.toggle { display: flex; gap: 8px; align-items: center; font-size: 16px; color: var(--dusk); }
-.toggle input { width: 18px; height: 18px; accent-color: var(--livery); margin: 0; }
+.toggle { display: flex; gap: 10px; align-items: center; font-size: 16px; color: var(--dusk); min-height: var(--tap); }
+.toggle input { width: 20px; height: 20px; accent-color: var(--livery); margin: 0; }
 .primary { background: var(--livery); color: var(--ink); border: 0; border-radius: 6px; padding: 12px 44px;
   font-size: 28px; font-weight: 700; }
-.keys { position: absolute; left: 50%; bottom: calc(var(--pad-b) + 64px); transform: translateX(-50%); margin: 0;
-  font-size: 16px; color: var(--dusk); white-space: nowrap; }
 
 @media (pointer: coarse) { .keys { display: none; } }
-@media (pointer: fine) { .touch-only { display: none; } }
-@media (pointer: coarse) { .desk-only { display: none; } }
-/* eskiden @media (max-height: 460px) — oyun boyutuna göre (orient.js) */
-body.short #bike-name { font-size: clamp(40px, calc(7 * var(--vw)), 64px); }
-body.short #bike-kind { margin: 6px 0 8px; font-size: 16px; }
-body.short #bike-spec { margin-bottom: 8px; }
-body.short #bike-spec dd { font-size: 18px; }
-body.short #bike-bars { gap: 4px 12px; }
-body.short #bike-bars span { font-size: 14px; }
-body.short #bike-best { margin-top: 8px; }
-body.short #bike-list { flex-wrap: nowrap; overflow-x: auto; max-width: calc(56 * var(--vw)); scrollbar-width: none; }
-body.short #bike-list::-webkit-scrollbar { display: none; }
-body.short #bike-list button { flex: 0 0 auto; padding: 6px 7px; font-size: 15px; }
-body.short .primary { padding: 10px 30px; font-size: 24px; }
+@media (pointer: fine) { .touch-only { display: none !important; } }
+@media (pointer: coarse) { .desk-only { display: none !important; } }
+
+/* Dik pencere (masaüstünde dar tarayıcı): kart sahnenin altına iner */
+body.tall #garage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr) auto auto;
+  grid-template-areas: "top" "stage" "card" "bot"; }
+body.tall .bike-info { align-self: end; max-height: 46vh; border-radius: 0 6px 6px 0; }
+body.tall #garage { background: linear-gradient(0deg, rgba(12, 12, 14, 0.85) 0%, rgba(12, 12, 14, 0.4) 50%, rgba(12, 12, 14, 0) 70%); }
+
 body.short .speed { font-size: 50px; }
 body.short #time { font-size: 28px; }
 body.short #minimap { top: calc(var(--pad-t) + 72px); width: 96px; height: 96px; }
@@ -363,18 +403,12 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
   background: var(--sodium); color: #111; font-size: 19px; font-weight: 700; letter-spacing: .02em; }
 .buy-btn:hover { filter: brightness(1.08); }
 .buy-btn.poor { background: rgba(74, 20, 22, .85); border: 1px solid #ef4444; color: #fecaca; }
-#garage-money { display: flex; flex-direction: column; align-items: flex-end; padding: 3px 10px 4px 12px;
-  border-radius: 3px; border-right: 3px solid var(--sodium); background: var(--glass); line-height: 1; }
-#garage-money small { font-size: 10px; letter-spacing: .09em; color: var(--dusk); margin-bottom: 2px; }
-#garage-money b { font-size: 20px; font-weight: 700; color: var(--sodium); font-variant-numeric: tabular-nums; }
 .lock-row { display: flex; gap: 8px; }
 .lock-row input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--line); background: rgba(10, 8, 16, .55); color: #fff; font: inherit; font-size: 18px; }
 .lock-row input:focus { outline: 2px solid var(--livery, #ff8a2a); outline-offset: 1px; }
 .lock-row button { padding: 10px 18px; }
 #unlock.bad .lock-row { animation: shake .35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
-#bike-list button.locked::after { content: " 🔒"; font-size: .8em; }
-#start:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Kedi besleme */
 #feed-prompt { position: absolute; left: 50%; bottom: calc(var(--pad-b) + 210px); transform: translateX(-50%);
@@ -561,3 +595,8 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 #radio-name.show { opacity: 1; transform: translate(-50%, 0); }
 #radio-name b { display: block; font-size: 24px; font-weight: 700; color: #ffd36a; }
 #radio-name small { font-size: 16px; color: #fff; opacity: .85; }
+
+/* Garaj: dar ekranlarda üst şerit sıkışmasın, uzun satın alma yazısı kırılsın */
+body.narrow .coffee { padding: 0 10px; }
+body.narrow .coffee .lbl { display: none; }
+.buy-btn { white-space: normal; line-height: 1.15; }
