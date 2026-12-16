@@ -4,13 +4,16 @@
 // InstancedMesh (bütün kalabalık ~7 çizim çağrısı). Bazı kadınlar "Ben divayım"
 // der; motor hızlı geçince ya da korna çalınınca yayalar laf atar.
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { speak } from "./voice.js";
+import { GESTURES, LEG, clamp, damp, dampAngle, envelope, footDrop, gait, idle, layer, newPose, smooth, stepLength, wrapAngle } from "./anim.js";
 
 const CURB = 0.15;
 const SKIN = ["#f1c7a5", "#d9a37a", "#b97f56", "#8a5a3c", "#e8b896"];
 const HAIR = ["#1d1410", "#3b2416", "#6b4423", "#b8863b", "#111", "#7a2e1c"];
 const SHIRT = ["#c0392b", "#2c3e50", "#27ae60", "#f1c40f", "#8e44ad", "#ecf0f1", "#d35400", "#16a085", "#e84393", "#34495e"];
 const PANTS = ["#1f2a3a", "#2d2d2d", "#4a3b2a", "#3b4f6b", "#6b6b6b"];
+const SHOES = ["#141414", "#f2f2f2", "#5a3a22", "#202a44", "#8a1c1c"];
 const DIVA_LINES = ["Ben divayım!", "Ben divayım, çekil!", "Diva geçiyor!", "Gerçek Diva Motoriçe'dir!"];
 const MAN_LINES = ["Abi yavaş!", "Maganda mısın kardeşim?", "Oha, ne hız!", "Egzozu delik mi abi?", "Maganda!"];
 const WOMAN_FAST = ["Ayy bu motorcular da yok mu?", "Maganda!", "Ayy, ödüm koptu!"];
@@ -114,9 +117,17 @@ export class Crowd {
       return m;
     };
     const N = count;
+    // Eklemli gövde: uyluk/baldır/ayakkabı, üst kol/ön kol (el dahil), gövde, baş, saç, etek
+    const fore = mergeGeometries([
+      topAt(new THREE.BoxGeometry(0.085, 0.24, 0.09), 0.24),
+      new THREE.BoxGeometry(0.08, 0.09, 0.05).translate(0, -0.28, -0.005),
+    ]);
     this.m = {
-      leg: mk(topAt(new THREE.BoxGeometry(0.13, 0.8, 0.15), 0.8), N * 2),
-      arm: mk(topAt(new THREE.BoxGeometry(0.09, 0.6, 0.1), 0.6), N * 2),
+      thigh: mk(topAt(new THREE.BoxGeometry(0.14, LEG.thigh, 0.16), LEG.thigh), N * 2),
+      shin: mk(topAt(new THREE.BoxGeometry(0.12, LEG.shin, 0.13), LEG.shin), N * 2),
+      shoe: mk(new THREE.BoxGeometry(0.11, LEG.foot + 0.01, 0.24).translate(0, -LEG.foot / 2, -0.05), N * 2),
+      upper: mk(topAt(new THREE.BoxGeometry(0.1, 0.3, 0.11), 0.3), N * 2),
+      fore: mk(fore, N * 2),
       torso: mk(new THREE.BoxGeometry(0.36, 0.56, 0.21), N),
       head: mk(new THREE.SphereGeometry(0.12, 10, 8), N),
       cap: mk(new THREE.SphereGeometry(0.128, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), N, false),
@@ -133,7 +144,11 @@ export class Crowd {
         female, diva: female && Math.random() < 0.45, skirt: female && Math.random() < 0.6,
         path, per, s: Math.random() * per, dir: Math.random() < 0.5 ? 1 : -1,
         v: 1.0 + Math.random() * 0.6, phase: Math.random() * 6, h: 0.92 + Math.random() * 0.14 - (female ? 0.05 : 0),
-        x: 0, y: CURB, z: 0, yaw: 0, cool: Math.random() * 5, down: false, panic: 0,
+        x: 0, y: CURB, z: 0, yaw: null, yawT: 0, cool: Math.random() * 5, down: false, panic: 0,
+        // animasyon durumu: walk | idle | react | panic; jest katmanı ve bakış
+        state: "walk", stateT: 0, nextIdle: 8 + Math.random() * 50, spd: 0, k: Math.random(),
+        gest: null, gT: 0, gDur: 0, gNext: null, look: 0, off: 0, offT: 0, nx: 0, nz: 0, faceBike: false,
+        shoe: new THREE.Color(rnd(SHOES)),
         skin: new THREE.Color(rnd(SKIN)), hair: new THREE.Color(rnd(HAIR)),
         shirt: new THREE.Color(rnd(SHIRT)), pants: new THREE.Color(rnd(PANTS)),
       });
@@ -145,6 +160,10 @@ export class Crowd {
     this._v = new THREE.Vector3();
     this._s = new THREE.Vector3(1, 1, 1);
     this.camera = null;
+    this.t = 0;
+    this._pose = newPose();
+    this._base = newPose();
+    this._k = Array.from({ length: 8 }, () => new THREE.Matrix4());
   }
 
   #pos(p) {
@@ -156,9 +175,11 @@ export class Crowd {
     else if ((s -= w) < h) { x = x1; z = z0 + s; dx = 0; dz = 1; }
     else if ((s -= h) < w) { x = x1 - s; z = z1; dx = -1; dz = 0; }
     else { s -= w; x = x0; z = z1 - s; dx = 0; dz = -1; }
-    p.x = x; p.z = z;
+    // yürüme çizgisine dik (sağ el) yön: kenara çekilme ofseti
+    p.nx = -dz; p.nz = dx;
+    p.x = x + p.nx * (p.off || 0); p.z = z + p.nz * (p.off || 0);
     // three.js: yaw 0 = -Z'ye bakar; yürüyüş yönüne çevir
-    p.yaw = Math.atan2(-dx * p.dir, -dz * p.dir);
+    p.yawT = Math.atan2(-dx * p.dir, -dz * p.dir);
   }
 
   /** (x, z) çevresinde r içindeki ayaktaki ilk yaya */
@@ -188,6 +209,9 @@ export class Crowd {
     }
     p.down = false;
     p.panic = 0;
+    p.state = "walk";
+    p.gest = null;
+    p.yaw = null;
   }
 
   /** Kaza yerinin çevresindekiler çığlık atıp kaçar */
@@ -198,6 +222,7 @@ export class Crowd {
       const d = Math.hypot(p.x - x, p.z - z);
       if (d > r) continue;
       p.panic = 6 + Math.random() * 3;
+      this.#gesture(p, "panic", p.panic);
       // olay yerinden uzaklaşan yöne dön
       const ahead = { ...p };
       ahead.s += 1;
@@ -214,81 +239,187 @@ export class Crowd {
   }
 
   /** bike: {x, z, speed}; honk: bu karede korna çalındı mı */
+  /** Jest başlat (dur sn); next: [ad, sn] ardından gelecek jest */
+  #gesture(p, name, dur, next = null) {
+    p.gest = name;
+    p.gT = 0;
+    p.gDur = dur;
+    p.gNext = next;
+  }
+
+  /** Dur ve bir şey yap (telefon, bakınma, sohbet, eller belde) */
+  #stop(p, dur, gest, faceBike = false, next = null) {
+    p.state = faceBike ? "react" : "idle";
+    p.stateT = dur;
+    p.faceBike = faceBike;
+    if (gest) this.#gesture(p, gest, dur, next);
+  }
+
+  /** Durumlar ve davranış: zamanlayıcılar, korna/hız tepkisi, kenara çekilme, bakış */
+  #think(p, dt, bike, honk, db) {
+    p.panic -= dt;
+    p.cool -= dt;
+    p.stateT -= dt;
+    p.gT += dt;
+    if (p.gest && p.gT >= p.gDur) {
+      if (p.gNext) this.#gesture(p, p.gNext[0], p.gNext[1]);
+      else p.gest = null;
+    }
+    if (p.panic > 0) p.state = "panic";
+    else if (p.state === "panic") { p.state = "walk"; p.gest = null; }
+    if ((p.state === "idle" || p.state === "react") && p.stateT <= 0) p.state = "walk";
+    if (p.state === "walk" && (p.nextIdle -= dt) <= 0) {
+      p.nextIdle = 25 + Math.random() * 55;
+      const g = p.diva && Math.random() < 0.5 ? "akimbo" : rnd(["phone", "phone", "look", "chat"]);
+      this.#stop(p, 4 + Math.random() * 6, g);
+    }
+    if (!bike) return;
+    // laf atma + jest
+    if (p.cool <= 0 && p.panic <= 0) {
+      const col = p.female ? "#ff4fa3" : "#3fa9ff";
+      if (honk && db < 22) {
+        const t = rnd(p.female ? HONK_W : HONK_M);
+        this.bubbles.say(t, p, 2.05 * p.h, col);
+        if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
+        p.cool = 6;
+        // irkil, motora dön, yumruk salla (kadınlar elleri belde)
+        this.#stop(p, 2.6, "flinch", true, [p.female ? "akimbo" : "fist", 2.1]);
+        p.gDur = 0.45;
+      } else if (p.diva && db < 14) {
+        const t = rnd(DIVA_LINES);
+        this.bubbles.say(t, p, 2.05 * p.h, "#ff4fa3");
+        if (!speak(t, { female: true, d: db })) this.sfx?.chatter(db, true);
+        p.cool = 9 + Math.random() * 6;
+        this.#gesture(p, Math.random() < 0.5 ? "akimbo" : "wave", 2.4);
+      } else if (db < 9 && bike.speed > 14) {
+        const t = rnd(p.female ? WOMAN_FAST : MAN_LINES);
+        this.bubbles.say(t, p, 2.05 * p.h, col);
+        if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
+        p.cool = 8;
+        this.#stop(p, 1.9, p.female ? "shrug" : "fist", true);
+      } else if (db < 6 && bike.speed < 1.5 && Math.random() < 0.02) {
+        const t = rnd(GOSSIP);
+        this.bubbles.say(t, p, 2.05 * p.h, col, 3.2);
+        if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
+        p.cool = 14 + Math.random() * 10;
+        this.#stop(p, 3.4, "chat", true);
+      }
+    }
+    // hızla üstüne gelen motordan kenara çekil
+    if (db < 7 && bike.speed > 6 && p.state !== "panic") {
+      const fx = -Math.sin(bike.yaw), fz = -Math.cos(bike.yaw);
+      const rx = p.x - bike.x, rz = p.z - bike.z;
+      const ahead = rx * fx + rz * fz;
+      const side = rx * -fz + rz * fx; // motor çizgisine göre yan
+      if (ahead > 0 && Math.abs(side) < 2.2) {
+        const away = Math.sign((-fz * p.nx + fx * p.nz) * (side || 1)) || 1;
+        p.offT = away * 0.9;
+        if (p.gest !== "flinch") this.#gesture(p, "flinch", 0.7, null);
+      }
+    }
+    // bakış: yakındaki motora başını çevir (arkasında kalmışsa değil)
+    let lookT = 0;
+    if (db < 16 && p.state !== "panic" && p.yaw !== null) {
+      const rel = wrapAngle(Math.atan2(-(bike.x - p.x), -(bike.z - p.z)) - p.yaw);
+      if (Math.abs(rel) < 2.1) lookT = clamp(rel, -1.25, 1.25);
+      if (p.state === "react") p.yawT = p.yaw + rel; // tepki: motora dön
+    }
+    p.look = damp(p.look, lookT, 5, dt);
+  }
+
   update(dt, bike, honk = false) {
     const cam = this.camera;
     const far2 = this.far * this.far;
     const M = this.m;
-    let nLeg = 0, nArm = 0, n = 0, nLong = 0, nSkirt = 0;
-    const { _m: m, _p: P, _q: q, _e: e, _v: v, _s: one } = this;
-    const put = (im, idx, x, y, z, rx, color) => {
-      m.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, 0, 0)), one);
-      im.setMatrixAt(idx, m.premultiply(P));
+    this.t += dt;
+    const T = this.t;
+    let n2 = 0, n = 0, nLong = 0, nSkirt = 0;
+    const { _m: m, _p: P, _q: q, _e: e, _v: v, _s: one, _k: K, _pose: pose, _base: base } = this;
+    /** out = parent · T(x,y,z) · R(euler) */
+    const chain = (out, parent, x, y, z, rx, ry, rz, order) => {
+      out.makeRotationFromEuler(e.set(rx, ry, rz, order)).setPosition(x, y, z);
+      return out.premultiply(parent);
+    };
+    const put = (im, idx, mat, color) => {
+      im.setMatrixAt(idx, mat);
       im.setColorAt(idx, color);
     };
     for (const p of this.peds) {
       if (p.down) continue;
-      const run = p.panic > 0 ? 3.4 : 1;
-      p.panic -= dt;
-      p.s += p.v * run * p.dir * dt;
-      p.phase += p.v * run * dt * 4.4;
-      p.cool -= dt;
-      this.#pos(p);
       const db = bike ? Math.hypot(p.x - bike.x, p.z - bike.z) : 1e9;
-      // laf atma
-      if (bike && p.cool <= 0 && p.panic <= 0) {
-        if (honk && db < 22) {
-          const t = rnd(p.female ? HONK_W : HONK_M);
-          this.bubbles.say(t, p, 2.05 * p.h, p.female ? "#ff4fa3" : "#3fa9ff");
-          if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
-          p.cool = 6;
-        } else if (p.diva && db < 14) {
-          const t = rnd(DIVA_LINES);
-          this.bubbles.say(t, p, 2.05 * p.h, "#ff4fa3");
-          if (!speak(t, { female: true, d: db })) this.sfx?.chatter(db, true);
-          p.cool = 9 + Math.random() * 6;
-        } else if (db < 9 && bike.speed > 14) {
-          const t = rnd(p.female ? WOMAN_FAST : MAN_LINES);
-          this.bubbles.say(t, p, 2.05 * p.h, p.female ? "#ff4fa3" : "#3fa9ff");
-          if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
-          p.cool = 8;
-        } else if (db < 6 && bike.speed < 1.5 && Math.random() < 0.02) {
-          const t = rnd(GOSSIP);
-          this.bubbles.say(t, p, 2.05 * p.h, p.female ? "#ff4fa3" : "#3fa9ff", 3.2);
-          if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
-          p.cool = 14 + Math.random() * 10;
-        }
-      }
+      this.#think(p, dt, bike, honk, db);
+      const target = p.state === "panic" ? p.v * 3.4 : p.state === "walk" ? p.v : 0;
+      p.spd = damp(p.spd, target, p.state === "panic" ? 5 : 3.2, dt);
+      p.s += p.spd * p.dir * dt;
+      // adım fazı yürünen yola bağlı: yarım döngü (π) = bir adım, ayak kaymaz
+      p.phase += (p.spd * dt / stepLength(p.spd)) * Math.PI;
+      p.offT = damp(p.offT, 0, 0.35, dt);
+      p.off = damp(p.off, p.offT, 7, dt);
+      const yawT = p.state === "react" ? p.yawT : null;
+      this.#pos(p);
+      if (yawT !== null) p.yawT = yawT;
+      p.yaw = p.yaw === null ? p.yawT : dampAngle(p.yaw, p.yawT, p.state === "panic" ? 12 : 7, dt);
       if (cam) {
         const d2 = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2;
         if (d2 > far2) continue;
       }
+      // ---- poz: yürüyüş/koşu + durma + jest + bakış ----
+      Object.assign(pose, base);
+      gait(pose, p.phase, p.spd, { hip: p.diva ? 2 : p.female ? 1.4 : 1, arm: p.female ? 0.8 : 1 });
+      idle(pose, T, p.k, 1 - smooth(0.05, 0.7, p.spd));
+      if (p.gest) layer(pose, GESTURES[p.gest](p.gT, p.k), envelope(p.gT, p.gDur, 0.2, 0.3) * (p.gest === "panic" ? 0.8 : 1));
+      pose.headYaw += p.look * 0.72;
+      pose.twist += p.look * 0.28;
+      // kalça yüksekliği: basan (daha uzun uzanan) ayak yere değer
+      const hipY = Math.max(footDrop(pose.lThigh, pose.lKnee), footDrop(pose.rThigh, pose.rKnee));
+
+      // ---- matrisler ----
       P.compose(v.set(p.x, CURB, p.z), q.setFromEuler(e.set(0, p.yaw, 0)), one.set(p.h, p.h, p.h));
-      one.set(1, 1, 1);
-      const sw = Math.sin(p.phase) * 0.5;
-      put(M.leg, nLeg++, -0.09, 0.85, 0, sw, p.skirt ? p.skin : p.pants);
-      put(M.leg, nLeg++, 0.09, 0.85, 0, -sw, p.skirt ? p.skin : p.pants);
-      put(M.arm, nArm++, -0.235, 1.38, 0, -sw * 0.8, p.shirt);
-      put(M.arm, nArm++, 0.235, 1.38, 0, sw * 0.8, p.shirt);
-      const bob = Math.abs(Math.cos(p.phase)) * 0.025;
-      put(M.torso, n, 0, 1.13 + bob, 0, 0, p.shirt);
-      put(M.head, n, 0, 1.56 + bob, 0, 0, p.skin);
-      put(M.cap, n, 0, 1.585 + bob, 0.01, -0.25, p.hair);
+      const pel = chain(K[0], P, 0, hipY, 0, 0, pose.pelvisYaw, pose.pelvisRoll, "YZX");
+      const tor = chain(K[1], pel, 0, 0, 0, -pose.lean, pose.twist, pose.roll, "XYZ");
+      put(M.torso, n, chain(m, tor, 0, 0.28, 0, 0, 0, 0, "XYZ"), p.shirt);
+      const neck = chain(K[2], tor, 0, 0.58, 0, -pose.headPitch, pose.headYaw, pose.headRoll, "YXZ");
+      put(M.head, n, chain(m, neck, 0, 0.13, 0, 0, 0, 0, "XYZ"), p.skin);
+      put(M.cap, n, chain(m, neck, 0, 0.155, 0.01, -0.25, 0, 0, "XYZ"), p.hair);
+      if (p.female) put(M.long, nLong++, chain(m, neck, 0, 0.04, 0.085, 0.08, 0, 0, "XYZ"), p.hair);
+      if (p.skirt) put(M.skirt, nSkirt++, chain(m, pel, 0, -0.19, 0, 0, 0, 0, "XYZ"), p.shirt);
+      const legC = p.skirt ? p.skin : p.pants;
+      for (const side of [-1, 1]) {
+        const L = side < 0 ? "l" : "r";
+        // kol: omuz → (yana açma, öne kaldırma) → dirsek
+        const sh = chain(K[3], tor, side * 0.235, 0.53, 0, pose[L + "Pitch"], 0, side * pose[L + "Roll"], "ZXY");
+        put(M.upper, n2, sh, p.shirt);
+        put(M.fore, n2, chain(m, sh, 0, -0.3, 0, pose[L + "Elbow"], 0, 0, "XYZ"), p.skin);
+        // bacak: kalça → diz → ayak (yere paralel kalır)
+        const th = pose[L + "Thigh"], kn = pose[L + "Knee"];
+        const hip = chain(K[4], pel, side * 0.09, 0, 0, th, 0, 0, "XYZ");
+        put(M.thigh, n2, hip, legC);
+        const shin = chain(K[5], hip, 0, -LEG.thigh, 0, -kn, 0, 0, "XYZ");
+        put(M.shin, n2, shin, legC);
+        put(M.shoe, n2, chain(m, shin, 0, -LEG.shin, 0, kn - th, 0, 0, "XYZ"), p.shoe);
+        n2++;
+      }
       n++;
-      if (p.female) put(M.long, nLong++, 0, 1.47 + bob, 0.085, 0.08, p.hair);
-      if (p.skirt) put(M.skirt, nSkirt++, 0, 0.66 + bob, 0, 0, p.shirt);
     }
     const set = (im, c) => {
       im.count = c;
       im.instanceMatrix.needsUpdate = true;
       im.instanceColor.needsUpdate = true;
     };
-    set(M.leg, nLeg); set(M.arm, nArm); set(M.torso, n); set(M.head, n); set(M.cap, n);
+    for (const k of ["thigh", "shin", "shoe", "upper", "fore"]) set(M[k], n2);
+    set(M.torso, n); set(M.head, n); set(M.cap, n);
     set(M.long, nLong); set(M.skirt, nSkirt);
     this.bubbles.update(dt);
   }
+
+  /** Test/hata ayıklama: durum sayıları */
+  stats() {
+    const s = { walk: 0, idle: 0, react: 0, panic: 0, gest: 0, drawn: this.m.torso.count };
+    for (const p of this.peds) if (!p.down) { s[p.state]++; if (p.gest) s.gest++; }
+    return s;
+  }
 }
 
-// ---------- Lülülü diyen hamam böceği ----------
 export class Roach {
   /** area: [x0, z0, x1, z1] dolaşacağı alan (bir arsa) */
   constructor(scene, area, sfx, bubbles) {

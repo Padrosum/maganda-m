@@ -201,6 +201,17 @@ if which in ("all", "desktop"):
                 and ms["donerBtn"] and ms["donerPanel"] and ms["durum"] and ms["donerJob"] and ms["fragileFail"]
                 and ms["hillOn"] and ms["hillDone"] and ms["moneyAfterHill"] > 0):
             print("HATA: dükkânlar, para veya görevler"); ok = False
+        # Animasyon sistemi: eklemli yayalar (diz/dirsek/ayakkabı), jestler, sonlu matrisler
+        an = b.eval("""(()=>{
+            const c = pmg.crowd, p = c.peds[0];
+            p.cool = 1e9; p.state = 'idle'; p.stateT = 3; p.gest = 'wave'; p.gT = 0.5; p.gDur = 3; p.gNext = null;
+            for (let i = 0; i < 30; i++) c.update(1/60, pmg.bike, false);
+            const a = c.m.shin.instanceMatrix.array; let bad = 0; for (let i = 0; i < c.m.shin.count * 16; i++) if (!Number.isFinite(a[i])) bad++;
+            return {st: c.stats(), shins: c.m.shin.count, fore: c.m.fore.count, bad, bones: Object.keys(pmg.bike.riderBones).length, gest: p.gest};
+        })()""")
+        print("animasyon:", json.dumps(an))
+        if not (an["bad"] == 0 and an["shins"] == 2 * an["st"]["drawn"] and an["fore"] == an["shins"] and an["gest"] == "wave" and an["bones"] == 4):
+            print("HATA: animasyon"); ok = False
         # Renk filtresi: Miami varsayılan (CustomToneMapping + Miami gökyüzü), Doğal'a geçiş ve geri
         gr = b.eval("""(()=>{
             const m0 = pmg.grade, tm0 = pmg.renderer.toneMapping;
