@@ -18,6 +18,10 @@ export const DONER = "#5b7cfa";
 export const STATUE = "#e8b923";
 export const BURGER = "#e5383b";
 export const CIGKOFTE = "#d9741f";
+export const MOSQUE = "#16a37f";
+export const TOWN = "#a78bfa";
+export const FENER = "#ef4444";
+export const BEACH = "#f4c430";
 
 const shopLogo = new Image();
 const logoListeners = [];
@@ -191,6 +195,73 @@ export function villageIcon(g, x, y, r, color = VILLAGE, text = "") {
   label(g, x, y, r, text);
 }
 
+/** Yuvarlak rozet içinde kubbe ve minare (cami). */
+export function mosqueIcon(g, x, y, r, color = MOSQUE, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.6;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  g.beginPath();
+  g.arc(-d * 0.15, d * 0.25, d * 0.55, Math.PI, 0); // kubbe
+  g.fill();
+  g.fillRect(-d * 0.75, d * 0.25, d * 1.2, d * 0.5); // harim
+  g.fillRect(d * 0.55, -d * 0.55, d * 0.22, d * 1.3); // minare
+  g.beginPath();
+  g.moveTo(d * 0.5, -d * 0.55); g.lineTo(d * 0.66, -d * 0.95); g.lineTo(d * 0.82, -d * 0.55);
+  g.fill();
+  g.restore();
+  label(g, x, y, r, text);
+}
+
+/** Yuvarlak rozet içinde saat kulesi ve iki ev (kasaba). */
+export function townIcon(g, x, y, r, color = TOWN, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.6;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  g.fillRect(-d * 0.2, -d * 0.55, d * 0.4, d * 1.3); // kule
+  g.beginPath(); g.moveTo(-d * 0.28, -d * 0.55); g.lineTo(0, -d * 0.95); g.lineTo(d * 0.28, -d * 0.55); g.fill();
+  for (const sx of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(sx * d * 0.32, d * 0.75); g.lineTo(sx * d * 0.32, d * 0.05); g.lineTo(sx * d * 0.62, -d * 0.2);
+    g.lineTo(sx * d * 0.92, d * 0.05); g.lineTo(sx * d * 0.92, d * 0.75); g.closePath(); g.fill();
+  }
+  g.fillStyle = color;
+  g.beginPath(); g.arc(0, -d * 0.2, d * 0.12, 0, Math.PI * 2); g.fill(); // saat
+  g.restore();
+  label(g, x, y, r, text);
+}
+
+/** Yuvarlak rozet içinde deniz feneri. */
+export function fenerIcon(g, x, y, r, color = FENER, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.6;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#fff";
+  g.beginPath(); g.moveTo(-d * 0.35, d * 0.8); g.lineTo(-d * 0.18, -d * 0.4); g.lineTo(d * 0.18, -d * 0.4); g.lineTo(d * 0.35, d * 0.8); g.fill();
+  g.fillRect(-d * 0.28, -d * 0.7, d * 0.56, d * 0.25);
+  g.beginPath(); g.moveTo(d * 0.3, -d * 0.6); g.lineTo(d, -d * 0.85); g.lineTo(d, -d * 0.35); g.fill(); // ışık
+  g.restore();
+  label(g, x, y, r, text);
+}
+
+/** Yuvarlak rozet içinde plaj şemsiyesi. */
+export function beachIcon(g, x, y, r, color = BEACH, text = "") {
+  badge(g, x, y, r, color);
+  const d = r * 0.6;
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#3a2a05";
+  g.beginPath(); g.arc(0, -d * 0.05, d * 0.85, Math.PI, 0); g.closePath(); g.fill();
+  g.fillRect(-d * 0.06, -d * 0.05, d * 0.12, d * 0.85);
+  g.fillRect(-d * 0.7, d * 0.7, d * 1.4, d * 0.14);
+  g.restore();
+  label(g, x, y, r, text);
+}
+
 /** Yuvarlak rozet içinde yarış bayrağı (Tepe Tırmanışı). */
 export function hillIcon(g, x, y, r, color = HILL, text = "") {
   badge(g, x, y, r, color);
@@ -305,6 +376,10 @@ export function poiIcon(g, p, x, y, r, target = false, text = "") {
   else if (p.kind === "hospital") hospitalIcon(g, x, y, r, target ? TARGET : HOSPITAL, text);
   else if (p.kind === "village") villageIcon(g, x, y, r, target ? TARGET : VILLAGE, text);
   else if (p.kind === "hill") hillIcon(g, x, y, r, target ? TARGET : HILL, text);
+  else if (p.kind === "mosque") mosqueIcon(g, x, y, r, target ? TARGET : MOSQUE, text);
+  else if (p.kind === "kasaba") townIcon(g, x, y, r, target ? TARGET : TOWN, text);
+  else if (p.kind === "fener") fenerIcon(g, x, y, r, target ? TARGET : FENER, text);
+  else if (p.kind === "beach") beachIcon(g, x, y, r, target ? TARGET : BEACH, text);
   else viewIcon(g, x, y, r, target ? TARGET : VIEW, text);
 }
 
@@ -353,6 +428,23 @@ export function makePois(city) {
       center: [v.c[0], v.c[1]], rect: [v.c[0] - v.r, v.c[1] - v.r, v.c[0] + v.r, v.c[1] + v.r], y: v.y || 0, src: v,
     });
   });
+  // Kasabalar, şehir camileri, Körfez plajı ve deniz feneri
+  (city.data.towns || []).forEach((t, i) => list.push({
+    kind: "kasaba", id: i, name: `${t.name}`, sub: `${t.sub} · çarşı, saat kulesi, cami`, short: t.name.slice(0, 2).toUpperCase(),
+    center: [t.c[0], t.c[1]], rect: [t.c[0] - t.r, t.c[1] - t.r, t.c[0] + t.r, t.c[1] + t.r], y: t.y || 0, src: t,
+  }));
+  for (const [M, i, sub] of [[city.data.mosque, 0, "Altay · dört minareli külliye"], [city.data.korfezMosque, 1, "Körfez · sahil külliyesi"]]) {
+    if (M) list.push({ kind: "mosque", id: i, name: M.name, sub, short: "", center: [M.p[0], M.p[1]], rect: M.rect, src: M, town: i ? "Körfez" : undefined });
+  }
+  const BC = city.data.beach;
+  if (BC) {
+    const bz = (BC.z0 + BC.z1) / 2;
+    list.push({ kind: "beach", id: 0, name: "Körfez Plajı", sub: "Şemsiyeler · iskele · tekneler", short: "",
+      center: [BC.shore - 8, bz], rect: [BC.shore - 20, BC.z0, BC.shore + 30, BC.z1], src: BC, town: "Körfez" });
+    const L = BC.lighthouse;
+    list.push({ kind: "fener", id: 0, name: "Körfez Feneri", sub: "Koyun kuzey burnu", short: "",
+      center: [L[0], L[1]], rect: [L[0] - 10, L[1] - 10, L[0] + 10, L[1] + 10], y: L[2] - 22, src: BC, town: "Körfez" });
+  }
   const tepe = (city.data.ribbons || []).find((r) => r.name === "Tepe Yolu") || city.data.ribbons?.[2];
   if (tepe?.pts?.[0]) {
     const tp = tepe.pts[0];
@@ -685,8 +777,8 @@ const FILTERS = [
   { id: "all", name: "Tümü", kinds: [] },
   { id: "shops", name: "Dükkân", kinds: ["shop", "doner", "burger", "cigkofte"] },
   { id: "wash", name: "Yıkama", kinds: ["wash"] },
-  { id: "view", name: "Manzara", kinds: ["view", "statue", "hill", "hospital"] },
-  { id: "out", name: "Köy & Arazi", kinds: ["village", "offroad", "rally"] },
+  { id: "view", name: "Manzara", kinds: ["view", "statue", "hill", "hospital", "mosque", "fener", "beach"] },
+  { id: "out", name: "Kasaba & Köy", kinds: ["kasaba", "village", "offroad", "rally"] },
 ];
 
 export class BigMap {
@@ -768,14 +860,22 @@ export class BigMap {
       out.push({ t: "Batı Açıkları", x: mb[0] + 110, z: (mb[1] + mb[3]) / 2, water: true, sea: true });
       out.push({ t: "Güney Açıkları", x: (mb[0] + mb[2]) / 2 - 200, z: mb[3] - 90, water: true, sea: true });
     }
-    for (const p of d.pads || []) out.push({ t: p.name, x: p.c[0], z: p.c[1] - p.r - 8 });
+    for (const p of d.pads || []) if (p.kind !== "town") out.push({ t: p.name, x: p.c[0], z: p.c[1] - p.r - 8 });
+    for (const t of d.towns || []) out.push({ t: t.name.toLocaleUpperCase("tr"), x: t.plat[0], z: t.plat[1] - t.plat[2] - 18, town: true, sub: t.sub });
+    if (d.beach) {
+      const L = d.beach.lighthouse;
+      out.push({ t: "Körfez Feneri", x: L[0], z: L[1] - 26 });
+      out.push({ t: "Körfez Plajı", x: d.beach.shore + 18, z: (d.beach.z0 + d.beach.z1) / 2 + 60 });
+    }
     for (const r of this.city.ground?.offroad || []) out.push({ t: "AÇIK ARAZİ", x: (r[0] + r[2]) / 2 - 150, z: (r[1] + r[3]) / 2 + 20, off: true });
     // Tepe mahallesi: şehir dışındaki binaların ortası
     const fl = d.flat || [-1e9, -1e9, 1e9, 1e9];
     const vil = d.villages || [];
     const inK = (w) => (d.flats || []).some((g) => w[0] >= g[0] && w[2] <= g[2] && w[1] >= g[1] && w[3] <= g[3]);
     const hs = d.walls.filter((w) => (w[0] < fl[0] || w[2] > fl[2] || w[1] < fl[1] || w[3] > fl[3]) && !inK(w)
-      && vil.every((v) => Math.hypot((w[0] + w[2]) / 2 - v.c[0], (w[1] + w[3]) / 2 - v.c[1]) > 70));
+      && vil.every((v) => Math.hypot((w[0] + w[2]) / 2 - v.c[0], (w[1] + w[3]) / 2 - v.c[1]) > 70)
+      && (d.towns || []).every((t) => Math.hypot((w[0] + w[2]) / 2 - t.plat[0], (w[1] + w[3]) / 2 - t.plat[1]) > t.plat[2] + 40)
+      && (!d.beach || Math.hypot((w[0] + w[2]) / 2 - d.beach.lighthouse[0], (w[1] + w[3]) / 2 - d.beach.lighthouse[1]) > 30));
     if (hs.length > 4) {
       const cx = hs.reduce((a, w) => a + w[0] + w[2], 0) / (2 * hs.length), cz = hs.reduce((a, w) => a + w[1] + w[3], 0) / (2 * hs.length);
       out.push({ t: "Tepe Mahallesi", x: cx + 30, z: cz });
@@ -1000,7 +1100,27 @@ export class BigMap {
     g.textBaseline = "middle";
     for (const L of this.labels) {
       if (L.sea && s > 1.4) continue;
-      if (!L.city && !L.water && s < 0.42) continue; // uzaktan yalnız şehir ve deniz adları
+      if (!L.city && !L.water && !L.town && s < 0.42) continue; // uzaktan yalnız şehir, kasaba ve deniz adları
+      if (L.town) {
+        const [x, y] = this.#p(L.x, L.z);
+        const size = Math.round(Math.min(20, Math.max(13, s * 16)));
+        g.font = `800 ${size}px "Barlow Condensed", system-ui, sans-serif`;
+        g.letterSpacing = "2px";
+        g.lineWidth = 3.5;
+        g.strokeStyle = "rgba(10,8,16,.8)";
+        g.fillStyle = "#e3d7ff";
+        g.strokeText(L.t, x, y);
+        g.fillText(L.t, x, y);
+        g.letterSpacing = "0px";
+        if (s > 0.3) {
+          g.font = '600 11px "Barlow Condensed", system-ui, sans-serif';
+          g.lineWidth = 3;
+          g.fillStyle = "rgba(255,255,255,.75)";
+          g.strokeText(L.sub, x, y + size * 0.8);
+          g.fillText(L.sub, x, y + size * 0.8);
+        }
+        continue;
+      }
       const [x, y] = this.#p(L.x, L.z);
       if (L.city) {
         // şehir adı: sınırın üst kenarında künye
@@ -1093,7 +1213,7 @@ export class BigMap {
     for (const P of pois) {
       const b = document.createElement("button");
       b.className = `wash-item ${P.kind}` + (P === this.target ? " on" : "");
-      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" ? P.short : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "doner" ? "🌯" : P.kind === "burger" ? "🍔" : P.kind === "cigkofte" ? "🥙" : P.kind === "statue" ? "★" : P.kind === "offroad" ? "◎" : P.kind === "hospital" ? "H" : "▲";
+      const dot = P.kind === "wash" || P.kind === "village" || P.kind === "hill" || P.kind === "kasaba" ? P.short : P.kind === "mosque" ? "🕌" : P.kind === "fener" ? "✦" : P.kind === "beach" ? "⛱" : P.kind === "shop" ? '<img src="./assets/kara-panter.png" alt="KP">' : P.kind === "doner" ? "🌯" : P.kind === "burger" ? "🍔" : P.kind === "cigkofte" ? "🥙" : P.kind === "statue" ? "★" : P.kind === "offroad" ? "◎" : P.kind === "hospital" ? "H" : "▲";
       b.innerHTML = `<span class="dot">${dot}</span><span class="nm">${P.name}<small>${P.sub}</small></span><span class="ds">${fmtDist(this.#dist(P, x, z))}</span>`;
       b.addEventListener("click", () => this.setTarget(P === this.target ? null : P));
       this.list.append(b);

@@ -200,6 +200,11 @@ export class Missions {
     (d.korfezPlaces || []).forEach((q, i) => P.push({ kind: "town", id: i, name: q.name, center: q.p, r: 16, far: true }));
     if (d.rally?.p) P.push({ kind: "rally", id: 0, name: "Miting Alanı", center: d.rally.p, r: 22, far: true });
     (d.villages || []).forEach((v, i) => P.push({ kind: "village", id: i, name: `${v.name} Köyü`, center: v.c, r: 24, far: true, village: true }));
+    // Kasabalar: meydan (saat kulesi önü) ve çarşı caddesinin girişi
+    (d.towns || []).forEach((t, i) => {
+      P.push({ kind: "kasaba", id: i * 2, name: `${t.name} Meydanı`, center: t.c, r: 20, far: true });
+      P.push({ kind: "kasaba", id: i * 2 + 1, name: `${t.name} Çarşısı`, center: [(t.gate[0] * 2 + t.c[0]) / 3, (t.gate[1] * 2 + t.c[1]) / 3], r: 14, far: true });
+    });
     (d.views || []).forEach((v) => P.push({ kind: "view", id: v.id, name: v.name, center: v.center, r: 22, far: v.id === 3 }));
     if (d.gold_statue?.p) P.push({ kind: "statue", id: 0, name: "Altın Motor Heykeli", center: d.gold_statue.p, r: 16, statue: true });
     return P;

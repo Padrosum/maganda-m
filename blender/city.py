@@ -193,6 +193,8 @@ GRASS = mat("Grass", (0.06, 0.14, 0.045), rough=0.95)
 ROOF = mat("Roof", (0.11, 0.11, 0.12), rough=0.9)
 POLE = mat("Pole_Metal", (0.08, 0.085, 0.09), metal=0.7, rough=0.45)
 LAMP = mat("Lamp_Street", (1, 0.85, 0.6), emit=(1, 0.78, 0.45), strength=1.8)
+SHOP_GLASS_K = mat("Kiosk_Glass", (0.25, 0.32, 0.36), metal=0.3, rough=0.15)
+KIOSKS = []  # Körfez kordon büfeleri
 TRUNK = mat("Tree_Trunk", (0.1, 0.06, 0.035), rough=0.9)
 LEAF = mat("Tree_Leaf", (0.06, 0.15, 0.05), rough=0.85)
 CHECK_B = mat("Check_Black", (0.02, 0.02, 0.02), rough=0.7)
@@ -223,6 +225,14 @@ T_SAND = mat("Terrain_Shore", (0.3, 0.27, 0.2), rough=0.95)
 WATER = mat("Lake_Water", (0.015, 0.04, 0.06), metal=0.0, rough=0.05)
 NEONS = [mat(f"Neon_{n}", c, emit=c, strength=2.2) for n, c in
          (("Pink", (1, 0.1, 0.5)), ("Cyan", (0.1, 0.8, 1)), ("Amber", (1, 0.6, 0.1)), ("Green", (0.2, 1, 0.4)))]
+# Şehir camileri (her iki şehirde): açık renk kesme taş, kurşun kubbe, altın alem
+CAMI_W = mat("Cami_Stone", (0.78, 0.74, 0.66), rough=0.75)
+CAMI_DOME = mat("Cami_Lead", (0.3, 0.35, 0.4), metal=0.6, rough=0.38)
+CAMI_GOLD = mat("Cami_Gold", (0.95, 0.68, 0.22), metal=1.0, rough=0.25)
+CAMI_WIN = mat("Cami_Window", (0.05, 0.06, 0.08), rough=0.2)
+CAMI_LIT = mat("Cami_Lit", (1, 0.85, 0.55), emit=(1, 0.75, 0.4), strength=2.0)
+CAMI_FLOOR = mat("Cami_Marble", (0.62, 0.6, 0.56), rough=0.4)
+CAMI_WATER = mat("Cami_Water", (0.05, 0.18, 0.22), rough=0.05)
 
 
 # ---------------- Bina dokuları ----------------
@@ -411,9 +421,9 @@ PLAZAS = [v["plaza"] for v in VIEWS]
 # Göl kıyısı yolu (kordon) kuzeyde iki kavşaktan çıkar, tepe yolu güneyden.
 rngX = random.Random(77)  # yeni eklemeler: eski yerleşimin rastgele dizisi bozulmasın
 # dy: 1 kuzey, -1 güney, "e" doğu, "w" batı. Doğu çıkışı Körfez Yolu'na (dağ geçidi) bağlanır.
-EXITS = [((240, 290), 1), ((-320, 290), 1), ((150, -250), -1), (KL.ALTAY_EXIT, "e")]
+EXITS = [((240, 290), 1), ((-320, 290), 1), ((150, -250), -1), (KL.ALTAY_EXIT, "e"), ((-320, -70), "w")]  # batı: Yeşilova
 if KORFEZ:
-    EXITS = [(KL.EXIT, "w")]
+    EXITS = [(KL.EXIT, "w"), (KL.SOUTH_EXIT, -1)]  # güney: Kumburnu
 EXIT_CORRS = []
 for (nx, ny), dy in EXITS:
     assert (nx, ny) in NODES, (nx, ny)
@@ -489,6 +499,11 @@ for _s in SITES.values():
 # şekilde atlanır, yerine blender/hospital.py konur (yerleşim sabitleri oradan gelir).
 import hospital as HOSP  # noqa: E402
 HOSP_BLOCK = (155.0, -65.0, 235.0, 10.6)
+# Şehir camisi adası: binalar çekilir ama atılır (rng dizisi aynı kalsın), yerine cami külliyesi
+# block: ada sınırı (x0, y0, x1, y1), front: avlu kapısının yönü, minarets/balc: minare ve şerefe sayısı
+CAMI = ({"block": (1295.0, 75.0, 1375.0, 155.0), "front": (1, 0), "name": "Körfez Sahil Camii", "minarets": 2, "balc": 1}
+        if KORFEZ else
+        {"block": (-215.0, -155.0, -135.0, -75.0), "front": (0, 1), "name": "Altay Merkez Camii", "minarets": 4, "balc": 2})
 HOSP_O = (195.0, 10.6 - 4.0)  # yerel orijin: adanın kuzey iç kenarı (kaldırım çizgisi), +y yola
 
 
@@ -638,6 +653,9 @@ for x0, y0, x1, y1, kind in BLOCKS:
     outer = kind != "inner"
     lot = None
     hosp = (not outer) and all(abs(a - b_) < 0.5 for a, b_ in zip((x0, y0, x1, y1), HOSP_BLOCK))
+    cami_blk = (not outer) and all(abs(a - b_) < 0.5 for a, b_ in zip((x0, y0, x1, y1), CAMI["block"]))
+    if cami_blk:
+        CAMI["hit"] = True
     if (not outer and len(LOTS) < lot_budget and W > 50 and H > 50
             and (near_route(*R) or rng.random() < 0.35) and rng.random() < 0.75):
         side = rng.choice(("s", "n", "w", "e"))
@@ -674,6 +692,50 @@ for x0, y0, x1, y1, kind in BLOCKS:
             while yy < y1 - SW - 4:
                 tree(gx, yy, rP.uniform(0.95, 1.25), CURB, rP)
                 yy += rP.uniform(11, 15)
+        # Kordon büfeleri: mısır, dondurma, simit, balık-ekmek, çay (çimin ortasında, taş zeminli)
+        pier_y = KL.BLVD_Y - 95
+        bx = (gx0 + gx1) / 2
+        BUFE = [("Mısır", (0.95, 0.75, 0.1)), ("Dondurma", (0.95, 0.45, 0.62)), ("Simit", (0.75, 0.45, 0.18)),
+                ("Balık Ekmek", (0.12, 0.42, 0.72)), ("Çay Ocağı", (0.75, 0.12, 0.1))]
+        ys = [y0 + SW + 20 + (y1 - y0 - 2 * SW - 40) * (k + 0.5) / len(BUFE) for k in range(len(BUFE))]
+        for (bn, bc), by in zip(BUFE, ys):
+            if abs(by - pier_y) < 10 or abs(by - BLVD_Y) < 14:
+                by += 16
+            bm = mat(f"Bufe_{bn}", bc, rough=0.5)
+            bld.box((bx, by, CURB + 0.06), (7, 7, 0.1), PAVE)
+            bld.box((bx, by, CURB + 1.4), (2.6, 2.2, 2.6), bm)  # gövde
+            bld.box((bx + 1.32, by, CURB + 1.5), (0.06, 1.6, 0.9), SHOP_GLASS_K)  # deniz yönü vitrin
+            bld.box((bx + 1.45, by, CURB + 1.0), (0.5, 2.2, 0.08), AWN_W)  # tezgâh
+            for k in range(4):  # çizgili tente
+                bld.box((bx + 1.7, by - 0.825 + k * 0.55, CURB + 2.45), (1.0, 0.55, 0.06), AWN_R if k % 2 else AWN_W,
+                        rot=Matrix.Rotation(-0.3, 4, "Y"))
+            bld.box((bx, by, CURB + 2.78), (2.8, 2.4, 0.16), AWN_W)  # çatı
+            neon.box((bx, by, CURB + 3.2), (0.12, 2.0, 0.5), NEONS[len(bn) % len(NEONS)])  # tabela
+            for k in (-1, 1):  # şemsiyeli iki masa
+                tx_, ty_ = bx + 3.2, by + k * 2.2
+                bld.cyl((tx_, ty_, CURB + 0.05), (tx_, ty_, CURB + 2.3), 0.04, m=POLE, seg=6)
+                bld.cyl((tx_, ty_, CURB + 2.2), (tx_, ty_, CURB + 2.55), 1.3, 0.05, m=AWN_R if k > 0 else AWN_W, seg=10)
+                bld.cyl((tx_, ty_, CURB + 0.72), (tx_, ty_, CURB + 0.76), 0.45, m=AWN_W, seg=10)
+            WALLS.append((bx - 1.4, by - 1.2, bx + 1.4, by + 1.2))
+            KIOSKS.append({"name": bn, "p": (bx, by)})
+        # Deniz kenarı: fenerli lambalar ve denize bakan banklar
+        lx = x1 - 2.0
+        yy = y0 + SW + 4
+        k = 0
+        while yy < y1 - SW - 4:
+            if abs(yy - pier_y) > 5 and abs(yy - BLVD_Y) > 12:
+                if k % 2 == 0:
+                    bld.cyl((lx, yy, CURB), (lx, yy, CURB + 4.2), 0.07, 0.05, m=POLE, seg=8)
+                    bld.cyl((lx - 0.5, yy, CURB + 4.2), (lx + 0.5, yy, CURB + 4.2), 0.035, m=POLE, seg=6)
+                    for sx in (-0.5, 0.5):
+                        lamps.sphere(V((lx + sx, yy, CURB + 4.0)), 0.22, LAMP, seg=10, rings=6)
+                else:  # bank: oturak + sırt (sırtı karaya)
+                    bld.box((lx - 0.6, yy, CURB + 0.45), (0.45, 1.8, 0.06), BENCH)
+                    bld.box((lx - 0.85, yy, CURB + 0.75), (0.06, 1.8, 0.45), BENCH)
+                    for sy in (-0.75, 0.75):
+                        bld.box((lx - 0.65, yy + sy, CURB + 0.22), (0.4, 0.06, 0.44), POLE)
+            yy += 11
+            k += 1
         continue
     if lot:
         lx0, ly0, lx1, ly1 = lot
@@ -749,7 +811,7 @@ for x0, y0, x1, y1, kind in BLOCKS:
             site_hit = None if outer else next((k for k, st in SITES.items() if st["slot"] is None
                                                 and px0 <= st["at"][0] <= px1 and py0 <= st["at"][1] <= py1), None)
             doner_hit = site_hit is not None
-            skip = (outer and corr_hit(px0, py0, px1, py1)) or tekel_hit or doner_hit or hosp
+            skip = (outer and corr_hit(px0, py0, px1, py1)) or tekel_hit or doner_hit or hosp or cami_blk
             if skip:  # koridora veya tekel parseline düşen bina: çekilişler aynı, geometri çöpe
                 _keep = (bld, buv, neon)
                 bld = _Null()
@@ -791,7 +853,7 @@ for x0, y0, x1, y1, kind in BLOCKS:
                 WALLS.append((px0, py0, px1, py1))
             # çatı panosu adayı: caddeye bakan bina. Döner parselindeki bina da aday sayılır ki
             # pano çekilişi (rng sırası) değişmesin; o adaya pano düşmediği city.json'da doğrulandı.
-            if (not skip or doner_hit or hosp) and not outer and 9 < h < 32:
+            if (not skip or doner_hit or hosp or cami_blk) and not outer and 9 < h < 32:
                 sd = {(0, -1): py0 - y0, (0, 1): y1 - py1, (-1, 0): px0 - x0, (1, 0): x1 - px1}
                 nrm = min(sd, key=sd.get)
                 if sd[nrm] < 8:
@@ -814,6 +876,145 @@ for x0, y0, x1, y1, kind in BLOCKS:
             if skip:
                 bld, buv, neon = _keep
 print("ADA", len(BLOCKS), "ARSA", len(LOTS), "BINA", len(WALLS))
+
+# ---- Şehir camisi (külliye): avlu duvarı, şadırvan, son cemaat yeri, ana kubbe, minareler ----
+camib = Builder()
+Z = V((0, 0, 1))
+
+
+def cami_build(CM):
+    rngC = random.Random(1071)
+    bx0, by0, bx1, by1 = CM["block"]
+    C = V(((bx0 + bx1) / 2, (by0 + by1) / 2, 0))
+    f = V((CM["front"][0], CM["front"][1], 0))
+    t = V((f.y, -f.x, 0))
+    rot = Matrix.Rotation(math.atan2(-f.x, f.y), 4, "Z")
+    z0 = CURB
+
+    def L(u, v, z=0.0):
+        return C + t * u + f * v + Z * (z0 + z)
+
+    def box(u, v, z, su, sv, sz, m):  # (u, v, z) merkez, ölçüler yerel
+        camib.box(L(u, v, z), (su, sv, sz), m, rot=rot)
+
+    def wrect(u0, v0, u1, v1):
+        ps = [L(u, v) for u in (u0, u1) for v in (v0, v1)]
+        WALLS.append((min(p.x for p in ps), min(p.y for p in ps), max(p.x for p in ps), max(p.y for p in ps)))
+
+    HW = 35.0  # avlu duvarının yarı genişliği (ada kaldırımının içi)
+    box(0, 0, 0.03, 2 * HW, 2 * HW, 0.06, CAMI_FLOOR)
+    # avlu duvarı: önde ana kapı (6 m), iki yanda yan kapılar (4 m), arkası kapalı
+    segs = [((-HW, HW), (-3, HW)), ((3, HW), (HW, HW)), ((-HW, -HW), (HW, -HW)),
+            ((-HW, -HW), (-HW, 13)), ((-HW, 17), (-HW, HW)), ((HW, -HW), (HW, 13)), ((HW, 17), (HW, HW))]
+    for (u0, v0), (u1, v1) in segs:
+        lu, lv = abs(u1 - u0) or 0.7, abs(v1 - v0) or 0.7
+        box((u0 + u1) / 2, (v0 + v1) / 2, 1.3, lu, lv, 2.6, CAMI_W)
+        box((u0 + u1) / 2, (v0 + v1) / 2, 2.7, lu + 0.3, lv + 0.3 if lv > 1 else 1.0, 0.2, CAMI_DOME)
+        wrect(min(u0, u1) - 0.35, min(v0, v1) - 0.35, max(u0, u1) + 0.35, max(v0, v1) + 0.35)
+    # ana kapı: iki ayak ve sivri kemerli taç kapı
+    for s_ in (-1, 1):
+        box(s_ * 3.8, HW, 3.0, 1.6, 1.6, 6.0, CAMI_W)
+    box(0, HW, 6.4, 9.2, 1.8, 1.4, CAMI_W)
+    box(0, HW + 0.92, 5.2, 5.2, 0.06, 1.0, CAMI_GOLD)  # kitabe
+    for s_ in (-1, 1):  # yan kapıların ayakları
+        box(s_ * HW, 12.2, 2.0, 1.2, 1.2, 4.0, CAMI_W)
+        box(s_ * HW, 17.8, 2.0, 1.2, 1.2, 4.0, CAMI_W)
+    # harim: arka yarıda; dört cephede iki sıra pencere
+    hv, hd, hwid, hh = -20.0, 26.0, 30.0, 12.0
+    box(0, hv, hh / 2, hwid, hd, hh, CAMI_W)
+    box(0, hv, hh + 0.2, hwid + 0.6, hd + 0.6, 0.4, CAMI_W)  # saçak
+    wrect(-hwid / 2, hv - hd / 2, hwid / 2, hv + hd / 2)
+    for side, (nu, nv, span) in enumerate(((0, 1, hwid), (0, -1, hwid), (1, 0, hd), (-1, 0, hd))):
+        n = int(span // 4.5)
+        for k in range(n):
+            o = (k - (n - 1) / 2) * 4.5
+            for zc, hgt in ((3.2, 2.0), (8.3, 2.6)):
+                if nv:
+                    u, v = o, hv + nv * (hd / 2 + 0.05)
+                    box(u, v, zc, 1.5, 0.1, hgt, CAMI_LIT if rngC.random() < 0.3 else CAMI_WIN)
+                else:
+                    u, v = nu * (hwid / 2 + 0.05), hv + o
+                    box(u, v, zc, 0.1, 1.5, hgt, CAMI_LIT if rngC.random() < 0.3 else CAMI_WIN)
+    # ana kubbe: pencereli kasnak, kurşun kubbe, alem; dört ağırlık kulesi
+    top = z0 + hh + 0.4
+    D = L(0, hv)
+    camib.cyl(D + Z * (hh + 0.4), D + Z * (hh + 2.6), 10.2, m=CAMI_W, seg=32)
+    for k in range(20):
+        a = 2 * math.pi * k / 20
+        q = D + V((math.cos(a), math.sin(a), 0)) * 10.22
+        camib.box(q + Z * (hh + 1.5), (0.7, 0.7, 1.3), CAMI_LIT if k % 2 else CAMI_WIN,
+                  rot=Matrix.Rotation(a, 4, "Z"))
+    camib.sphere(D + Z * (hh + 2.6), 10.0, CAMI_DOME, seg=32, rings=14, sc=(1, 1, 0.78))
+    camib.cyl(D + Z * (hh + 10.2), D + Z * (hh + 12.0), 0.09, m=CAMI_GOLD, seg=6)
+    camib.sphere(D + Z * (hh + 11.2), 0.32, CAMI_GOLD, seg=10, rings=6)
+    for su in (-1, 1):
+        for sv in (-1, 1):
+            q = L(su * 9.5, hv + sv * 9.5)
+            camib.cyl(q + Z * (hh + 0.4), q + Z * (hh + 4.2), 1.0, m=CAMI_W, seg=8)
+            camib.sphere(q + Z * (hh + 4.2), 1.05, CAMI_DOME, seg=12, rings=6, sc=(1, 1, 0.9))
+            camib.cyl(q + Z * (hh + 5.0), q + Z * (hh + 5.8), 0.05, m=CAMI_GOLD, seg=6)
+    # son cemaat yeri: harimin önünde sütunlu revak, üstünde beş küçük kubbe
+    pv = hv + hd / 2 + 2.7
+    box(0, pv, 6.6, hwid, 5.4, 0.5, CAMI_W)
+    for k in range(6):
+        u = -hwid / 2 + 0.6 + k * (hwid - 1.2) / 5
+        camib.cyl(L(u, pv + 2.2), L(u, pv + 2.2, 6.4), 0.32, m=CAMI_FLOOR, seg=12)
+    for k in range(5):
+        u = (k - 2) * hwid / 5
+        q = L(u, pv)
+        camib.cyl(q + Z * 6.85, q + Z * 7.3, 2.3, m=CAMI_W, seg=16)
+        camib.sphere(q + Z * 7.3, 2.25, CAMI_DOME, seg=16, rings=8, sc=(1, 1, 0.75))
+    # minareler: önde iki uzun (Altay'da arkada iki kısa daha)
+    mins = [(-1, hv + hd / 2 + 1.6, 1), (1, hv + hd / 2 + 1.6, 1)]
+    if CM["minarets"] == 4:
+        mins += [(-1, hv - hd / 2 - 1.6, 0), (1, hv - hd / 2 - 1.6, 0)]
+    for su, mv, tall in mins:
+        mp = L(su * (hwid / 2 + 1.6), mv)
+        H_ = 44.0 if tall else 37.0
+        balc = CM["balc"] if tall else 1
+        camib.box(mp + Z * 2.6, (3.0, 3.0, 5.2), CAMI_W, rot=rot)
+        camib.cyl(mp + Z * 5.2, mp + Z * 6.2, 1.55, 1.2, m=CAMI_W, seg=12)
+        camib.cyl(mp + Z * 6.2, mp + Z * H_, 1.15, 1.0, m=CAMI_W, seg=16)
+        for b_ in range(balc):
+            bz = H_ - 7.5 - b_ * 7.5 if balc > 1 else H_ - 6.5
+            camib.cyl(mp + Z * (bz - 0.5), mp + Z * bz, 1.05, 1.75, m=CAMI_W, seg=16)
+            camib.cyl(mp + Z * bz, mp + Z * (bz + 0.18), 1.8, m=CAMI_W, seg=16)
+            camib.cyl(mp + Z * (bz + 0.95), mp + Z * (bz + 1.05), 1.82, m=CAMI_LIT, seg=16)  # şerefe kandili
+            for k in range(14):
+                a = 2 * math.pi * k / 14
+                q = mp + V((math.cos(a), math.sin(a), 0)) * 1.72
+                camib.cyl(q + Z * (bz + 0.18), q + Z * (bz + 0.95), 0.035, m=CAMI_GOLD, seg=4)
+        camib.cyl(mp + Z * H_, mp + Z * (H_ + 7.0), 1.08, 0.03, m=CAMI_DOME, seg=16)  # külah
+        camib.cyl(mp + Z * (H_ + 6.8), mp + Z * (H_ + 8.2), 0.06, m=CAMI_GOLD, seg=6)
+        camib.sphere(mp + Z * (H_ + 7.6), 0.2, CAMI_GOLD, seg=8, rings=6)
+        r_ = 1.6
+        WALLS.append((mp.x - r_, mp.y - r_, mp.x + r_, mp.y + r_))
+    # şadırvan: sekizgen havuz, sütunlar, kubbeli çatı
+    S_ = L(0, 17)
+    camib.cyl(S_, S_ + Z * 0.8, 3.0, m=CAMI_W, seg=8)
+    camib.cyl(S_ + Z * 0.8, S_ + Z * 0.84, 2.75, m=CAMI_WATER, seg=8)
+    camib.cyl(S_, S_ + Z * 2.0, 0.55, m=CAMI_FLOOR, seg=8)
+    for k in range(8):
+        a = 2 * math.pi * (k + 0.5) / 8
+        q = S_ + V((math.cos(a), math.sin(a), 0)) * 3.35
+        camib.cyl(q, q + Z * 3.3, 0.14, m=CAMI_FLOOR, seg=8)
+    camib.cyl(S_ + Z * 3.3, S_ + Z * 3.6, 3.9, m=CAMI_W, seg=8)
+    camib.sphere(S_ + Z * 3.6, 3.3, CAMI_DOME, seg=16, rings=8, sc=(1, 1, 0.6))
+    camib.cyl(S_ + Z * 5.4, S_ + Z * 6.2, 0.05, m=CAMI_GOLD, seg=6)
+    WALLS.append((S_.x - 3.4, S_.y - 3.4, S_.x + 3.4, S_.y + 3.4))
+    # avlu ağaçları (çınar) ve banklar
+    for su in (-1, 1):
+        for v in (6, 29):
+            q = L(su * 26, v)
+            tree(q.x, q.y, rngC.uniform(1.5, 1.8), z0 + 0.06, rngC)
+        for v in (10, 24):
+            box(su * 31, v, 0.45, 0.6, 2.2, 0.1, BENCH)
+            box(su * 31.3, v, 0.75, 0.08, 2.2, 0.5, BENCH)
+    CM["c"] = C
+    print("CAMI", CM["name"], "ADA", CM.get("hit", False))
+
+
+cami_build(CAMI)
 for r_ in [] if KORFEZ else HOSP.WALLS:
     WALLS.append((HOSP_O[0] + r_[0], HOSP_O[1] + r_[1], HOSP_O[0] + r_[2], HOSP_O[1] + r_[3]))
 for ax_, ay_ in [] if KORFEZ else HOSP.PARKED_AMB:  # park hâlindeki ambulanslar (uzunluk 6, en 2; burnu yola)
@@ -1156,11 +1357,14 @@ vprop.build("ViewProps", parent=root, weighted=False)
 # ---------------- Körfez: yalnız şehir (arazi, deniz ve Körfez Yolu Altay çalışmasında) ----------------
 if KORFEZ:
     xroad = Builder()
-    for (x0, y0, x1, y1), dy in EXIT_CORRS:  # batı çıkışı: dış halkadan geçen asfalt
-        x1 = X0 - SW
+    for (x0, y0, x1, y1), dy in EXIT_CORRS:  # batı ve güney çıkışı: dış halkadan geçen asfalt
+        if dy == "w":
+            x1 = X0 - SW
+        else:
+            y1 = Y0 - SW
         uv_quad(xroad, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], ASPHALT, 0.0)
     for b_, n_ in ((xroad, "OuterRoads"), (slab, "Sidewalk"), (grass, "Grass"), (lotb, "Lots"), (bld, "Buildings"),
-                   (trees, "Trees"), (neon, "Neon"), (lamps, "Streetlights"), (poles, "Signals")):
+                   (trees, "Trees"), (neon, "Neon"), (lamps, "Streetlights"), (poles, "Signals"), (camib, "Mosque")):
         b_.build(n_, parent=root, weighted=False)
     root.name = "PMG_Korfez"
     lib.export_glb(root, os.path.join(lib.ASSETS, "korfez.glb"), draco=True)
@@ -1209,7 +1413,8 @@ if KORFEZ:
         "roads": [{"a": t3(edge_nodes(e)[0]), "b": t3(edge_nodes(e)[1]),
                    "hw": BV_HW if is_blvd(e[0], e[1]) else ST_HW, "boulevard": is_blvd(e[0], e[1])} for e in EDGES]
         # batı çıkışı: kavşaktan Körfez Yolu'nun ucuna (yol bulucu iki şehri bağlasın)
-        + [{"a": t3(ex), "b": t3((KL.KCR[0], ex[1])), "hw": ST_HW, "boulevard": False}],
+        + [{"a": t3(ex), "b": t3((KL.KCR[0], ex[1])), "hw": ST_HW, "boulevard": False}]
+        + [{"a": t3(KL.SOUTH_EXIT), "b": t3((KL.SOUTH_EXIT[0], KL.KCR[1])), "hw": ST_HW, "boulevard": False}],
         "segs": segs_json,
         "nodes": [{"id": NODE_ID[n], "p": t3(n), "approaches": sorted(NODES[n]), "lit": len(NODES[n]) >= 3,
                    "offset": round(rng.uniform(0, 40), 2)} for n in NODE_LIST],
@@ -1228,6 +1433,8 @@ if KORFEZ:
         "flat": rect3(KL.KCR),
         "bounds": [X0 - SW, -(Y1 + SW), X1 + SW, -(Y0 - SW)],
         "center": t3(KL.CENTER),
+        "mosque": {"name": CAMI["name"], "p": t3(CAMI["c"]), "rect": rect3(CAMI["block"])},
+        "kiosks": [{"name": k_["name"], "p": t3(k_["p"])} for k_ in KIOSKS],
     }
     with open(os.path.join(lib.ASSETS, "korfez.json"), "w") as f:
         json.dump(kj, f, separators=(",", ":"))
@@ -1299,6 +1506,48 @@ def island_s(x, y):
     return (1 - rho) * (rx if abs(u) > abs(v) else ry)
 
 
+# ---- Padrosia kasabaları (yerleşim): çarşı caddesi kapıdan (gate) meydana (c) düz iner ----
+# plat: (x, y, r) düzlenen kasaba zemini; z verilmezse doğal arazinin ortalaması
+TOWN_DEFS = [
+    {"name": "Yeşilova", "sub": "Ova kasabası", "start": (CR[0], -70.0), "ctrl": [(-418, -71), (-446, -80)],
+     "gate": (-476, -92), "c": (-604, -114), "plat": (-565, -106, 110), "z": 2.4},
+    {"name": "Çamlıca", "sub": "Dağ kasabası", "parent": "Körfez Yolu", "at": (650, -76),
+     "ctrl": [(653, -24), (648, 50), (636, 122)], "gate": (630, 172), "c": (620, 302), "plat": (624, 250, 110), "z": 22.0},
+    {"name": "Kumburnu", "sub": "Sahil kasabası", "start": (1380.0, KCR[1]),
+     "ctrl": [(1384, -312), (1396, -348), (1416, -378)], "gate": (1438, -402), "c": (1500, -518),
+     "plat": (1475, -470, 110), "z": 3.2},
+]
+TOWN_FADE = 70.0
+
+
+def _town_z(T):
+    if "z" in T:
+        return T["z"]
+    px, py, r = T["plat"]
+    hs = [terrain_nat(px + dx, py + dy) for dx in range(-int(r), int(r) + 1, 20) for dy in range(-int(r), int(r) + 1, 20)
+          if dx * dx + dy * dy <= r * r]
+    return max(WATER_Z + 3.0, round(sum(hs) / len(hs), 1))
+
+
+
+
+def town_plat(x, y, n):
+    """Kasaba düzlüğü: içi pz, TOWN_FADE boyunca doğal araziye döner; şehir kenarında söner."""
+    for T in TOWN_DEFS:
+        px, py, r = T["plat"]
+        d = math.hypot(x - px, y - py) - r
+        if d >= TOWN_FADE:
+            continue
+        w = 1 - smoothstep(0, TOWN_FADE, d)
+        w *= smoothstep(4, 60, rect_dist(x, y, CR)) * smoothstep(4, 60, rect_dist(x, y, KCR))
+        n = n + (T["pz"] - n) * w
+    return n
+
+
+def in_town(x, y, m=0.0):
+    return any(math.hypot(x - T["plat"][0], y - T["plat"][1]) < T["plat"][2] + m for T in TOWN_DEFS)
+
+
 def terrain_altay(x, y, d):
     n = mnoise.fractal(V((x / 520, y / 520, 0.3)), 0.55, 2.1, 5)
     ridge = 1 - abs(mnoise.noise(V((x / 280, y / 280, 1.7))))
@@ -1345,6 +1594,15 @@ def hill_h(x, y):
 
 
 def ground_nat(x, y):
+    return town_plat(x, y, _ground_nat0(x, y))
+
+
+for _T in TOWN_DEFS:  # kasaba düzlük yükseklikleri (terrain_altay tanımlandıktan sonra)
+    _T["pz"] = _town_z(_T)
+    print("KASABA ZEMIN", _T["name"], _T["pz"])
+
+
+def _ground_nat0(x, y):
     n = terrain_nat(x, y)
     if rect_dist(x, y, CR) <= 0.5 or any(rect_dist(x, y, P) <= 1.0 for P in PLAZAS):
         return n
@@ -1516,6 +1774,63 @@ RIBBONS.append({"name": "Körfez Yolu", "pts": [V((p_.x, p_.y, z)) for p_, z in 
                 "surf": ["asphalt"] * len(kp), "cap": (0, 0), "kind": "hill", "shelf": 12.0, "fade": 26.0})
 print("KORFEZ YOLU", round(ks_[-1]), "m, zirve", round(max(kz), 1), "m")
 
+# ---- Kasabalar: şehirden (ya da Körfez Yolu'ndan) gelen yol, kapıdan meydana Arnavut kaldırımlı çarşı caddesi ----
+TOWNS = []
+TOWN_R = 26.0
+
+
+def town_road(T):
+    if "parent" in T:
+        P_ = next(R for R in RIBBONS if R["name"] == T["parent"])
+        k = min(range(len(P_["pts"])), key=lambda i: (P_["pts"][i].x - T["at"][0]) ** 2 + (P_["pts"][i].y - T["at"][1]) ** 2)
+        q = P_["pts"][k]
+        start, z0 = (q.x, q.y), q.z
+        JUNCTIONS.append((V((q.x, q.y, 0)), P_["hw"] + 4.0 + 6.0))
+    else:
+        start, z0 = T["start"], 0.0
+    G, C = V((*T["gate"], 0)), V((*T["c"], 0))
+    L_ = (C - G).length
+    e = (C - G).normalized()
+    street = [(G + e * (L_ * k / 8)).to_tuple()[:2] for k in range(9)]
+    pts = path_pts([start] + T["ctrl"] + street)
+    ss = cum_len(pts)
+    cz = T["pz"]
+    zs = [z0 + (cz - z0) * smoothstep(0, ss[-1], s_) for s_ in ss]
+    nat = [max(WATER_Z + 2.0, ground_nat(p_.x, p_.y)) for p_ in pts]
+    zs = [a * 0.5 + b * 0.5 for a, b in zip(zs, nat)]
+    zs[0], zs[-1] = z0, cz
+    zs = grade_limit(zs, ss, 0.075)
+    zs[0], zs[-1] = z0, cz
+    zs = grade_limit(zs, ss, 0.08)
+    zs[0] = z0
+    s_gate = ss[-1] - L_
+    surf = ["cobble" if s_ >= s_gate - 2 else "asphalt" for s_ in ss]
+    R = {"name": f"{T['name']} Yolu", "pts": [V((p_.x, p_.y, z)) for p_, z in zip(pts, zs)], "hw": 5.0,
+         "surf": surf, "cap": (0, 0), "kind": "town", "shelf": 8.0, "fade": 20.0}
+    RIBBONS.append(R)
+    c = V((C.x, C.y, zs[-1]))
+    # giriş tabelası: kapıdan 10 m önce, gidiş yönünün sağında
+    ks = max(1, min(range(len(pts)), key=lambda i: abs(ss[i] - (s_gate - 10))))
+    tv = (pts[min(ks + 1, len(pts) - 1)] - pts[ks - 1]).normalized()
+    rt = V((tv.y, -tv.x, 0))
+    sp = pts[ks] + rt * (5.0 + 1.8)
+    sign = [round(sp.x, 2), round(-sp.y, 2), round(zs[ks], 2), round(math.atan2(-tv.x, tv.y), 4)]
+    PADS.append({"name": T["name"], "c": c, "r": TOWN_R, "island": 0, "kind": "town", "sign": sign})
+    T.update({"ribbon": R, "s_gate": s_gate, "e": e, "G": G, "C": c, "len": L_})
+    TOWNS.append(T)
+    print("KASABA YOL", T["name"], round(ss[-1]), "m, meydan z", round(cz, 1))
+
+
+for _T in TOWN_DEFS:
+    town_road(_T)
+
+# ---- Körfez sahili: kordondan denize uzanan ahşap iskele (motorla girilebilir) ----
+BEACH_Y0, BEACH_Y1 = KL.BLVD_Y - 250.0, KL.BLVD_Y + 245.0  # kumsalın düz kıyı boyunca uzandığı aralık
+KPIER_Y = KL.BLVD_Y - 95.0
+_kp = [V((KCR[2] + k * 2.0, KPIER_Y, 0)) for k in range(0, 66)]
+RIBBONS.append({"name": "Körfez İskelesi", "pts": [V((p.x, p.y, 0.15 * min(1.0, k / 6))) for k, p in enumerate(_kp)],
+                "hw": 2.6, "surf": ["wood"] * len(_kp), "cap": (0, 1), "kind": "pier", "shelf": 0, "fade": 0, "from": 1})
+
 
 def in_junction(p):
     return any((V((p.x, p.y, 0)) - j).length < r for j, r in JUNCTIONS)
@@ -1652,7 +1967,7 @@ for j in range(len(AY) - 1):
         f.smooth = True
         d = rect_dist(cx, cy, CR)
         if (m is T_GRASS and 15 < d < 700 and slope < 0.6 and hm > WATER_Z + 2 and rect_dist(cx, cy, KCR) > 15
-                and not any(rect_dist(cx, cy, P) < 6 for P in PLAZAS) and road_clear(cx, cy, 7)):
+                and not any(rect_dist(cx, cy, P) < 6 for P in PLAZAS) and road_clear(cx, cy, 7) and not in_town(cx, cy, 12)):
             tree_spots.append((cx, cy, hm))
 rng2 = random.Random(5)
 rng2.shuffle(tree_spots)
@@ -1866,6 +2181,8 @@ def posts_and_rails(R, F, sgn, off, kind, skip):
 for (x0, y0, x1, y1), dy in EXIT_CORRS:
     if dy == "e":
         x0 = X1 + SW
+    elif dy == "w":
+        x1 = X0 - SW
     elif dy == 1:
         y0 = Y1 + SW
     else:
@@ -1951,6 +2268,15 @@ for R in RIBBONS:
             xprop.cyl(e + t * 0.1 - sd * hw + Z * z, e + t * 0.1 + sd * hw + Z * z, 0.03, m=RAIL, seg=6)
         for sg in (-1, 1):
             lamp(e + sd * (sg * (hw + 0.1)), e.z, sd * (-sg))
+    elif kind == "town":
+        for sg in (-1, 1):
+            posts_and_rails(R, F, sg, hw + 0.4, "guard",
+                            lambda p: city_skip(p) or R["surf"][pts.index(p)] == "cobble" or in_town(p.x, p.y, -8))
+        for i in range(10, len(pts), 24):
+            p = pts[i]
+            if not city_skip(p) and R["surf"][i] != "cobble":
+                sg = 1 if (i // 24) % 2 else -1
+                lamp(p + F[i][1] * (sg * (hw + 1.0)), p.z, F[i][1] * (-sg))
     else:
         for sg in (-1, 1):
             if kind in ("dirt", "village"):
@@ -2110,9 +2436,289 @@ def mosque(c, z, a):
     WALLS.append((mp.x - 1.3, mp.y - 1.3, mp.x + 1.3, mp.y + 1.3))
 
 
+
+# ---- Kasaba binaları: çarşı caddesinde dükkânlı evler, meydanda saat kulesi, cami, kahvehane ----
+rngT = random.Random(1923)
+CLOCK = mat("Clock_Face", (0.92, 0.9, 0.82), emit=(1, 0.95, 0.8), strength=0.6)
+SHOP_GLASS = mat("Shop_Glass", (0.12, 0.16, 0.2), emit=(1, 0.8, 0.5), strength=0.35, rough=0.15)
+AWN_C = [AWN_R, AWN_W, mat("Awning_Green", (0.08, 0.35, 0.16), rough=0.6), mat("Awning_Blue", (0.06, 0.2, 0.5), rough=0.6),
+         mat("Awning_Yellow", (0.75, 0.55, 0.05), rough=0.6)]
+TOWN_HOUSES = 0
+
+
+def town_house(hc, face, w, dd, fl, z, shop=False):
+    """Kırma çatılı ev; face: cephenin baktığı birim yön. shop: zemin katta vitrin + tente + tabela."""
+    global TOWN_HOUSES
+    d = -face
+    t = V((-d.y, d.x, 0))
+    rot = Matrix.Rotation(math.atan2(d.y, d.x) + math.pi / 2, 4, "Z")
+    base, top = z - 3.0, z + 3.0 * fl + 0.3
+    houses.box(V((hc.x, hc.y, (base + top) / 2)), (w, dd, top - base), rngT.choice(HOUSE_M), rot=rot)
+    ex = 0.5
+    cs = [hc + t * (sx * (w / 2 + ex)) + d * (sy * (dd / 2 + ex)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    rh = 2.0
+    m0, m1 = hc - t * max(0.3, w / 2 - dd / 2), hc + t * max(0.3, w / 2 - dd / 2)
+    vs = [(q.x, q.y, top) for q in cs] + [(m0.x, m0.y, top + rh), (m1.x, m1.y, top + rh)]
+    houses.poly(vs, [(0, 1, 5, 4), (1, 2, 5), (2, 3, 4, 5), (3, 0, 4)], ROOF_T)
+    f0 = 1 if shop else 0
+    if shop:
+        q = hc + face * (dd / 2 + 0.04)
+        houses.box(V((q.x, q.y, z + 1.4)), (w - 1.6, 0.08, 2.5), SHOP_GLASS, rot=rot)
+        aw = rngT.choice(AWN_C)
+        a_ = hc + face * (dd / 2 + 0.9)
+        houses.box(V((a_.x, a_.y, z + 3.0)), (w - 1.0, 1.8, 0.08), aw, rot=rot @ Matrix.Rotation(-0.3, 4, "X"))
+        if rngT.random() < 0.6:
+            s_ = hc + face * (dd / 2 + 0.12)
+            houses.box(V((s_.x, s_.y, z + 3.75)), (min(4.5, w - 2), 0.12, 0.7), rngT.choice(NEONS), rot=rot)
+    for f in range(f0, fl):
+        for u in ((-w / 4, w / 4) if w > 7 else (0,)):
+            q = hc + t * u + face * (dd / 2 + 0.03)
+            houses.box(V((q.x, q.y, z + 3 * f + 1.6)), (1.1, 0.08, 1.3), WIN_L if rngT.random() < 0.35 else WIN_D, rot=rot)
+        if f >= 1 and rngT.random() < 0.4:  # cumba / balkon
+            q = hc + face * (dd / 2 + 0.6)
+            houses.box(V((q.x, q.y, z + 3 * f + 0.2)), (w * 0.45, 1.2, 0.15), STONE_W, rot=rot)
+    if not shop:
+        q = hc + face * (dd / 2 + 0.03)
+        houses.box(V((q.x, q.y, z + 1.05)), (0.95, 0.08, 2.1), TRUNK, rot=rot)
+    # çarpışma: eksene yakın yönde tam kutu, çapraz yönde içteki kare
+    if abs(d.x) > 0.93 or abs(d.y) > 0.93:
+        hx, hy = (dd / 2, w / 2) if abs(d.x) > abs(d.y) else (w / 2, dd / 2)
+    else:
+        hx = hy = min(w, dd) * 0.35
+    WALLS.append((hc.x - hx, hc.y - hy, hc.x + hx, hc.y + hy))
+    TOWN_HOUSES += 1
+
+
+def clock_tower(c, z, face_a):
+    xprop.box(c + Z * (z + 0.4), (4.2, 4.2, 0.8), STONE_W)
+    xprop.box(c + Z * (z + 7.0), (3.0, 3.0, 13.0), STONE_W)
+    xprop.box(c + Z * (z + 13.7), (3.6, 3.6, 0.4), STONE_W)
+    for k in range(4):
+        a = face_a + k * math.pi / 2
+        d = V((math.cos(a), math.sin(a), 0))
+        q = c + d * 1.52 + Z * (z + 11.6)
+        rot = Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "Y")
+        xprop.cyl(q - d * 0.04, q + d * 0.06, 1.0, m=CLOCK, seg=20)
+        sd = V((-d.y, d.x, 0))
+        xprop.cyl(q + d * 0.08, q + d * 0.08 + Z * 0.75, 0.05, m=TRUNK, seg=4)  # yelkovan (12)
+        xprop.cyl(q + d * 0.08, q + d * 0.08 + sd * 0.5 - Z * 0.1, 0.06, m=TRUNK, seg=4)  # akrep
+    xprop.cyl(c + Z * (z + 13.9), c + Z * (z + 17.2), 2.5, 0.05, m=ROOF_T, seg=4)  # piramit çatı
+    xprop.sphere(c + Z * (z + 17.25), 0.16, GOLD, seg=8, rings=6)
+    WALLS.append((c.x - 2.2, c.y - 2.2, c.x + 2.2, c.y + 2.2))
+
+
+def town_build(P):
+    T = next(T_ for T_ in TOWNS if T_["name"] == P["name"])
+    c, r, z = V((P["c"].x, P["c"].y, 0)), P["r"], P["c"].z
+    e = T["e"]
+    disc(xroad, c, r, z + 0.03, COBBLE)
+    ma = math.atan2(e.y, e.x)  # meydanın caddeye karşı yanı: cami
+    opens = pad_openings(P)
+    blocked = lambda a, m=0.0: any(abs(math.atan2(math.sin(a - oa), math.cos(a - oa))) < ow + m for oa, ow in opens)
+    ang = lambda a, b: abs(math.atan2(math.sin(a - b), math.cos(a - b)))
+    clock_tower(c, z, ma)
+    mosque(c + V((math.cos(ma), math.sin(ma), 0)) * (r + 17), z, ma + math.pi)
+    # meydan ağaçları, banklar ve lambalar
+    for k in range(8):
+        a = 2 * math.pi * (k + 0.5) / 8
+        if blocked(a, 0.25) or ang(a, ma) < 0.35:
+            continue
+        d = V((math.cos(a), math.sin(a), 0))
+        if k % 2:
+            q = c + d * (r - 4.0)
+            tree(q.x, q.y, rngT.uniform(1.4, 1.8), z, rngT)
+        else:
+            lamp(c + d * (r - 1.0), z, -d)
+            bp = c + d * (r - 6.0)
+            brot = Matrix.Rotation(a, 4, "Z")
+            xprop.box(bp + Z * (z + 0.45), (0.45, 2.0, 0.08), BENCH, rot=brot)
+            xprop.box(bp + Z * (z + 0.75) + d * 0.22, (0.06, 2.0, 0.35), BENCH, rot=brot)
+    # meydanı çevreleyen dükkânlı evler (cadde ve cami yanı boş)
+    for k in range(16):
+        a = 2 * math.pi * k / 16
+        if blocked(a, 0.3) or ang(a, ma) < 0.55:
+            continue
+        d = V((math.cos(a), math.sin(a), 0))
+        hc = c + d * (r + 8.5)
+        town_house(hc, -d, rngT.uniform(8.5, 10), rngT.uniform(8, 9.5), rngT.choice((2, 2, 3)), z, shop=True)
+    # çarşı caddesi: iki yanda dükkânlı evler, kaldırım ve lambalar
+    R = T["ribbon"]
+    pts, F = R["pts"], R["frames"]
+    ss = cum_len(pts)
+    s0, s1 = T["s_gate"] + 6, ss[-1] - r - 6
+    hw = R["hw"]
+    s_ = s0
+    n_lamp = 0
+    while s_ < s1:
+        i = min(range(len(pts)), key=lambda k: abs(ss[k] - s_))
+        p, (tv, sd) = pts[i], F[i]
+        for sg in (-1, 1):
+            side = sd * sg
+            w = rngT.uniform(9.5, 11.0)
+            dd = rngT.uniform(8.5, 10)
+            hc = p + side * (hw + 2.8 + dd / 2)
+            hc.z = 0
+            town_house(hc, -side, w, dd, rngT.choice((2, 2, 3)), p.z, shop=rngT.random() < 0.8)
+            # kaldırım şeridi (yol kenarından cepheye)
+            k_ = p + side * (hw + 1.4)
+            xprop.box(V((k_.x, k_.y, p.z + 0.08)), (12.0, 2.8, 0.16), PAVE,
+                      rot=Matrix.Rotation(math.atan2(tv.y, tv.x), 4, "Z"))
+            if n_lamp % 2 == 0:
+                lamp(p + side * (hw + 0.7), p.z + 0.16, -side)
+        n_lamp += 1
+        s_ += 12.0
+    # arka sokaklarda dağınık evler (kasaba düzlüğünün içinde)
+    px, py, pr = T["plat"]
+    placed = []
+    for _ in range(90):
+        if len(placed) >= 14:
+            break
+        a = rngT.uniform(0, 2 * math.pi)
+        q = V((px + math.cos(a) * rngT.uniform(20, pr - 8), py + math.sin(a) * rngT.uniform(20, pr - 8), 0))
+        if not road_clear(q.x, q.y, 17) or (q - c).length < r + 34 or any((q - o).length < 15 for o in placed):
+            continue
+        if (q - (c + V((math.cos(ma), math.sin(ma), 0)) * (r + 17))).length < 16:
+            continue  # cami
+        placed.append(q)
+        face = (c - q).normalized()
+        town_house(q, face, rngT.uniform(7, 9), rngT.uniform(6, 7.5), rngT.choice((1, 2, 2)), terrain_h(q.x, q.y), shop=False)
+    for _ in range(14):  # bahçe ağaçları
+        a = rngT.uniform(0, 2 * math.pi)
+        q = V((px + math.cos(a) * rngT.uniform(15, pr + 20), py + math.sin(a) * rngT.uniform(15, pr + 20), 0))
+        if road_clear(q.x, q.y, 6) and all((q - o).length > 7 for o in placed) and (q - c).length > r + 28:
+            tree(q.x, q.y, rngT.uniform(1.0, 1.5), terrain_h(q.x, q.y) - 0.2, rngT)
+    P["kiosk"] = c + V((math.cos(ma + math.pi / 2), math.sin(ma + math.pi / 2), 0)) * (r - 5)
+    T["mosque"] = c + V((math.cos(ma), math.sin(ma), 0)) * (r + 17)
+    print("KASABA", T["name"], "EV", TOWN_HOUSES, "Z", round(z, 1))
+
+
+# ---- Körfez plajı: şemsiyeler, şezlonglar, güneşlenenler, cankurtaran kulesi, voleybol filesi, deniz feneri ----
+rngB = random.Random(1950)
+SKIN = [mat(f"Skin_{i}", c, rough=0.6) for i, c in enumerate(((0.62, 0.42, 0.3), (0.45, 0.3, 0.2), (0.7, 0.52, 0.4)))]
+TOWEL = [mat(f"Towel_{i}", c, rough=0.9) for i, c in enumerate(((0.85, 0.2, 0.25), (0.1, 0.45, 0.75), (0.95, 0.75, 0.1),
+                                                                  (0.2, 0.65, 0.45), (0.9, 0.9, 0.88)))]
+LIFE_R = mat("Lifeguard_Red", (0.75, 0.08, 0.06), rough=0.6)
+LH_W = mat("Lighthouse_White", (0.88, 0.87, 0.84), rough=0.6)
+LH_GLASS = mat("Lighthouse_Lamp", (1, 0.9, 0.6), emit=(1, 0.85, 0.5), strength=4.0)
+BEACH = {"umbrellas": [], "people": 0}
+
+
+def sand_x(y):
+    """Kumsalın kuru şeridi: düzlüğün kenarından suya kadar (x0, x1)"""
+    x0 = KCR[2] + 3.0
+    x = x0
+    while x < KCR[2] + 80 and terrain_h(x, y) > WATER_Z + 1.0:
+        x += 1.0
+    return x0, x
+
+
+def beach_build():
+    y = BEACH_Y0 + 6
+    while y < BEACH_Y1 - 6:
+        if abs(y - KPIER_Y) < 9 or abs(y - (KL.BLVD_Y + 40)) < 12 or abs(y - (KL.BLVD_Y + 150)) < 12:
+            y += 10
+            continue
+        x0, x1 = sand_x(y)
+        if x1 - x0 < 9:
+            y += 10
+            continue
+        for row, fx in enumerate((0.32, 0.68)):
+            x = x0 + (x1 - x0) * fx + rngB.uniform(-1, 1)
+            yy = y + (row * 4.5) + rngB.uniform(-1, 1)
+            z = terrain_h(x, yy) + 0.02
+            col = rngB.choice(AWN_C)
+            xprop.cyl((x, yy, z - 0.3), (x, yy, z + 2.3), 0.04, m=POLE, seg=6)
+            xprop.cyl((x, yy, z + 2.05), (x, yy, z + 2.6), 1.45, 0.06, m=col, seg=10)
+            BEACH["umbrellas"].append((x, yy))
+            for sx in (-0.75, 0.75):  # iki şezlong: başı karaya
+                bx = x + 0.6
+                xprop.box((bx, yy + sx, z + 0.32), (1.9, 0.62, 0.06), AWN_W)
+                xprop.box((bx - 0.98, yy + sx, z + 0.5), (0.35, 0.62, 0.06), AWN_W,
+                          rot=Matrix.Rotation(0.6, 4, "Y"))
+                for lx in (-0.8, 0.8):
+                    xprop.cyl((bx + lx, yy + sx, z), (bx + lx, yy + sx, z + 0.3), 0.025, m=RAIL, seg=4)
+                if rngB.random() < 0.45:  # şezlongda güneşlenen
+                    sk = rngB.choice(SKIN)
+                    xprop.cyl((bx - 0.75, yy + sx, z + 0.48), (bx + 0.45, yy + sx, z + 0.43), 0.17, 0.12, m=sk, seg=8)
+                    xprop.box((bx - 0.25, yy + sx, z + 0.45), (0.45, 0.36, 0.14), rngB.choice(TOWEL))  # mayo
+                    xprop.sphere((bx - 0.98, yy + sx, z + 0.66), 0.12, sk, seg=8, rings=6)
+                    xprop.cyl((bx + 0.45, yy + sx - 0.07, z + 0.42), (bx + 0.95, yy + sx - 0.07, z + 0.4), 0.05, m=sk, seg=6)
+                    xprop.cyl((bx + 0.45, yy + sx + 0.07, z + 0.42), (bx + 0.95, yy + sx + 0.07, z + 0.4), 0.05, m=sk, seg=6)
+                    BEACH["people"] += 1
+            if rngB.random() < 0.35:  # kumda havlu üstünde
+                tx, ty = x + rngB.uniform(2.5, 4), yy + rngB.uniform(-2, 2)
+                tz = terrain_h(tx, ty) + 0.02
+                xprop.box((tx, ty, tz + 0.01), (1.8, 0.9, 0.02), rngB.choice(TOWEL))
+                sk = rngB.choice(SKIN)
+                xprop.cyl((tx - 0.6, ty, tz + 0.13), (tx + 0.4, ty, tz + 0.12), 0.16, 0.12, m=sk, seg=8)
+                xprop.sphere((tx - 0.8, ty, tz + 0.14), 0.12, sk, seg=8, rings=6)
+                BEACH["people"] += 1
+        y += rngB.uniform(9.5, 12)
+    # cankurtaran kulesi
+    ly = KL.BLVD_Y + 40
+    x0, x1 = sand_x(ly)
+    lx = (x0 + x1) / 2
+    lz = terrain_h(lx, ly)
+    for sx in (-0.9, 0.9):
+        for sy in (-0.9, 0.9):
+            xprop.cyl((lx + sx, ly + sy, lz - 0.3), (lx + sx * 0.8, ly + sy * 0.8, lz + 2.6), 0.07, m=BENCH, seg=6)
+    xprop.box((lx, ly, lz + 2.65), (2.4, 2.4, 0.12), BENCH)
+    xprop.box((lx, ly, lz + 3.5), (1.9, 1.9, 1.6), AWN_W)
+    xprop.box((lx, ly, lz + 3.5), (1.94, 1.94, 0.35), LIFE_R)
+    xprop.box((lx, ly, lz + 4.4), (2.5, 2.5, 0.15), LIFE_R)
+    xprop.cyl((lx + 1.2, ly - 1.0, lz + 4.4), (lx + 1.2, ly - 1.0, lz + 6.4), 0.03, m=POLE, seg=4)
+    xprop.box((lx + 1.2, ly - 0.6, lz + 6.1), (0.02, 0.7, 0.45), LIFE_R)  # bayrak
+    for k in range(6):  # merdiven
+        xprop.box((lx - 1.6 + k * 0.02, ly, lz + 0.3 + k * 0.42), (0.5, 0.9, 0.05), BENCH)
+    # voleybol filesi
+    vy = KL.BLVD_Y + 150
+    x0, x1 = sand_x(vy)
+    vx = (x0 + x1) / 2
+    vz = terrain_h(vx, vy)
+    for sy in (-4.6, 4.6):
+        xprop.cyl((vx, vy + sy, vz - 0.3), (vx, vy + sy, vz + 2.5), 0.05, m=POLE, seg=6)
+    xprop.box((vx, vy, vz + 2.1), (0.02, 9.2, 0.9), CHECK_B)
+    xprop.box((vx, vy, vz + 2.55), (0.04, 9.2, 0.06), AWN_W)
+    xprop.sphere((vx + 2.5, vy + 1.5, vz + 0.12), 0.11, AWN_W, seg=8, rings=6)
+    # deniz feneri: koyun kuzey burnunda, kıyının hemen gerisinde
+    best = None
+    for fy in range(int(BEACH_Y1 + 70), int(BEACH_Y1 + 260), 6):
+        x = KCR[2]
+        while x < KCR[2] + 400 and terrain_h(x + 1, fy) > 1.2:
+            x += 1.0
+        if best is None or x > best[0]:
+            best = (x, fy)
+    fx, fy = best[0] - 9.0, best[1]
+    fz = terrain_h(fx, fy)
+    F_ = V((fx, fy, 0))
+    xprop.cyl(F_ + Z * (fz - 1.0), F_ + Z * (fz + 1.2), 4.2, m=STONE_W, seg=16)
+    xprop.cyl(F_ + Z * (fz + 1.2), F_ + Z * (fz + 21.0), 2.6, 1.7, m=LH_W, seg=20)
+    for k in range(3):  # kırmızı kuşaklar
+        z_ = fz + 4.0 + k * 5.8
+        rr = 2.6 - (z_ - fz - 1.2) / 19.8 * 0.9
+        xprop.cyl(F_ + Z * z_, F_ + Z * (z_ + 1.8), rr + 0.03, rr - 0.05, m=LIFE_R, seg=20)
+    xprop.cyl(F_ + Z * (fz + 21.0), F_ + Z * (fz + 21.3), 2.4, m=CONC, seg=20)  # balkon
+    for k in range(16):
+        a = 2 * math.pi * k / 16
+        q = F_ + V((math.cos(a), math.sin(a), 0)) * 2.3
+        xprop.cyl(q + Z * (fz + 21.3), q + Z * (fz + 22.3), 0.03, m=RAIL, seg=4)
+    xprop.cyl(F_ + Z * (fz + 21.3), F_ + Z * (fz + 23.6), 1.25, m=LH_GLASS, seg=12)  # fener odası
+    xprop.cyl(F_ + Z * (fz + 23.6), F_ + Z * (fz + 25.0), 1.5, 0.15, m=LIFE_R, seg=12)
+    xprop.sphere(F_ + Z * (fz + 25.1), 0.18, GOLD, seg=8, rings=6)
+    WALLS.append((fx - 4.2, fy - 4.2, fx + 4.2, fy + 4.2))
+    BEACH["lighthouse"] = (fx, fy, fz + 22.45)
+    print("PLAJ semsiye", len(BEACH["umbrellas"]), "insan", BEACH["people"], "FENER", round(fx), round(fy), round(fz, 1))
+
+
+beach_build()
+
+
 SUMMIT_KIOSK = None
 for P in PADS:
     c, r, z = V((P["c"].x, P["c"].y, 0)), P["r"], P["c"].z  # c düzlemde; yükseklik z ile eklenir
+    if P["kind"] == "town":
+        town_build(P)
+        continue
     if P["kind"] == "village":
         ma = pad_openings(P)[0][0] + math.pi if P["name"] == "Pınarbaşı" else None
         nh = village_square(P, ma)
@@ -2392,6 +2998,7 @@ grass.build("Grass", parent=root, weighted=False)
 lotb.build("Lots", parent=root, weighted=False)
 bld.build("Buildings", parent=root, weighted=False)
 trees.build("Trees", parent=root, weighted=False)
+camib.build("Mosque", parent=root, weighted=False)
 neon.build("Neon", parent=root, weighted=False)
 lamps.build("Streetlights", parent=root, weighted=False)
 poles.build("Signals", parent=root, weighted=False)
@@ -2550,7 +3157,9 @@ city = {
         (RALLY_C[0] - 5.2, RALLY_C[1] + 1.4, RALLY_C[0] + 5.2, RALLY_C[1] + 7.2),
     ])],
     "roads": [{"a": t3(edge_nodes(e)[0]), "b": t3(edge_nodes(e)[1]),
-               "hw": BV_HW if is_blvd(e[0], e[1]) else ST_HW, "boulevard": is_blvd(e[0], e[1])} for e in EDGES],
+               "hw": BV_HW if is_blvd(e[0], e[1]) else ST_HW, "boulevard": is_blvd(e[0], e[1])} for e in EDGES]
+    # batı çıkışı: kavşaktan Yeşilova Yolu'nun başına (yol bulucu)
+    + [{"a": t3((-320, -70)), "b": t3((CR[0], -70)), "hw": ST_HW, "boulevard": False}],
     "segs": segs_json,
     "nodes": [{"id": NODE_ID[n], "p": t3(n), "approaches": sorted(NODES[n]), "lit": len(NODES[n]) >= 3,
                "offset": round(rng.uniform(0, 40), 2)} for n in NODE_LIST],
@@ -2627,6 +3236,16 @@ city = {
     "villages": [{"name": P["name"], "c": t3(P["c"]), "r": P["r"], "y": round(P["c"].z, 3),
                   "kiosk": t3(P["kiosk"]), "sign": P.get("sign")} for P in PADS if P["kind"] == "village"],
     "terrain": terrain_json,
+    # Körfez plajı: şemsiyeler, deniz feneri (x, z, lamba yüksekliği), kumsal aralığı, iskele
+    "beach": {"umbrellas": [t3(u) for u in BEACH["umbrellas"]],
+              "lighthouse": [round(BEACH["lighthouse"][0], 2), round(-BEACH["lighthouse"][1], 2), round(BEACH["lighthouse"][2], 2)],
+              "shore": round(KCR[2], 1), "z0": round(-BEACH_Y1, 1), "z1": round(-BEACH_Y0, 1), "pier": "Körfez İskelesi"},
+    # Kasabalar: meydan, çarşı caddesi (kapı -> meydan), cami, giriş tabelası
+    "towns": [{"name": T["name"], "sub": T["sub"], "c": t3(T["C"]), "r": TOWN_R, "y": round(T["C"].z, 3),
+               "gate": t3(T["G"]), "mosque": t3(T["mosque"]), "sign": next(P["sign"] for P in PADS if P["name"] == T["name"]),
+               "kiosk": t3(next(P["kiosk"] for P in PADS if P["name"] == T["name"])),
+               "plat": [round(T["plat"][0], 1), round(-T["plat"][1], 1), T["plat"][2]]} for T in TOWNS],
+    "mosque": {"name": CAMI["name"], "p": t3(CAMI["c"]), "rect": rect3(CAMI["block"])},
     # İkinci şehir: web korfez.json'u bu bilgiyle yükleyip birleştirir
     "korfez": {"name": KL.NAME, "flat": rect3(KCR), "center": t3(KL.CENTER),
                "link": {"a": t3(KL.ALTAY_EXIT), "b": t3((CR[2], KL.ALTAY_EXIT[1]))},

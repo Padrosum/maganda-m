@@ -42,6 +42,20 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   - 5 polis noktası, yol kenarında park hâlinde ekip otosu. Önünden sınırın
     30 km/s üstünde geçen aranır.
   - İkisi de haritada ve küçük haritada simgeyle görünür.
+- **Camiler** (`city.py` `cami_build`): her şehirde bir külliye. Altay Merkez
+  Camii dört, Körfez Sahil Camii iki minareli. Avlu duvarı, taç kapı, son cemaat
+  yeri, kasnaklı kubbe, şerefeleri gece yanan minareler, şadırvan ve çınarlar.
+- **Kasabalar** (`city.py` `TOWN_DEFS`): Yeşilova (batı ova kasabası, Altay'ın
+  batı çıkışından), Çamlıca (Körfez Yolu'nun kuzeyinde dağ kasabası) ve
+  Kumburnu (Körfez'in güney çıkışından sahil kasabası). Her birinde düz bir
+  yayla, arnavut kaldırımlı meydan, saat kulesi, küçük cami, dükkânlı çarşı
+  sokağı, tenteli evler ve kendi tabelası var. Haritada mor künyeyle görünürler.
+- **Körfez sahili**: kumsalda şemsiyeler, şezlonglar, güneşlenenler, cankurtaran
+  kulesi ve voleybol filesi; Körfez İskelesi (motorla çıkılır) ve ona bağlı
+  kayık, sandal, yat ve yelkenliler; koyda demirli tekneler, açıkta tur atan
+  feribot (`web/src/harbor.js`); kuzey burnunda gece dönen ışığıyla fener;
+  kordonda büfeler (mısır, dondurma, simit, balık-ekmek, çay ocağı), lambalar
+  ve denize bakan banklar.
 - **Harita**: Padrosia'nın kabartması tek seferde tuvale çizilir: deniz derinliği,
   kıyı köpüğü, kıyıdan 180 m'deki kara suları çizgisi, yükseklik renkleri ve
   eş yükselti eğrileri. Üstünde şehir sınırları, şehir künyeleri, deniz adları,
@@ -201,8 +215,15 @@ Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
   "Miyav!", "Pıhh!"), sokak köpekleri (hızlı geçen motoru havlayarak
   kovalar, yetişemeyince evine döner), teraslarda güvercin sürüleri
   (yaklaşınca ya da kornada havalanıp tur atar, sonra konar), gölde
-  ördekler, yaylada koyun sürüsü ve Kangal. Sesleri sentezlenir. Tür başına
-  tek InstancedMesh. `?noanimals=1` kapatır.
+  ördekler, yaylada koyun sürüsü ve Kangal, kasaba meydanlarında ve cami
+  avlularında güvercinler, Körfez sahilinde martılar (süzülür, kumsala ve
+  iskeleye konar, motor yaklaşınca havalanır). Sesleri sentezlenir.
+  Eklemli gövde: gövde, kafa, kuyruk, bacak ve kanat ayrı InstancedMesh
+  parçaları. Adım evresi kat edilen yola bağlı (ayak kaymaz), yavaşta dört
+  vuruşlu yürüyüş, hızlıda dörtnal; yumuşak dönüş, irkilme, kafa motora bakar;
+  kedi ve köpek oturur ya da yatar, koyun ve keçi otlar, kuşlar gagalar, ördek
+  baş aşağı dalar, köpek sevinince kuyruk sallar; gövde yokuşa göre eğilir.
+  `?noanimals=1` kapatır.
 - **Kara Panter Tekel** (`blender/tekel.py`, `web/src/tekel.js`): başlangıç
   bulvarı kenarında 7/24 açık köşe tekel bayii; Blender'da üretilen 3B ışıklı
   tabela ve Kara Panter logosu (`web/assets/kara-panter.png`), raflar,
