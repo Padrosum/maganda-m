@@ -868,7 +868,7 @@ function updateRadarWarn() {
   el.hidden = !a;
   if (!a) return;
   el.querySelector("b").textContent = a.R.limit;
-  el.querySelector("small").textContent = `Radar ${Math.round(a.dist / 10) * 10} m`;
+  el.querySelector("small").textContent = `${Math.round(a.dist / 10) * 10} m`;
   el.classList.toggle("over", bike.speed * 3.6 > a.R.limit);
 }
 function playerState() {
