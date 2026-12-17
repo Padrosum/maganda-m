@@ -18,6 +18,7 @@ REMOVED = {("ns", 1290, -110, -20), ("ew", 70, 1020, 1110), ("ns", 1110, 70, 160
 ROUTE = [(1110, -110), (1380, -110), (1380, 70), (1110, 70)]
 CENTER = (1240.0, -20.0)  # yüksek binalar sahile yakın merkezde
 EXIT = (1020, -110)  # Körfez Yolu'nun girdiği batı kavşağı
+SOUTH_EXIT = (1380, -200)  # güney çıkışı: sahil yolu Kumburnu kasabasına
 
 ST_HW, OUTER = 5.0, 70
 X0, X1 = XS[0] - ST_HW, XS[-1] + ST_HW

@@ -40,6 +40,7 @@ import { view, pt, rect, onView, setFlip, askMotion, isIOS } from "./orient.js";
 import { Billboards, billboardSpots, teaSigns, statuePlaques, offroadSigns, townSigns, turkFlag, goldPlaques } from "./billboards.js";
 import { Crowd, Roach } from "./npcs.js";
 import { Animals } from "./animals.js";
+import { Harbor } from "./harbor.js";
 import { detailCity } from "./textures.js";
 import { Grass } from "./grass.js";
 import { Balconies } from "./balconies.js";
@@ -241,9 +242,9 @@ let currentId = byId[params.get("bike")] ? params.get("bike")
   : [lastRide, store.get("bike")].find((id) => byId[id] && !isLocked(byId[id], store)) || "zx6r";
 const KORFEZ = !params.has("nokorfez");
 const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf, hospitalGltf, korfezGltf, korfezData] = await Promise.all([
-  load("./assets/city.glb?v=20261221", true),
-  fetch("./assets/track.json?v=20261221").then((r) => r.json()),
-  fetch("./assets/city.json?v=20261221").then((r) => r.json()),
+  load("./assets/city.glb?v=20261223", true),
+  fetch("./assets/track.json?v=20261223").then((r) => r.json()),
+  fetch("./assets/city.json?v=20261223").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
@@ -253,8 +254,8 @@ const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyG
   load("./assets/cigkofte.glb?v=20261217", true),
   params.has("notrees") ? null : load("./assets/trees.glb?v=20261220", true),
   load("./assets/hospital.glb?v=20261219", true).catch((e) => { console.error(e); return null; }),
-  KORFEZ ? load("./assets/korfez.glb?v=20261221", true).catch((e) => { console.error(e); return null; }) : null,
-  KORFEZ ? fetch("./assets/korfez.json?v=20261221").then((r) => r.json()).catch((e) => { console.error(e); return null; }) : null,
+  KORFEZ ? load("./assets/korfez.glb?v=20261223", true).catch((e) => { console.error(e); return null; }) : null,
+  KORFEZ ? fetch("./assets/korfez.json?v=20261223").then((r) => r.json()).catch((e) => { console.error(e); return null; }) : null,
   loadBike(currentId, true),
 ]);
 // İkinci şehir Körfez (blender/korfez_layout.py): verisi Altay'ınkiyle birleşir, sahnesi şehir kökünün altına girer
@@ -274,6 +275,7 @@ function mergeCity(A, K) {
   // Körfez şubeleri (aynı dükkânlar) ve görev durakları
   A.korfezShops = Object.fromEntries(["tekel", "doner", "burger", "cigkofte"].map((k) => [k, K[k]]).filter(([, v]) => v));
   A.korfezPlaces = K.places || [];
+  A.korfezMosque = K.mosque || null;
   A.segSplit = sOff; // trafik: Körfez şeritleri ayrı doldurulur
   // Altay'ın doğu çıkışı: kavşaktan Körfez Yolu'nun başına (yol bulucu için)
   const L = A.korfez.link;
@@ -315,6 +317,7 @@ if (seaMesh) {
   const mb = cityData.map_bounds || [-2000, -2000, 2000, 2000];
   sea = new Sea(seaMesh, cityMap.ground, { water: cityData.terrain?.water ?? -2.6, box: [mb[0] - 500, mb[1] - 500, mb[2] + 500, mb[3] + 500], mobile });
 }
+const harbor = new Harbor(scene, cityData, cityMap.ground, { water: cityData.terrain?.water ?? -2.6, mobile }); // Körfez limanı, feribot, fener
 const KORFEZ_CARS = cityData.korfez && !params.has("notraffic") ? (mobile ? 20 : 35) : 0;
 const CAR_COUNT = params.has("notraffic") ? 0 : (+params.get("traffic") || (mobile ? 55 : 85)) + KORFEZ_CARS;
 const traffic = new Traffic(cityData, carsGltf, scene, CAR_COUNT,
@@ -364,6 +367,7 @@ if (cityData.korfez) {
 }
 // Köy giriş tabelaları ve şehir merkezindeki altın motor heykelinin plaketi
 for (const v of cityData.villages || []) if (v.sign) townSigns(scene, [{ x: v.sign[0], z: v.sign[1], y: v.sign[2], yaw: v.sign[3] }], v.name.toLocaleUpperCase("tr"), "Köyü · Altay");
+for (const t of cityData.towns || []) if (t.sign) townSigns(scene, [{ x: t.sign[0], z: t.sign[1], y: t.sign[2], yaw: t.sign[3] }], t.name.toLocaleUpperCase("tr"), `${t.sub} · Hoş geldiniz`);
 goldPlaques(scene, cityData.gold_statue);
 // Açık arazi girişleri: tepe yolunun başı ve Dağ Terası'nın yanı (şehre bakar)
 offroadSigns(scene, cityMap.ground.offroad.flatMap((r) => [[r[0] + 520, r[1] + 9], [r[0] + 270, r[1] + 32]])
@@ -822,7 +826,7 @@ function iconTexture(P, target) {
 }
 const POIS = makePois(cityMap);
 const pinMats = {};
-for (const kind of ["wash", "view", "shop", "doner", "burger", "cigkofte", "statue", "offroad", "rally", "village", "hill", "hospital"]) {
+for (const kind of new Set(["wash", "view", "shop", "doner", "burger", "cigkofte", "statue", "offroad", "rally", "village", "hill", "hospital", ...POIS.map((P) => P.kind)])) {
   const P = { kind };
   pinMats[kind] = new THREE.SpriteMaterial({ map: iconTexture(P, false), sizeAttenuation: false, depthWrite: false });
   pinMats[kind + "T"] = new THREE.SpriteMaterial({ map: iconTexture(P, true), sizeAttenuation: false, depthWrite: false });
@@ -835,7 +839,7 @@ onShopLogo(() => {
 });
 const pins = POIS.map((P) => {
   const sp = new THREE.Sprite(pinMats[P.kind]);
-  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" || P.kind === "doner" || P.kind === "burger" || P.kind === "cigkofte" ? 6.8 : P.kind === "statue" ? 9 : P.kind === "rally" ? 7.2 : P.kind === "hospital" ? 16 : P.kind === "offroad" ? 7 : 5), P.center[1]);
+  sp.position.set(P.center[0], (P.y || 0) + (P.kind === "wash" ? 6.2 : P.kind === "shop" || P.kind === "doner" || P.kind === "burger" || P.kind === "cigkofte" ? 6.8 : P.kind === "statue" ? 9 : P.kind === "rally" ? 7.2 : P.kind === "hospital" ? 16 : P.kind === "offroad" ? 7 : P.kind === "mosque" ? 30 : P.kind === "fener" ? 34 : P.kind === "kasaba" ? 14 : 5), P.center[1]);
   sp.scale.setScalar(0.045);
   sp.renderOrder = 5;
   scene.add(sp);
@@ -1019,6 +1023,10 @@ function checkPois() {
     else if (P.kind === "rally") toast(P.name, hit ? "Vardın! Başkan Adrian kürsüde" : "Başkan Adrian konuşuyor");
     else if (P.kind === "hospital") toast(P.name, hit ? "Vardın! Acil servis saçağın sağında" : "Acil servis · 7/24 · 112");
     else if (P.kind === "village") toast(P.name, hit ? "Vardın. Köy meydanı" : "Altay köyü");
+    else if (P.kind === "kasaba") toast(P.name, hit ? "Vardın. Saat kulesinin önü" : P.sub);
+    else if (P.kind === "mosque") toast(P.name, hit ? "Vardın. Avluya yan kapılardan girilir" : P.sub);
+    else if (P.kind === "fener") toast(P.name, hit ? "Vardın. Gece ışığı koyu tarar" : P.sub);
+    else if (P.kind === "beach") toast(P.name, hit ? "Vardın. İskeleye motorla çıkabilirsin" : P.sub);
     else if (P.kind === "hill") toast(P.name, "Tepe Yolu başlangıcı · Geçersen kronometre başlar");
     else toast(P.name, hit ? "Vardın. Manzaranın tadını çıkar" : "Seyir terası");
   }
@@ -2640,6 +2648,7 @@ renderer.setAnimationLoop((now) => {
     const su = sky.material.uniforms;
     sea.update(now / 1000, { sunDir: weather.sunDir, top: su?.top?.value, horizon: su?.horizon?.value, sunColor: sun.color, sunInt: sun.intensity, night: weather.night });
   }
+  harbor.update(dt, { night: weather.night, camera });
   if (camera.position.y > 20) flagWave(now / 1000); // yalnız tepeye yakınken dalgalandır
   if (grass) {
     if (mode === "walk") grassPush.set(walk.pos.x, walk.gy ?? 0, walk.pos.z);
@@ -2707,7 +2716,7 @@ window.pmg = {
   get bike() { return bike; }, get mode() { return mode; }, track, scene, renderer, camera, input,
   ray: (x, z) => { const rc = new THREE.Raycaster(new THREE.Vector3(x, 200, z), new THREE.Vector3(0, -1, 0)); rc.camera = camera; return rc; },
   tp: (x, z, yaw = 0) => { ragdoll.stop(); $("crash-prompt").hidden = true; bike.place(x, z, yaw); followGround(0); placeCamera(0, true); },
-  freeCam, placeCamera, fx, grass, balconies, trees, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get ambulance() { return ambulance; }, get police() { return police; }, get checkpoints() { return checkpoints; }, RADARS, wanted, hospital, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
+  freeCam, placeCamera, fx, grass, balconies, trees, applyGrade, setPaint, get getUpAnim() { return getUpAnim; }, radar, radarCatch, get maganda() { return magandaPts; }, get grade() { return gradePref; }, texReady, composer, gtao, bloom, sun, applyGfx, gfx: () => ({ pref: gfxPref, tier: gfxTier, pr: pixelRatio }), startWalk, walk, animals, tekel, rally, feedCat, playCutscene, endCutscene, get cut() { return cut; }, get ambulance() { return ambulance; }, get police() { return police; }, get checkpoints() { return checkpoints; }, RADARS, wanted, hospital, harbor, get cutPending() { return cutPending; }, checkCats, startRide, toGarage, selectBike, simulate, pause, traffic, city: cityMap, openMap, closeMap, bigMap,
   get lastCrash() { return lastCrash; }, startWash, walk, crowd, roach, sfx, playerHorn, get dirt() { return dirtOf(); }, get poiTarget() { return poiTarget; },
   missions, buyTekel, toggleCourier, nav, buyBike, doner, burger, cigkofte, rally, shopPanel, openShop, buyItem, takeJob, SHOPS,
   get tipsy() { return tipsy; }, set tipsy(v) { tipsy = v; },
