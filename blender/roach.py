@@ -192,9 +192,20 @@ for sx, s in ((-1, "L"), (1, "R")):
     b.cyl(mn[1], mn[1] + V((sx * 0.03, 0.05, -0.05)), 0.012, 0.004, m=DARK, seg=5, group=f"mini.{s}")
 
 body = b.build("Roach_Body", pivot=Matrix.Identity(4), weighted=False)
-mod = body.modifiers.new("Armature", "ARMATURE")
-mod.object = arm
-parent_keep(body, arm)
+# Uzak sürüm (LOD): aynı iskelet, sadeleştirilmiş gövde (oyunda ~22 m ötesi)
+lod = body.copy()
+lod.data = body.data.copy()
+lod.name = lod.data.name = "Roach_Body_LOD"
+bpy.context.scene.collection.objects.link(lod)
+dec = lod.modifiers.new("Decimate", "DECIMATE")
+dec.ratio = 0.26
+bpy.context.view_layer.objects.active = lod
+with bpy.context.temp_override(object=lod, active_object=lod):
+    bpy.ops.object.modifier_apply(modifier="Decimate")
+for ob in (body, lod):
+    mod = ob.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm
+    parent_keep(ob, arm)
 
 # ============ Animasyonlar ============
 bpy.context.view_layer.update()
@@ -366,4 +377,4 @@ out = os.path.join(lib.ASSETS, "roach.glb")
 lib.export_glb(root, out, animations=True, draco=True)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(lib.ROOT, "blender", "roach.blend"))
 tris = sum(len(p.vertices) - 2 for p in body.data.polygons)
-print("UCGEN roach", tris)
+print("UCGEN roach", tris, "LOD", sum(len(p.vertices) - 2 for p in lod.data.polygons))

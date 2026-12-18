@@ -249,7 +249,7 @@ const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, kolaBo
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
   load("./assets/billboard_kola.glb?v=20261218", true),
-  load("./assets/roach.glb?v=20261218", true),
+  load("./assets/roach.glb?v=20261218b", true),
   load("./assets/rally.glb?v=20261217", true),
   load("./assets/doner.glb?v=20261216", true),
   load("./assets/burger.glb?v=20261217", true),
