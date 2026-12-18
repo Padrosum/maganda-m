@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import { toVertexColors } from "./merge.js";
 import { speak } from "./voice.js";
 import { GESTURES, LEG, clamp, damp, dampAngle, envelope, footDrop, gait, idle, layer, newPose, smooth, stepLength, wrapAngle } from "./anim.js";
 
@@ -458,20 +459,38 @@ export class Roaches {
     this.group.name = "Roaches";
     scene.add(this.group);
     const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
+    // Tek malzeme (5 çağrı -> 1) ve yakın/uzak gövde: kalıp bir kez hazırlanır
+    this.shadows = shadows;
+    if (!gltf.userData.roachReady) {
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.05 });
+      for (const name of ["Roach_Body", "Roach_Body_LOD"]) {
+        const n = gltf.scene.getObjectByName(name);
+        if (n && !n.isSkinnedMesh) toVertexColors(n, mat);
+      }
+      gltf.userData.roachReady = true;
+    }
     this.list = [];
     for (let i = 0; i < count; i++) {
       const area = areas[i % areas.length];
       const obj = SkeletonUtils.clone(gltf.scene);
       obj.name = "Lululu";
       obj.scale.setScalar(scale * (0.9 + Math.random() * 0.25));
-      obj.traverse((o) => { if (o.isMesh) { o.castShadow = shadows; o.frustumCulled = false; } });
+      // iskeletli ağın sınır küresi bir kez hesaplanıp donar: animasyon payıyla büyütülür
+      let hi = null, lo = null;
+      obj.traverse((o) => {
+        if (!o.isSkinnedMesh) return;
+        let p = o; while (p && !/^Roach_Body/.test(p.name)) p = p.parent;
+        if (p && /LOD/.test(p.name)) lo = o; else hi = o;
+        o.castShadow = false;
+        o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 1.1);
+      });
       this.group.add(obj);
       const mixer = new THREE.AnimationMixer(obj);
       const act = {};
       for (const k of ["Idle", "Walk", "Run", "Talk"]) if (clips[k]) act[k] = mixer.clipAction(clips[k]);
       const [x0, z0, x1, z1] = area;
       const r = {
-        obj, mixer, act, area, cur: null,
+        obj, mixer, act, area, cur: null, hi, lo, near: null, shadow: false,
         x: x0 + 2 + Math.random() * Math.max(0.1, x1 - x0 - 4),
         z: z0 + 2 + Math.random() * Math.max(0.1, z1 - z0 - 4),
         yaw: Math.random() * Math.PI * 2, target: null, rest: Math.random() * 3,
@@ -568,6 +587,11 @@ export class Roaches {
       r.obj.visible = vis;
       if (!vis) continue;
       r.obj.position.set(r.x, y, r.z);
+      // yakında tam gövde ve gölge; uzakta sade gövde, gölgesiz
+      const near = db < 22 || !r.lo;
+      if (near !== r.near) { r.near = near; if (r.hi) r.hi.visible = near; if (r.lo) r.lo.visible = !near; }
+      const sh = this.shadows && db < 30;
+      if (sh !== r.shadow) { r.shadow = sh; if (r.hi) r.hi.castShadow = sh; }
       r.obj.rotation.y = r.yaw;
       r.mixer.update(dt);
     }
@@ -576,8 +600,11 @@ export class Roaches {
 
   /** Test/hata ayıklama */
   stats() {
-    const s = { count: this.list.length, visible: 0 };
-    for (const r of this.list) { if (r.obj.visible) s.visible++; s[r.cur] = (s[r.cur] || 0) + 1; }
+    const s = { count: this.list.length, visible: 0, near: 0, shadow: 0 };
+    for (const r of this.list) {
+      if (r.obj.visible) { s.visible++; if (r.near) s.near++; if (r.shadow) s.shadow++; }
+      s[r.cur] = (s[r.cur] || 0) + 1;
+    }
     return s;
   }
 }

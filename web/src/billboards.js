@@ -3,6 +3,7 @@
 // Şovelye Kedi "Motoriçe'ye selam olsun", Belediye Başkanı Adrian Padros
 // kampanyası, oyunun kendi reklamı. Yıkama arsalarının arkasına ve teraslara.
 import * as THREE from "three";
+import { bakeStatic } from "./merge.js";
 
 const W = 1024, H = 512;
 const FONT = '"Barlow Condensed", "Roboto Condensed", system-ui, sans-serif';
@@ -422,6 +423,10 @@ export class Billboards {
       }
       this.group.add(b);
     });
+    // ~70 pano x 4 parça ayrı çizilirdi: malzemeye göre birleşir (çerçeve + her ilan türü bir çağrı)
+    bakeStatic(this.group);
+    this.group.updateMatrixWorld(true);
+    this.group.traverse((o) => { o.matrixAutoUpdate = false; });
   }
 }
 

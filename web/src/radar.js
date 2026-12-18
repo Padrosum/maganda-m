@@ -6,6 +6,7 @@
 // Polis noktaları: yol kenarında tepe lambası yanıp sönen park hâlinde ekip otoları;
 // önlerinden çok hızlı geçen aranır (main.js wanted()).
 import * as THREE from "three";
+import { bakeStatic } from "./merge.js";
 
 /** c: kamera çizgisinin ortası [x, z], d: yol yönü (birim), hw: yol yarı genişliği */
 export const RADARS = [
@@ -122,7 +123,6 @@ export class Radar {
     const wBackGeo = new THREE.BoxGeometry(1.09, 1.35, 0.04);
     this.units = RADARS.map((R) => {
       const flashMat = new THREE.MeshStandardMaterial({ color: "#dfe8ff", emissive: "#ffffff", emissiveIntensity: 0, roughness: 0.2 });
-      const lights = [];
       const nx = -R.d[1], nz = R.d[0]; // yolun bir yanı
       for (const side of [-1, 1]) {
         const x = R.c[0] + nx * side * (R.hw + 1.4), z = R.c[1] + nz * side * (R.hw + 1.4);
@@ -135,11 +135,8 @@ export class Radar {
         const lens = new THREE.Mesh(lensGeo, dark); lens.position.set(-0.13, 4.1, 0.47);
         const flash = new THREE.Mesh(flashGeo, flashMat); flash.position.set(0.15, 4.12, 0.47);
         const s = new THREE.Mesh(discGeo, signMat(R.limit)); s.position.set(0, 3.2, 0.1);
-        const l = new THREE.PointLight("#e8f0ff", 0, 28, 1.6);
-        l.position.set(0.15, 4.1, 0.9);
-        lights.push(l);
         for (const m of [p, box, hood, lens]) m.castShadow = shadows;
-        g.add(p, box, hood, lens, flash, s, l);
+        g.add(p, box, hood, lens, flash, s);
         this.group.add(g);
       }
       // uyarı tabelaları: iki yönden gelenin sağında, kameradan ~65 m önce
@@ -163,8 +160,18 @@ export class Radar {
         g.add(p, back, face);
         this.group.add(g);
       }
-      return { R, flashMat, lights, prev: null, cool: 0, flash: 0 };
+      return { R, flashMat, prev: null, cool: 0, flash: 0 };
     });
+    // Tek ortak flaş ışığı: radar başına iki nokta ışık (sıfır şiddette bile) her pikselin
+    // gölgelendiricisinde hesaplanıyordu. Flaş anında çakan radarın yol ortasına taşınır.
+    this.light = new THREE.PointLight("#e8f0ff", 0, 34, 1.6);
+    this.light.position.set(RADARS[0].c[0], 5, RADARS[0].c[1]);
+    this.group.add(this.light);
+    this.ground = ground;
+    // ~120 parça (direk, kutu, tabela...) malzemeye göre birleşir
+    bakeStatic(this.group);
+    this.group.updateMatrixWorld(true);
+    this.group.traverse((o) => { if (o !== this.light) o.matrixAutoUpdate = false; });
     scene.add(this.group);
     this.last = this.units[0];
   }
@@ -178,7 +185,12 @@ export class Radar {
         u.flash = Math.max(0, u.flash - dt);
         const k = u.flash > 0.12 ? 1 : u.flash / 0.12;
         u.flashMat.emissiveIntensity = 8 * k;
-        for (const l of u.lights) l.intensity = 60 * k;
+        const L = this.light;
+        if (L.userData.unit !== u) {
+          L.userData.unit = u;
+          L.position.set(u.R.c[0], this.ground(u.R.c[0], u.R.c[1]) + 4.6, u.R.c[1]);
+        }
+        L.intensity = 90 * k;
       }
       if (!bike) { u.prev = null; continue; }
       const p = bike.object.position, R = u.R;
