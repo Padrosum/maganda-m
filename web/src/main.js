@@ -38,7 +38,7 @@ import { Ragdoll } from "./ragdoll.js";
 import { Sfx } from "./sfx.js";
 import { view, pt, rect, onView, setFlip, askMotion, isIOS } from "./orient.js";
 import { Billboards, billboardSpots, teaSigns, statuePlaques, offroadSigns, townSigns, turkFlag, goldPlaques } from "./billboards.js";
-import { Crowd, Roach } from "./npcs.js";
+import { Crowd, Roaches } from "./npcs.js";
 import { Animals } from "./animals.js";
 import { Harbor } from "./harbor.js";
 import { detailCity } from "./textures.js";
@@ -241,13 +241,15 @@ let lastRide = store.get("bike.ridden", "");
 let currentId = byId[params.get("bike")] ? params.get("bike")
   : [lastRide, store.get("bike")].find((id) => byId[id] && !isLocked(byId[id], store)) || "zx6r";
 const KORFEZ = !params.has("nokorfez");
-const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf, hospitalGltf, korfezGltf, korfezData] = await Promise.all([
+const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, kolaBoardGltf, roachGltf, rallyGltf, donerGltf, burgerGltf, cigkofteGltf, treesGltf, hospitalGltf, korfezGltf, korfezData] = await Promise.all([
   load("./assets/city.glb?v=20261223", true),
   fetch("./assets/track.json?v=20261223").then((r) => r.json()),
   fetch("./assets/city.json?v=20261223").then((r) => r.json()),
   load("./assets/cars.glb", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
+  load("./assets/billboard_kola.glb?v=20261218", true),
+  load("./assets/roach.glb?v=20261218", true),
   load("./assets/rally.glb?v=20261217", true),
   load("./assets/doner.glb?v=20261216", true),
   load("./assets/burger.glb?v=20261217", true),
@@ -311,6 +313,11 @@ texReady.then((i) => {
 // Blender reklam panosu ("Ablası da Adrian'ı çok seviyor"): başlangıç bulvarında, Kara Panter Tekel'in hemen doğusunda
 const ABLA_BOARD = { x: -151.4, y: 0.15, z: -5.6, yaw: 0.62 };
 cityData.walls = [...(cityData.walls || []), [ABLA_BOARD.x - 2.3, ABLA_BOARD.z - 1.3, ABLA_BOARD.x + 2.3, ABLA_BOARD.z + 1.3]];
+// "Kolaçekirdek" panoları (blender/billboard_kola.py): yoldan 5 m içeride, binaya/yola taşmayan,
+// yola ~70° açılı (iki yönden okunur) boş yerler; kaide çarpışma kutusu 2.4 m
+const KOLA_BOARDS = [[-208, -80, 0.349], [-28, -4, 1.92], [66, -4, 0.349], [-130, 260, 0.349], [-28, -248, 0.349]]
+  .map(([x, z, yaw]) => ({ x, z, yaw }));
+for (const b of KOLA_BOARDS) cityData.walls.push([b.x - 1.2, b.z - 1.2, b.x + 1.2, b.z + 1.2]);
 const track = new Track(trackData);
 const cityMap = new City(cityData);
 if (seaMesh) {
@@ -374,11 +381,16 @@ offroadSigns(scene, cityMap.ground.offroad.flatMap((r) => [[r[0] + 520, r[1] + 9
   .map(([x, z]) => ({ x, z, y: cityMap.ground.terrainAt(x, z) - 0.1, yaw: Math.PI })));
 const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 48 : 120, shadows: !mobile, far: mobile ? 110 : 180 });
 crowd.camera = camera;
-const roachLot = (() => {
+// Hamam böcekleri: Altay'ın arsaları ve parkları, doğuşa yakın olandan başlayarak sırayla
+const roachAreas = (() => {
   const sp = trackData.spawn.position;
-  return cityData.lots.reduce((a, L) => (Math.hypot(L.center[0] - sp[0], L.center[1] - sp[2]) < Math.hypot(a.center[0] - sp[0], a.center[1] - sp[2]) ? L : a));
+  const d = (r) => Math.hypot((r[0] + r[2]) / 2 - sp[0], (r[1] + r[3]) / 2 - sp[2]);
+  return [...cityData.lots.filter((L) => !L.town).map((L) => L.rect), ...(cityData.parks || [])].sort((a, b) => d(a) - d(b));
 })();
-const roach = new Roach(scene, roachLot.rect, sfx, crowd.bubbles);
+const roach = new Roaches(scene, roachGltf, roachAreas, sfx, {
+  count: params.has("noroach") ? 0 : mobile ? 8 : 16, groundAt: (x, z) => cityMap.groundAt(x, z),
+  shadows: !mobile, far: mobile ? 70 : 110,
+});
 const animals = new Animals(scene, cityData, cityMap, sfx, crowd.bubbles,
   { camera, scale: params.has("noanimals") ? 0 : mobile ? 0.6 : 1, shadows: !mobile, far: mobile ? 100 : 150 });
 // Egzoz patlaması, lastik izi/dumanı, toz, kıvılcım, hız çizgileri (?nofx=1 kapatır)
@@ -525,6 +537,15 @@ ablaBoard.traverse((o) => {
 ablaBoard.updateMatrixWorld(true);
 ablaBoard.traverse((o) => { o.matrixAutoUpdate = false; });
 scene.add(ablaBoard);
+for (const b of KOLA_BOARDS) {
+  const o = kolaBoardGltf.scene.clone();
+  o.position.set(b.x, cityMap.groundAt(b.x, b.z) - 0.05, b.z);
+  o.rotation.y = b.yaw;
+  o.traverse((m) => { if (m.isMesh) { m.castShadow = !mobile; m.receiveShadow = true; } });
+  o.updateMatrixWorld(true);
+  o.traverse((m) => { m.matrixAutoUpdate = false; });
+  scene.add(o);
+}
 // ---------- Yaya ezme, kan ve can (PCG'den) ----------
 // Adrian Padros, Ablası için canını bile verir.
 const GORE = !params.has("nogore");

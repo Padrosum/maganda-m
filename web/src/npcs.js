@@ -5,6 +5,7 @@
 // der; motor hızlı geçince ya da korna çalınınca yayalar laf atar.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { speak } from "./voice.js";
 import { GESTURES, LEG, clamp, damp, dampAngle, envelope, footDrop, gait, idle, layer, newPose, smooth, stepLength, wrapAngle } from "./anim.js";
 
@@ -52,8 +53,23 @@ function bubbleTexture(text, accent) {
   g.textAlign = "center";
   g.textBaseline = "middle";
   let s = 64;
-  while (g.measureText(text).width > w - 36 && s > 24) { s -= 4; g.font = `700 ${s}px "Barlow Condensed", system-ui, sans-serif`; }
-  g.fillText(text, 256, 62);
+  const fit = (t, min) => {
+    while (g.measureText(t).width > w - 36 && s > min) { s -= 2; g.font = `700 ${s}px "Barlow Condensed", system-ui, sans-serif`; }
+  };
+  fit(text, 40);
+  const sp = [...text.matchAll(/ /g)].map((m) => m.index);
+  if (g.measureText(text).width > w - 36 && sp.length) {
+    // uzun replik: boşluktan ortaya en yakın yerde iki satır
+    const cut = sp.reduce((a, i) => (Math.abs(i - text.length / 2) < Math.abs(a - text.length / 2) ? i : a));
+    const l1 = text.slice(0, cut), l2 = text.slice(cut + 1);
+    s = 46; g.font = `700 ${s}px "Barlow Condensed", system-ui, sans-serif`;
+    fit(l1.length > l2.length ? l1 : l2, 24);
+    g.fillText(l1, 256, 39);
+    g.fillText(l2, 256, 84);
+  } else {
+    fit(text, 24);
+    g.fillText(text, 256, 62);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   bubbleTex.set(key, t);
@@ -420,110 +436,148 @@ export class Crowd {
   }
 }
 
-export class Roach {
-  /** area: [x0, z0, x1, z1] dolaşacağı alan (bir arsa) */
-  constructor(scene, area, sfx, bubbles) {
+// ---------- Hamam böcekleri (Lülülü) ----------
+// blender/roach.py: iki ayağı üzerinde yürüyen iskeletli böcek; Idle, Walk,
+// Run, Talk animasyonları. Her böcek 20 sn'de bir "Lülülü!" der; ardından
+// 5'te 3 ihtimalle Adrian dedikodusu gelir.
+const ROACH_GOSSIP = "Adrian Ablası ile sinemaya, AVM'ye gittiler!";
+const ROACH_EVERY = 20;    // sn: Lülülü aralığı
+const ROACH_GOSSIP_P = 3 / 5;
+
+export class Roaches {
+  /**
+   * gltf: roach.glb. areas: [[x0, z0, x1, z1], ...] dolaşılacak alanlar
+   * (arsa, park). groundAt(x, z): zemin yüksekliği.
+   */
+  constructor(scene, gltf, areas, sfx, { count = 14, groundAt = () => 0.02, shadows = true, far = 120, scale = 0.85 } = {}) {
     this.sfx = sfx;
-    this.bubbles = bubbles;
-    this.area = area;
-    const g = (this.obj = new THREE.Group());
-    g.name = "Lululu";
-    const shell = new THREE.MeshStandardMaterial({ color: "#5a2e14", roughness: 0.25, metalness: 0.1 });
-    const dark = new THREE.MeshStandardMaterial({ color: "#2a150a", roughness: 0.5 });
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), shell);
-    body.scale.set(0.2, 0.09, 0.36);
-    body.position.y = 0.16;
-    body.castShadow = true;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), dark);
-    head.scale.set(0.11, 0.07, 0.09);
-    head.position.set(0, 0.15, -0.38);
-    // kanat çizgisi
-    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.01, 0.6), dark);
-    seam.position.set(0, 0.25, 0.02);
-    g.add(body, head, seam);
-    // gözler (çizgi film)
-    const eyeW = new THREE.MeshBasicMaterial({ color: "#fff" }), eyeB = new THREE.MeshBasicMaterial({ color: "#000" });
-    for (const s of [-1, 1]) {
-      const ew = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), eyeW);
-      ew.position.set(s * 0.06, 0.2, -0.44);
-      const eb = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 4), eyeB);
-      eb.position.set(s * 0.065, 0.205, -0.47);
-      g.add(ew, eb);
+    this.far = far;
+    this.groundAt = groundAt;
+    this.bubbles = new Bubbles(scene, 6);
+    this.group = new THREE.Group();
+    this.group.name = "Roaches";
+    scene.add(this.group);
+    const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
+    this.list = [];
+    for (let i = 0; i < count; i++) {
+      const area = areas[i % areas.length];
+      const obj = SkeletonUtils.clone(gltf.scene);
+      obj.name = "Lululu";
+      obj.scale.setScalar(scale * (0.9 + Math.random() * 0.25));
+      obj.traverse((o) => { if (o.isMesh) { o.castShadow = shadows; o.frustumCulled = false; } });
+      this.group.add(obj);
+      const mixer = new THREE.AnimationMixer(obj);
+      const act = {};
+      for (const k of ["Idle", "Walk", "Run", "Talk"]) if (clips[k]) act[k] = mixer.clipAction(clips[k]);
+      const [x0, z0, x1, z1] = area;
+      const r = {
+        obj, mixer, act, area, cur: null,
+        x: x0 + 2 + Math.random() * Math.max(0.1, x1 - x0 - 4),
+        z: z0 + 2 + Math.random() * Math.max(0.1, z1 - z0 - 4),
+        yaw: Math.random() * Math.PI * 2, target: null, rest: Math.random() * 3,
+        sayIn: 2 + Math.random() * ROACH_EVERY, gossipIn: 0, talkT: 0, honkCd: 0,
+        pos: { x: 0, y: 0, z: 0 }, h: 1.25 * obj.scale.x,
+      };
+      r.pos.x = r.x; r.pos.z = r.z;
+      mixer.update(Math.random() * 2);
+      this.#play(r, "Idle", 0);
+      this.list.push(r);
     }
-    // antenler
-    this.ant = [];
-    for (const s of [-1, 1]) {
-      const a = new THREE.Group();
-      a.position.set(s * 0.04, 0.17, -0.45);
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.01, 0.55, 4), dark);
-      rod.position.y = 0.27;
-      a.add(rod);
-      a.rotation.set(-1.0, 0, s * 0.45);
-      g.add(a);
-      this.ant.push(a);
-    }
-    // bacaklar
-    this.legs = [];
-    for (let i = 0; i < 6; i++) {
-      const s = i < 3 ? -1 : 1, k = i % 3;
-      const leg = new THREE.Group();
-      leg.position.set(s * 0.14, 0.13, -0.15 + k * 0.17);
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.008, 0.3, 4), dark);
-      seg.position.x = s * 0.13;
-      seg.rotation.z = s * 1.15;
-      leg.add(seg);
-      g.add(leg);
-      this.legs.push({ leg, s, k });
-    }
-    g.scale.setScalar(1.7); // meme boyu: göze çarpsın
-    scene.add(g);
-    this.x = area[0] + 3;
-    this.z = area[1] + 3;
-    this.yaw = 0;
-    this.target = null;
-    this.t = 0;
-    this.sayIn = 2;
-    this.pos = { x: 0, y: 0, z: 0 };
   }
 
-  #pick() {
-    const [x0, z0, x1, z1] = this.area;
-    this.target = [x0 + 2 + Math.random() * (x1 - x0 - 4), z0 + 2 + Math.random() * (z1 - z0 - 4)];
+  #play(r, name, fade = 0.25) {
+    if (r.cur === name || !r.act[name]) return;
+    const next = r.act[name];
+    next.reset().setEffectiveWeight(1).play();
+    if (r.cur && fade > 0) { r.act[r.cur].fadeOut(fade); next.fadeIn(fade); }
+    else if (r.cur) r.act[r.cur].stop();
+    r.cur = name;
   }
 
-  update(dt, bike, honk = false, talk = true) {
-    this.t += dt;
-    if (!this.target || Math.hypot(this.target[0] - this.x, this.target[1] - this.z) < 0.5) this.#pick();
-    let dx = this.target[0] - this.x, dz = this.target[1] - this.z;
-    let speed = 0.9;
-    const db = bike ? Math.hypot(bike.x - this.x, bike.z - this.z) : 1e9;
-    // motor yaklaşınca kaçar
-    if (db < 5) {
-      dx = this.x - bike.x; dz = this.z - bike.z;
-      speed = 3.2;
-      const [x0, z0, x1, z1] = this.area;
-      if (this.x < x0 + 1 || this.x > x1 - 1 || this.z < z0 + 1 || this.z > z1 - 1) { this.#pick(); speed = 2; dx = this.target[0] - this.x; dz = this.target[1] - this.z; }
+  #pick(r) {
+    const [x0, z0, x1, z1] = r.area;
+    r.target = [x0 + 1.5 + Math.random() * Math.max(0.1, x1 - x0 - 3), z0 + 1.5 + Math.random() * Math.max(0.1, z1 - z0 - 3)];
+  }
+
+  #say(r, text, db, dur) {
+    this.bubbles.say(text, r.pos, r.h + 0.9, "#7a3b12", dur);
+    r.talkT = Math.max(r.talkT, dur);
+  }
+
+  update(dt, who, honk = false, talk = true) {
+    for (const r of this.list) {
+      const db = who ? Math.hypot(who.x - r.x, who.z - r.z) : 1e9;
+      // ---- konuşma ----
+      r.sayIn -= dt;
+      r.honkCd -= dt;
+      if (talk && r.sayIn <= 0) {
+        if (db < 35) {
+          this.#say(r, "Lülülü!", db, 2.2);
+          this.sfx?.lululu(db);
+          r.sayIn = ROACH_EVERY;
+          if (Math.random() < ROACH_GOSSIP_P) r.gossipIn = 2.3;
+        } else r.sayIn = Math.random() * 4; // uzaktaysa yaklaşınca, hepsi birden değil
+      }
+      if (r.gossipIn > 0 && (r.gossipIn -= dt) <= 0) {
+        if (talk && db < 40) {
+          this.#say(r, ROACH_GOSSIP, db, 4.2);
+          if (!speak(ROACH_GOSSIP, { female: true, d: db, rate: 1.15, pitch: 1.7 })) this.sfx?.lululu(db);
+        }
+      }
+      if (talk && honk && db < 30 && r.honkCd <= 0) {
+        this.#say(r, "Lülülü!", db, 2.0);
+        this.sfx?.lululu(db);
+        r.honkCd = 4;
+      }
+      // ---- yürüyüş ----
+      let speed = 0, dx = 0, dz = 0;
+      const flee = who && db < 5;
+      if (flee) {
+        dx = r.x - who.x; dz = r.z - who.z;
+        speed = 3.2;
+        const [x0, z0, x1, z1] = r.area;
+        if (r.x < x0 + 1 || r.x > x1 - 1 || r.z < z0 + 1 || r.z > z1 - 1) {
+          this.#pick(r); speed = 2.4; dx = r.target[0] - r.x; dz = r.target[1] - r.z;
+        }
+        r.talkT = 0;
+      } else if (r.talkT > 0) {
+        r.talkT -= dt;
+        if (who) { dx = who.x - r.x; dz = who.z - r.z; } // konuşurken oyuncuya döner
+      } else if (r.rest > 0) {
+        r.rest -= dt;
+      } else {
+        if (!r.target) this.#pick(r);
+        dx = r.target[0] - r.x; dz = r.target[1] - r.z;
+        if (Math.hypot(dx, dz) < 0.4) { r.target = null; r.rest = 1 + Math.random() * 4; dx = dz = 0; }
+        else speed = 0.9;
+      }
+      if (dx || dz) {
+        const want = Math.atan2(-dx, -dz);
+        let d = want - r.yaw;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        r.yaw += d * Math.min(1, dt * (flee ? 9 : 5));
+      }
+      r.x += -Math.sin(r.yaw) * speed * dt;
+      r.z += -Math.cos(r.yaw) * speed * dt;
+      this.#play(r, speed > 2 ? "Run" : speed > 0 ? "Walk" : r.talkT > 0 ? "Talk" : "Idle");
+      if (r.cur === "Run") r.act.Run.timeScale = speed / 2.6;
+      const y = this.groundAt(r.x, r.z);
+      r.pos.x = r.x; r.pos.y = y; r.pos.z = r.z;
+      // ---- çizim: uzaktakiler gizli, animasyonları durur ----
+      const vis = db < this.far;
+      r.obj.visible = vis;
+      if (!vis) continue;
+      r.obj.position.set(r.x, y, r.z);
+      r.obj.rotation.y = r.yaw;
+      r.mixer.update(dt);
     }
-    const want = Math.atan2(-dx, -dz);
-    let d = want - this.yaw;
-    d = Math.atan2(Math.sin(d), Math.cos(d));
-    this.yaw += d * Math.min(1, dt * 5);
-    // dur-kalk böcek yürüyüşü
-    const go = speed > 1 ? 1 : Math.max(0, Math.sin(this.t * 1.3)) > 0.2 ? 1 : 0;
-    this.x += -Math.sin(this.yaw) * speed * go * dt;
-    this.z += -Math.cos(this.yaw) * speed * go * dt;
-    const ph = this.t * (speed > 1 ? 26 : 14) * go;
-    for (const { leg, s, k } of this.legs) leg.rotation.y = Math.sin(ph + k * 2.1 + (s > 0 ? Math.PI : 0)) * 0.45;
-    this.ant.forEach((a, i) => (a.rotation.x = -1.0 + Math.sin(this.t * 3 + i) * 0.15));
-    this.obj.position.set(this.x, 0.02 + (go ? Math.abs(Math.sin(ph)) * 0.01 : 0), this.z);
-    this.obj.rotation.y = this.yaw;
-    this.pos.x = this.x; this.pos.y = 0; this.pos.z = this.z;
-    // Lülülü
-    this.sayIn -= dt;
-    if (talk && ((this.sayIn <= 0 && db < 35) || (honk && db < 30))) {
-      this.bubbles.say("Lülülü!", this.pos, 1.3, "#7a3b12", 2.0);
-      this.sfx?.lululu(db);
-      this.sayIn = 5 + Math.random() * 4;
-    }
+    this.bubbles.update(dt);
+  }
+
+  /** Test/hata ayıklama */
+  stats() {
+    const s = { count: this.list.length, visible: 0 };
+    for (const r of this.list) { if (r.obj.visible) s.visible++; s[r.cur] = (s[r.cur] || 0) + 1; }
+    return s;
   }
 }
