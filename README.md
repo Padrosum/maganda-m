@@ -6,7 +6,7 @@ terasları, garajdan seçilen altı motor, ön kaldırma, kaza ve ragdoll, yolda
 kirlenen motoru inip köpük ve suyla yıkama, Lülülü diyen hamam böceği,
 "Ben divayım" diyen yayalar, Şovelye Kedi ve Başkan Adrian Padros panoları.
 
-Kod MIT lisanslı (`LICENSE`). Eski çalışma adı: PMG.
+Kod GPL-3.0-or-later lisanslı (`LICENSE`, `NOTICE`). Eski çalışma adı: PMG.
 
 **Oyna:** https://motoricem.org/ · [p3ge](https://github.com/Padrosum/p3ge) motoru ile yapılmıştır.
 
@@ -608,7 +608,10 @@ Oyun ücretsiz ve açık kaynak. Beğendiysen geliştiriciye bir kahve
 
 ## Lisans
 
-Oyun kodu ve Blender betikleri MIT (`LICENSE`). Üçüncü taraf: three.js (MIT),
-Draco çözücüsü (Apache 2.0), Barlow Condensed yazı tipi (SIL OFL 1.1).
+Oyun kodu ve Blender betikleri GNU GPL 3.0 veya sonrası (`GPL-3.0-or-later`;
+tam metin `LICENSE`, telif ve üçüncü taraf bildirimi `NOTICE`). 19 Aralık
+2026'dan önce yayımlanan sürümler MIT ile çıkmıştı; o kopyalar MIT olarak
+kalır. Üçüncü taraf: three.js (MIT), PeerJS (MIT), Draco çözücüsü
+(Apache 2.0), Barlow Condensed yazı tipi (SIL OFL 1.1).
 Motor adları yayın için hafif sansürlüdür; modeller esinlenmedir, marka
 logosu içermez.

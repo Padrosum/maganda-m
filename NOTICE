@@ -1,0 +1,23 @@
+Maganda Motoriçe
+Copyright (C) 2026 Adrian Padros
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+more details. The full text is in the LICENSE file.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Versions published before 19 December 2026 were released under the MIT
+License; those copies remain available under MIT.
+
+Third-party components keep their own licenses:
+- three.js (web/vendor/three) — MIT, see web/vendor/three/LICENSE
+- Draco decoder (web/vendor/three/addons/libs/draco) — Apache License 2.0
+- PeerJS (web/vendor/peerjs) — MIT, see web/vendor/peerjs/LICENSE
+- Barlow Condensed font (web/fonts) — SIL Open Font License 1.1, see web/fonts/OFL.txt

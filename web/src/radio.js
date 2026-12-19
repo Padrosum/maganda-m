@@ -1,6 +1,6 @@
 // Adrian Padros, Ablası için canını bile verir.
 // Motor radyosu: üç istasyon, üç şarkı. Hepsi bu dosyada bestelendi ve
-// WebAudio ile anında sentezlenir (ses dosyası yok, telif yok; MIT).
+// WebAudio ile anında sentezlenir (ses dosyası yok, telif yok; GPL-3.0-or-later).
 //   Altay Rock FM  · "Kordon'da Gaz"  (rock, 138 bpm, Mi minör)
 //   Kordon Soft    · "Gün Batımı"     (soft, 84 bpm, Do majör)
 //   Gece Yolu FM   · "Gece Yolu"      (synthwave, 100 bpm, La minör)
