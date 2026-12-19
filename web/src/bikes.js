@@ -59,6 +59,11 @@ export const BIKES = [
     phys: { top: 24, accel: 4.4, brake: 9.5, agility: 8.4, maxLean: 36, cgB: 0.68, cgH: 0.56, redline: 8200, idle: 1700, engine: "scooter" },
   },
   {
+    // Alihan'ın Blender'da yaptığı kırmızı scooter (blender/kaynak/kirmizi_scooter.glb); giriş sahnesindeki hediye.
+    id: "makam", name: "Motoriçe'nin Makam Motoru", kind: "Makam Scooter", color: "#d01a22", cc: 125, hp: 11, kg: 118, scooter: true,
+    phys: { top: 31, accel: 5.2, brake: 10.5, agility: 8.2, maxLean: 38, cgB: 0.69, cgH: 0.58, redline: 8800, idle: 1600, engine: "scooter" },
+  },
+  {
     id: "xmax", name: "X-M*x 250", kind: "Maxi Scooter", color: "#4a78c8", cc: 249, hp: 23, kg: 181, scooter: true,
     phys: { top: 40, accel: 6.0, brake: 11.0, agility: 7.4, maxLean: 40, cgB: 0.72, cgH: 0.57, redline: 8800, idle: 1500, engine: "scooter" },
   },

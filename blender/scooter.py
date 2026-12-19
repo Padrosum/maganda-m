@@ -1,4 +1,5 @@
-"""PMG Scooter'lar: Bl*ebird 50 (Küba Bluebird tarzı retro) ve X-M*x 250 (spor maxi).
+"""PMG Scooter'lar: Bl*ebird 50 (Küba Bluebird tarzı retro), Motoriçe'nin Makam Motoru
+(Alihan'ın kırmızı scooter modeli) ve X-M*x 250 (spor maxi).
 
 Basamaklı (step-through) ayak platformu, ön bacak kalkanı, küçük tekerlekler,
 sol CVT şanzıman bloğu ve dik şehir sürücüsü oturuşu.
@@ -89,12 +90,67 @@ SPECS = {
         p1="#58b4e6", p2="#f2ead8", p3="#2a3846", wheel="#dce0e6", seat="#7a4222",
         rider=("#3a6a8a", "#262c38", "#f2ead8"), rider_accent="#58b4e6",
     ),
+    # Motoriçe'nin Makam Motoru: Alihan'ın Blender modeli (blender/kaynak/kirmizi_scooter.glb).
+    # İskelet, sürücü ve animasyonlar Bluebird yolundan kurulur; görünen ağlar modelden gelir.
+    # Ölçüler modelden: dingil 1,30 m, teker yarıçapı 0,25 m, direksiyon ekseni 13,9°.
+    "makam": dict(
+        title="Motoriçe'nin Makam Motoru", retro=True, wb=1.30, rF=0.25, rR=0.25, rim_r=0.16, tw=0.13, rake=13.9,
+        p1="#d01a22", p2="#f2ead8", p3="#2a3846", wheel="#dce0e6", seat="#d8c9a8",
+        rider=("#3a6a8a", "#262c38", "#f2ead8"), rider_accent="#d01a22",
+        model="kaynak/kirmizi_scooter.glb", model_shift=(0.0, 0.01, 0.0),
+        grips=((-0.33, 0.408, 1.10), (0.33, 0.408, 1.10)), hip=(0.0, -0.38, 0.85), peg_z=0.325,
+        head=(0.0, 0.595, 1.12), tail=(0.0, -0.92, 0.62), exhaust=(0.16, -0.85, 0.30),
+    ),
     "xmax": dict(
         title="X-M*x 250", retro=False, wb=1.52, rF=0.265, rR=0.255, rim_r=0.175, tw=0.125, rake=26.0,
         p1="#1e2d4a", p2="#3a4352", p3="#121418", wheel="#d0a236", seat="#191a1e",
         rider=("#1c222e", "#181a1f", "#1e2d4a"), rider_accent="#d0a236",
     ),
 }
+
+
+def swap_model(S, bid):
+    """Gövde, direksiyon ve tekerlek ağlarını dış modelinkilerle değiştirir.
+
+    Nesneler, pivotlar, ebeveynlik (Grip, Peg, far boşlukları) ve sürücü yerinde kalır;
+    yalnız mesh verisi değişir. Kaynak model önü +Y, z yukarı, ön dingil Steering boşluğunda."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(lib.ROOT, "blender", S["model"]))
+    imported = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+    shift = Matrix.Translation(V(S["model_shift"]))
+    src = {}
+    for o in imported:
+        if o.type == "MESH":
+            mw = shift @ o.matrix_world
+            o.parent = None
+            o.data.transform(mw)
+            o.matrix_world = Matrix.Identity(4)
+            src[o.name.split(".")[0]] = o
+            for slot in o.material_slots:
+                m = slot.material
+                if m and m.name.split(".")[0] == "RedPaint":
+                    m.name = f"{bid}_Paint"  # garajdaki boya seçimi <id>_Paint malzemesini arar
+    extra = [o.name for o in imported if o.type != "MESH"]
+    need = {"Body": ["Body"], "Steer": ["SteeringParts"], "Wheel_Front": ["FrontWheel"], "Wheel_Rear": ["RearWheel"]}
+    missing = [n for ns in need.values() for n in ns if n not in src]
+    if missing:
+        raise SystemExit(f"modelde eksik parça: {missing}")
+    for tname, snames in need.items():
+        t = bpy.data.objects[tname]
+        old = t.data
+        t.data = bpy.data.meshes.new(tname)
+        bpy.data.meshes.remove(old)
+        bpy.ops.object.select_all(action="DESELECT")
+        for n in snames:
+            src[n].select_set(True)
+        t.select_set(True)
+        bpy.context.view_layer.objects.active = t
+        bpy.ops.object.join()
+    for n in extra:
+        if n in bpy.data.objects:
+            bpy.data.objects.remove(bpy.data.objects[n], do_unlink=True)
+    bpy.context.view_layer.update()
 
 
 def build(bid):
@@ -316,6 +372,17 @@ def build(bid):
             empty(f"Peg_{s}", P, parent=root, size=0.04)
             PEG[s] = (P + V((0, -0.05, 0.07)), P + V((0, 0.13, 0.015)))
 
+    if S.get("model"):
+        # Dış modelin oturuş, ayak, far, stop ve egzoz noktaları
+        hip = V(S["hip"])
+        for sx, s_ in ((-1, "L"), (1, "R")):
+            P = V((sx * 0.12, 0.15, S["peg_z"]))
+            bpy.data.objects[f"Peg_{s_}"].location = P
+            PEG[s_] = (P + V((0, -0.05, 0.07)), P + V((0, 0.13, 0.015)))
+        head_c = V(S["head"]) - V((0, 0.06, 0))
+        tail_p = V(S["tail"])
+        ex_tip = V(S["exhaust"])
+
     body_ob = body.build("Body", pivot=Matrix.Identity(4), parent=root)
     empty("Taillight", tail_p, parent=body_ob, size=0.05)
     empty("Headlight", head_c + V((0, 0.06, 0)), rot=look((0, 1, -0.08)), parent=body_ob, size=0.05)
@@ -382,6 +449,8 @@ def build(bid):
             st.rbox(mc + V((0, -0.017, 0)), (0.10, 0.004, 0.05), CHROME, bevel=0.01, segs=2)
 
     steer = st.build("Steer", pivot=STEER_M, parent=root)
+    if S.get("model"):
+        GRIP = {"L": V(S["grips"][0]), "R": V(S["grips"][1])}
     for s_, g in GRIP.items():
         empty(f"Grip_{s_}", g, parent=steer, size=0.04)
 
@@ -403,6 +472,9 @@ def build(bid):
         "mats": rider_mats(bid, top, bottom, helmet, accent=lin(S["rider_accent"])),
         "steer_max": 38.0 if retro else 34.0,
     })
+
+    if S.get("model"):
+        swap_model(S, bid)
 
     root["pmg"] = 1
     root["bike_id"] = bid
