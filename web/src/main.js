@@ -1361,7 +1361,7 @@ const AMB_LINES = [
 ];
 const CUTS = {
   odul: {
-    url: "./assets/cutscene.glb", lines: CUT_LINES,
+    url: "./assets/cutscene.glb", lines: CUT_LINES, video: "./assets/cutscenes/odul.mp4?v=20261219c",
     place(root) {
       const G = cityData.gold_statue;
       root.position.set(G.p[0], G.y - 2.4, G.p[1]);
@@ -1374,7 +1374,7 @@ const CUTS = {
     },
   },
   aglama: {
-    url: "./assets/cutscene_office.glb", lines: OFFICE_LINES,
+    url: "./assets/cutscene_office.glb", lines: OFFICE_LINES, video: "./assets/cutscenes/aglama.mp4?v=20261219c",
     // kapalı oda: şehrin çok uzağında (gölge kamerasının dışında), kendi ışığıyla
     place(root) {
       root.position.set(3000, 0, 3000);
@@ -1387,7 +1387,7 @@ const CUTS = {
     done() { toast("Başkan Adrian çok üzgün", "Yayalara dikkat et, yavaş sür"); },
   },
   ambulans: {
-    url: "./assets/cutscene_ambulance.glb?v=20261219", lines: AMB_LINES, where: "dead",
+    url: "./assets/cutscene_ambulance.glb?v=20261219", lines: AMB_LINES, where: "dead", video: "./assets/cutscenes/ambulans.mp4?v=20261219c",
     // akşam sokağı: diğer setlerin uzağında; sokak lambaları ve tepe lambası ışıkları
     place(root) {
       root.position.set(3000, 0, -3000);
@@ -1430,7 +1430,7 @@ const CUTS = {
     },
   },
   giris: {
-    url: "./assets/cutscene_intro.glb?v=20261219k", lines: GIRIS_LINES, where: "garage",
+    url: "./assets/cutscene_intro.glb?v=20261219k", lines: GIRIS_LINES, where: "garage", video: "./assets/cutscenes/giris.mp4?v=20261219c",
     voice: { female: false, pitch: 0.82, rate: 0.96 },
     // açık sokak: şehrin ve makam odasının uzağında, kendi ışığıyla
     place(root) {
@@ -1445,13 +1445,41 @@ const CUTS = {
   },
 };
 let cut = null, cutPending = catsFed >= CAT_GOAL && !store.get("unlock.impala") ? "odul" : null, cutSkip = false, cutGen = 0, cutBusy = false;
+const cutVideo = $("cut-video");
+function openCutVideo(url) {
+  return new Promise((res) => {
+    const v = cutVideo;
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      v.oncanplay = v.onerror = null;
+      if (!ok) { stopCutVideo(); res(null); return; }
+      v.hidden = false;
+      v.play().then(() => res(v), () => { stopCutVideo(); res(null); });
+    };
+    const timer = setTimeout(() => finish(false), 12000);
+    v.oncanplay = () => finish(true);
+    v.onerror = () => finish(false);
+    v.muted = true;
+    v.src = url;
+    v.load();
+  });
+}
+function stopCutVideo() {
+  cutVideo.pause();
+  cutVideo.hidden = true;
+  if (cutVideo.getAttribute("src")) { cutVideo.removeAttribute("src"); cutVideo.load(); }
+}
 function abortCutscene() {
   cutGen++;
   cutBusy = false;
   cutSkip = false;
   hush();
+  stopCutVideo();
   if (cut) {
-    scene.remove(cut.root);
+    if (cut.root) scene.remove(cut.root);
     camera.fov = cut.fov0;
     camera.updateProjectionMatrix();
     cut = null;
@@ -1486,6 +1514,24 @@ async function playCutscene(id = "odul") {
   $("toast").classList.remove("show");
   toastTimer = 0;
   bike.object.visible = false;
+  // çizgi film videosu (cartoon/*.js -> assets/cutscenes/*.mp4); açılmazsa Blender GLB sahnesine düşer
+  if (C.video && !params.has("glbcut")) {
+    const v = await openCutVideo(C.video);
+    if (gen !== cutGen || mode !== "cutscene") {
+      stopCutVideo();
+      if (gen === cutGen) { cutBusy = false; bike.object.visible = true; }
+      if (C.where === "dead" && dead && mode !== "cutscene") revive();
+      return;
+    }
+    if (v) {
+      if (C.where === "dead") $("dead").hidden = true;
+      cut = { video: v, t: 0, dur: v.duration || 0, line: -1, root: null, camObj: null, fov0: camera.fov, prev, C };
+      cutBusy = false;
+      engine.suspend(true);
+      if (cutSkip) endCutscene();
+      return;
+    }
+  }
   let gltf;
   try {
     gltf = await load(C.url);
@@ -1531,6 +1577,14 @@ async function playCutscene(id = "odul") {
 }
 function updateCutscene(dt) {
   if (!cut) return;
+  if (cut.video) {
+    const v = cut.video;
+    cut.t = v.currentTime;
+    if (v.paused && !v.ended && cut.t < 0.05) v.play().catch(() => {});
+    cutLines();
+    if (v.ended || (cut.dur && cut.t >= cut.dur - 0.02)) endCutscene();
+    return;
+  }
   cut.t += dt;
   cut.mixer.update(dt);
   cut.C.tick?.(cut);
@@ -1539,6 +1593,10 @@ function updateCutscene(dt) {
     cut.camObj.matrixWorld.decompose(camera.position, camera.quaternion, tmp);
     camPos.copy(camera.position);
   }
+  cutLines();
+  if (cut.t > cut.dur + 0.8) endCutscene();
+}
+function cutLines() {
   const L = cut.C.lines;
   const i = L.findLastIndex((l) => cut.t >= l[0]);
   if (i !== cut.line) {
@@ -1550,13 +1608,13 @@ function updateCutscene(dt) {
       speak(text, { force: true, female: v.female ?? true, rate: v.rate ?? 1.0, pitch: v.pitch ?? 0.9 });
     }
   }
-  if (cut.t > cut.dur + 0.8) endCutscene();
 }
 function endCutscene() {
   if (!cut) { cutSkip = mode === "cutscene"; return; }
   cutSkip = false;
   hush();
-  scene.remove(cut.root);
+  stopCutVideo();
+  if (cut.root) scene.remove(cut.root);
   camera.fov = cut.fov0;
   camera.updateProjectionMatrix();
   bike.object.visible = true;
@@ -2773,7 +2831,8 @@ renderer.setAnimationLoop((now) => {
   sky.position.copy(camera.position);
   if (mode !== "paused" && mode !== "map" && mode !== "walk" && mode !== "cutscene") placeCamera(dt);
   renderer.info.reset();
-  if (POST) composer.render(dt);
+  if (cut?.video) { /* video ekranı kaplıyor: 3B sahneyi çizme */ }
+  else if (POST) composer.render(dt);
   else renderer.render(scene, camera);
 
   frames++;

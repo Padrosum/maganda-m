@@ -441,6 +441,9 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 #cutscene { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
 #cutscene[hidden] { display: none; }
 #cutscene .bar { position: absolute; left: 0; right: 0; height: 12vh; background: #000; }
+#cut-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+#cut-video[hidden] { display: none; }
+@media (orientation: portrait) { #cut-video { object-fit: contain; } }
 #cutscene .top { top: 0; }
 #cutscene .bottom { bottom: 0; display: flex; align-items: center; justify-content: center; }
 #cut-sub { margin: 0; padding: 0 24px; font-size: clamp(18px, 2.6vw, 28px); font-weight: 600; color: #fff; text-align: center;
