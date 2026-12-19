@@ -1427,7 +1427,7 @@ const CUTS = {
     },
   },
   giris: {
-    url: "./assets/cutscene_intro.glb?v=20261217", lines: GIRIS_LINES, where: "garage",
+    url: "./assets/cutscene_intro.glb?v=20261219k", lines: GIRIS_LINES, where: "garage",
     voice: { female: false, pitch: 0.82, rate: 0.96 },
     // açık sokak: şehrin ve makam odasının uzağında, kendi ışığıyla
     place(root) {

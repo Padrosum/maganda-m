@@ -1,4 +1,5 @@
 """Giriş sahnesi: Adrian Padros, Motoriçe'sine (ablasına) aldığı kırmızı scooter'ın yanında.
+Scooter: blender/kaynak/kirmizi_scooter.glb (Alihan'ın Blender modeli).
 -> assets/cutscene_intro.glb (tek sahne animasyonu "Giris", kamera "CutCam")
 
 Oyun kökü şehrin uzağına koyar (makam odasından ayrı köşe). Yerel çerçeve:
@@ -156,10 +157,13 @@ key(elR, END, rot=R(36, 0, 0))
 key(shL, END, rot=R(52, -28, 0))
 key(elL, END, rot=R(30, 0, 0))
 
-# ============ Scooter (oyundaki Bl*ebird, sürücüsüz) + kurdele ============
+# ============ Scooter (Alihan'ın kırmızı scooter'ı, blender/kaynak) + kurdele ============
+# Kaynak: ~/Asya/blendersss/kirmizi_scooter.glb kopyası. Önü +Y, tekerlekler
+# zeminde, boyası zaten kırmızı (RedPaint). Parçalar: Body, RearWheel,
+# Steering > (FrontWheel, SteeringParts).
 acts_before = set(bpy.data.actions)
 before = set(bpy.data.objects)
-bpy.ops.import_scene.gltf(filepath=os.path.join(lib.ASSETS, "bluebird.glb"))
+bpy.ops.import_scene.gltf(filepath=os.path.join(lib.ROOT, "blender", "kaynak", "kirmizi_scooter.glb"))
 imported = [o for o in bpy.data.objects if o not in before]
 for o in imported:
     if o.animation_data:
@@ -170,31 +174,15 @@ for act in list(bpy.data.actions):
 sc.frame_start, sc.frame_end = 0, END
 sc.render.fps = FPS
 
-KEEP = {"Body", "Wheel_Rear", "Wheel_Front", "Steer"}
-keep = [o for o in imported if o.type == "MESH" and o.name.split(".")[0] in KEEP]
-if len(keep) < 4:
-    raise SystemExit(f"scooter parçası eksik: {[o.name for o in keep]}")
-# Ablanın motoru kırmızı: oyundaki mavi boyayı (bluebird_Paint) bu sahnede parlak kırmızıya çevir
-RED = (0.62, 0.012, 0.018, 1.0)  # doğrusal ≈ #d01a22
-painted = 0
-for o in keep:
-    for slot in o.material_slots:
-        m = slot.material
-        if m and m.name.split(".")[0] == "bluebird_Paint":
-            if not m.name.startswith("Intro_"):
-                m.name = "Intro_Red_Paint"
-            m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = RED
-            painted += 1
-if not painted:
-    raise SystemExit("scooter boyası (bluebird_Paint) bulunamadı")
+keep = [o for o in imported if o.type == "MESH"]
+names = {o.name.split(".")[0] for o in keep}
+if not {"Body", "RearWheel", "FrontWheel", "SteeringParts"} <= names:
+    raise SystemExit(f"scooter parçası eksik: {sorted(names)}")
 motor = empty("Motor", (0, 0, 0), parent=root, size=0.4)
 bpy.context.view_layer.update()
 for o in keep:
     lib.parent_keep(o, motor)
 drop = [o for o in imported if o not in keep]
-for o in drop:
-    if o.name in bpy.data.objects:
-        o.parent = None
 for o in drop:
     if o.name in bpy.data.objects:
         bpy.data.objects.remove(o, do_unlink=True)
@@ -205,6 +193,25 @@ zmin = min((o.matrix_world @ V(c)).z for o in keep for c in o.bound_box)
 motor.location.z -= zmin
 bpy.context.view_layer.update()
 
+# Selenin tepesi: SeatBeige yüzlerinin en yüksek bölgesi (scooter uzayında)
+seat_pts = []
+to_motor = motor.matrix_world.inverted()
+for o in keep:
+    slots = [s.material.name.split(".")[0] if s.material else "" for s in o.material_slots]
+    if "SeatBeige" not in slots:
+        continue
+    si = slots.index("SeatBeige")
+    me = o.data
+    for poly in me.polygons:
+        if poly.material_index == si:
+            for vi in poly.vertices:
+                seat_pts.append(to_motor @ (o.matrix_world @ me.vertices[vi].co))
+if not seat_pts:
+    raise SystemExit("sele (SeatBeige) bulunamadı")
+# selenin boyca ortası; oradaki üst yüzey yüksekliği (arka kenardaki kabarıklık değil)
+ymid = (min(p.y for p in seat_pts) + max(p.y for p in seat_pts)) / 2
+mid = [p for p in seat_pts if abs(p.y - ymid) < 0.06 and abs(p.x) < 0.08]
+SEAT = V((0.0, ymid, max(p.z for p in mid)))
 # Fiyonk kendi yerel orijininde kurulur, sonra selenin üstüne (scooter uzayı) konur.
 bw = Builder()
 bw.box((0, 0, 0.02), (0.28, 0.04, 0.016), BOW)
@@ -214,8 +221,8 @@ for sx in (-1, 1):
 bw.sphere((0, 0, 0.06), 0.028, KNOT, seg=8, rings=5)
 bow = bw.build("Bow", pivot=Matrix.Identity(4), parent=None, weighted=False)
 bpy.context.view_layer.update()
-# Sele loft tepesi y≈-0.4 için z≈0.81. Kurdelenin altı (yerel z 0.012) deriye otursun.
-bow.matrix_world = motor.matrix_world @ Matrix.Translation(V((0.0, -0.36, 0.798)))
+# Kurdelenin altı (yerel z 0.012) selenin tepesine otursun.
+bow.matrix_world = motor.matrix_world @ Matrix.Translation(SEAT - V((0, 0, 0.012)))
 lib.parent_keep(bow, motor)
 bpy.context.view_layer.update()
 print("FIYONK local", [round(x, 3) for x in bow.location],
