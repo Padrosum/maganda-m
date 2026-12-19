@@ -28,7 +28,7 @@ export class Minimap {
     drawCityBase(g, city, track, (x, z) => [(x - this.x0) * PX, (z - this.z0) * PX], PX);
   }
 
-  draw(x, z, yaw, route = null, blips = null, cops = null) {
+  draw(x, z, yaw, route = null, blips = null, cops = null, mates = null) {
     const g = this.ctx, W = this.c.width, H = this.c.height;
     const R = Math.min(W, H) / 2;
     const s = R / VIEW / PX; // tuval pikseli -> ekran pikseli
@@ -90,6 +90,19 @@ export class Minimap {
       g.lineWidth = 1.5;
       g.beginPath();
       g.arc(sx, sy, 4.5, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    // Çok oyunculu: odadaki diğer oyuncular kendi renginde (pencere dışındaysa kenarda)
+    for (const b of mates || []) {
+      let [sx, sy] = toScr(b.x, b.z);
+      const d = Math.hypot(sx - W / 2, sy - H / 2), lim = R - 7;
+      if (d > lim) { sx = W / 2 + ((sx - W / 2) * lim) / d; sy = H / 2 + ((sy - H / 2) * lim) / d; }
+      g.fillStyle = b.color;
+      g.strokeStyle = "rgba(10,8,16,.9)";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(sx, sy, 5, 0, Math.PI * 2);
       g.fill();
       g.stroke();
     }

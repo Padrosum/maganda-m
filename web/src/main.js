@@ -17,6 +17,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -66,6 +67,7 @@ import { Body, J } from "./body.js";
 import { Blood } from "./gore.js";
 import { Radio, STATIONS } from "./radio.js";
 import { Weather } from "./weather.js";
+import { Net, cleanCode, cleanName } from "./net.js";
 
 const params = new URLSearchParams(location.search);
 const LOG = params.has("log");
@@ -795,6 +797,7 @@ function playerHorn() {
   hornCool = 0.5;
   honk = true;
   sfx.horn(0, { player: true });
+  net.horn();
 }
 const tmpListener = new THREE.Vector3();
 /** Yayalar, böcek, korna ve bas: oyuncu (motor ya da yürüyen) konumuna göre */
@@ -1896,6 +1899,81 @@ function placeGarage() {
   bike.place(garageLot.center[0], garageLot.center[1], garageLot.yaw + Math.PI);
 }
 
+// ---------- Çok oyunculu: oda kodlu serbest gezinti (net.js) ----------
+async function makeRemoteBike(id, paint) {
+  const spec = byId[id] || byId.zx6r;
+  const g = await loadBike(spec.id);
+  const model = cloneSkinned(g.scene);
+  // Boya her oyuncuya ayrı: malzemeleri kopyala ki yerel motorun rengi değişmesin
+  model.traverse((o) => {
+    if (o.isMesh && o.material) o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+  });
+  const b = new Bike({ ...g, scene: model }, spec);
+  applyPaint(b.model, spec.id, paint || "orig");
+  return b;
+}
+if (!store.get("mp.name")) store.set("mp.name", `Motorcu ${10 + ((Math.random() * 90) | 0)}`);
+const net = new Net({
+  scene,
+  makeBike: makeRemoteBike,
+  me: () => ({ name: store.get("mp.name", "Motorcu"), bike: currentId, paint: store.get(`paint.${currentId}`, "orig") }),
+  local: () => (mode === "garage" || mode === "cutscene" || !bike ? null : { bike, walking: mode === "walk" }),
+  onChange: () => renderNet(),
+  onToast: (a, b) => toast(a, b),
+  onHorn: (at) => { if (mode !== "garage") sfx.horn(at.distanceTo(camera.position)); },
+});
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+function renderNet() {
+  const on = net.active, busy = net.role === "connecting";
+  $("mp-btn").classList.toggle("live", on);
+  $("mp-out").hidden = on;
+  $("mp-in").hidden = !on;
+  $("mp-host").disabled = busy;
+  $("mp-join").disabled = busy;
+  $("mp-status").textContent = net.status;
+  $("mp-code-show").textContent = net.code || "—";
+  $("mp-role").textContent = net.role === "host" ? "Odayı sen kurdun. Sen çıkarsan oda kapanır." : "Ev sahibi çıkarsa oda kapanır.";
+  $("mp-list").innerHTML = on ? net.roster().map((p) =>
+    `<li><i style="background:${esc(p.color || "#888")}"></i><b>${esc(p.name)}</b>${p.me ? " <small>(sen)</small>" : ""}<span>${esc(byId[p.bike]?.name || "")}</span></li>`).join("") : "";
+  $("mp-hud").hidden = !on;
+  $("mp-hud").innerHTML = on ? `<span aria-hidden="true">👥</span> <b>${net.count}</b> <small>${esc(net.code)}</small>` : "";
+}
+function toggleNet(open = $("mp-sheet").hidden) {
+  $("mp-sheet").hidden = !open;
+  $("mp-btn").setAttribute("aria-expanded", String(open));
+  if (open) { toggleSettings(false); $("mp-name").value = store.get("mp.name", ""); renderNet(); }
+}
+$("mp-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleNet(); });
+$("garage").addEventListener("pointerdown", (e) => {
+  if (!$("mp-sheet").hidden && !e.target.closest("#mp-sheet, #mp-btn")) toggleNet(false);
+});
+$("mp-name").addEventListener("change", (e) => {
+  const n = cleanName(e.target.value);
+  if (n) store.set("mp.name", n);
+  e.target.value = store.get("mp.name", "");
+  renderNet();
+});
+$("mp-code").addEventListener("input", (e) => { e.target.value = cleanCode(e.target.value); });
+$("mp-host").addEventListener("click", () => { $("mp-name").dispatchEvent(new Event("change")); net.host(); });
+$("mp-joinform").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("mp-name").dispatchEvent(new Event("change"));
+  net.join($("mp-code").value);
+});
+$("mp-leave").addEventListener("click", () => net.leave("Odadan çıktın."));
+$("mp-share").addEventListener("click", async () => {
+  const url = net.link();
+  try {
+    if (navigator.share && mobile) await navigator.share({ title: "Maganda Motoriçe", text: `Odama gel: ${net.code}`, url });
+    else { await navigator.clipboard.writeText(url); toast("Bağlantı kopyalandı", net.code); }
+  } catch { /* paylaşım iptal edildi */ }
+});
+addEventListener("beforeunload", () => { if (net.active) net.leave(); });
+if (cleanCode(params.get("oda")).length === 5) {
+  $("mp-code").value = cleanCode(params.get("oda"));
+  setTimeout(() => { toggleNet(true); net.join($("mp-code").value); }, 0);
+}
+
 /** Devrilmeden sonra: olduğu yerde, aynı yöne doğrulur. */
 function respawnHere() {
   fx?.clear();
@@ -2057,6 +2135,7 @@ $("assist").addEventListener("change", (e) => { store.set("assist", e.target.che
 
 // Garaj ayarlar paneli (dişli düğmesi)
 function toggleSettings(open = $("g-settings").hidden) {
+  if (open && !$("mp-sheet").hidden) toggleNet(false);
   $("g-settings").hidden = !open;
   $("g-settings-btn").setAttribute("aria-expanded", String(open));
 }
@@ -2086,6 +2165,7 @@ function startRide() {
   // son dinlenen istasyon sürüşe çıkınca çalar
   const st = Number(store.get("radio", -1));
   if (!radio.playing && st >= 0 && st < STATIONS.length) { radio.tune(st); showRadio(); }
+  if (!$("mp-sheet").hidden) toggleNet(false);
   $("garage").hidden = true;
   $("pause-menu").hidden = true;
   $("hud").hidden = false;
@@ -2631,7 +2711,7 @@ function drawHud() {
   const bl = bestLap(currentId);
   $("best").textContent = isFinite(bl) ? `En iyi ${fmt(bl)}` : "";
   // küçük harita telefonda iki karede bir (2B canvas çizimi ucuz değil)
-  if (!mobile || (hudFrame++ & 1) === 0) minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw, activeRoute, police?.active ? police.blips() : null, checkpoints?.list);
+  if (!mobile || (hudFrame++ & 1) === 0) minimap.draw(bike.object.position.x, bike.object.position.z, bike.yaw, activeRoute, police?.active ? police.blips() : null, checkpoints?.list, net.active ? net.blips() : null);
   updateDirtMeter();
 
   const w = $("wheelie");
@@ -2664,6 +2744,7 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const loc = step(dt);
+  net.update(dt);
   radioLevel(dt);
   if (sea) {
     const su = sky.material.uniforms;
@@ -2746,5 +2827,5 @@ window.pmg = {
   set money(v) { money = Math.max(0, Math.round(v)); store.set("money", money); renderMoney(); },
   radio, cycleRadio, weather, ragdoll, getUp, blood, corpses, hurt, runOver,
   get hp() { return hp; }, set hp(v) { hp = v; renderHp(); }, get dead() { return dead; }, get runOvers() { return runOvers; },
-  get orbit() { return orbit; }, set orbit(v) { orbit = v; },
+  get orbit() { return orbit; }, set orbit(v) { orbit = v; }, net,
 };

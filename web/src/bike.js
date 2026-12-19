@@ -460,6 +460,19 @@ export class Bike {
     return this;
   }
 
+  /** Çok oyunculu: ağdan gelen durumu fiziksiz çiz. v işaretli hız (geri < 0); lz/px gerçek yatış/yunuslama. */
+  pose(dt, { v, steer, throttle, lz, px }) {
+    this.reverse = v < -0.05;
+    this.speed = Math.abs(v);
+    this.steer = steer;
+    this.throttle = throttle;
+    this.lean = lz;
+    this.pitch = Math.max(0, px);
+    this.#visuals(dt, null);
+    this.leanNode.rotation.z = lz;
+    this.pitchNode.rotation.x = px;
+  }
+
   #move(dt) {
     const o = this.object;
     const v = this.speed * this.dir;

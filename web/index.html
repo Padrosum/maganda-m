@@ -55,6 +55,7 @@
         <button id="weather-btn" class="chip" aria-label="Hava ve vakit değiştir (Y hava, T vakit)" title="Tıkla: hava (Y) · Sağ tık: vakit (T)"><svg viewBox="0 0 24 24"><path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4M12 8a4 4 0 100 8 4 4 0 000-8z" /></svg></button>
         <button id="map-open" class="chip" aria-label="Haritayı aç (M)"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" /></svg></button>
       </div>
+      <div id="mp-hud" hidden></div>
       <div class="timing">
         <div id="lap">Isınma turu</div>
         <div id="time">0:00.00</div>
@@ -98,6 +99,7 @@
         <div class="g-tools">
           <div id="garage-money" title="Cüzdan"><small>CÜZDAN</small><b>150 ₺</b></div>
           <a class="coffee" href="https://buymeacoffee.com/padrosum" target="_blank" rel="noopener" aria-label="Bağış yap"><span aria-hidden="true">☕</span><span class="lbl">Bağış yap</span></a>
+          <button id="mp-btn" class="icon-btn" aria-label="Çok oyunculu" aria-expanded="false" aria-controls="mp-sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6M16 4.8a3.2 3.2 0 010 6.4M18 14.4c1.9.8 3 2.8 3 5.6" /></svg></button>
           <button id="g-settings-btn" class="icon-btn" aria-label="Ayarlar" aria-expanded="false" aria-controls="g-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></svg></button>
         </div>
       </header>
@@ -153,6 +155,26 @@
         </div>
         <label class="toggle"><input type="checkbox" id="assist" checked /><span>Ön kaldırma desteği</span></label>
         <a class="made" href="https://github.com/Padrosum/p3ge" target="_blank" rel="noopener"><b>p3ge</b> motoru ile yapılmıştır</a>
+      </div>
+      <div id="mp-sheet" class="g-sheet" hidden>
+        <h2>Çok oyunculu</h2>
+        <p class="mp-note">Arkadaşlarınla aynı şehirde gez. Biri oda kurar, ötekiler kodla katılır. En çok 8 kişi.</p>
+        <label class="opt"><span>Adın</span><input id="mp-name" type="text" maxlength="14" autocomplete="nickname" spellcheck="false" /></label>
+        <div id="mp-out">
+          <button id="mp-host" class="primary">Oda kur</button>
+          <form id="mp-joinform" class="lock-row" autocomplete="off">
+            <input id="mp-code" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="Oda kodu" aria-label="Oda kodu" maxlength="5" />
+            <button id="mp-join" type="submit">Katıl</button>
+          </form>
+        </div>
+        <div id="mp-in" hidden>
+          <div class="mp-code"><small>ODA KODU</small><b id="mp-code-show">—</b></div>
+          <button id="mp-share" class="primary">Bağlantıyı paylaş</button>
+          <ul id="mp-list"></ul>
+          <p id="mp-role" class="mp-note"></p>
+          <button id="mp-leave">Odadan çık</button>
+        </div>
+        <p id="mp-status" class="mp-note" aria-live="polite"></p>
       </div>
     </div>
 
@@ -230,6 +252,6 @@
       { "imports": { "three": "./vendor/three/build/three.module.js",
                      "three/addons/": "./vendor/three/addons/" } }
     </script>
-    <script type="module" src="./src/main.js?v=20261225"></script>
+    <script type="module" src="./src/main.js?v=20261226"></script>
   </body>
 </html>

@@ -657,3 +657,27 @@ body.narrow .coffee .lbl { display: none; }
   #radar-warn small { font-size: 10px; }
 }
 body.walking #radar-warn { display: none; }
+
+/* Çok oyunculu (net.js): garaj paneli ve sürüşte oda rozeti */
+#mp-btn.live { border-color: #3ee08f; box-shadow: 0 0 0 2px rgba(62, 224, 143, .35); }
+.mp-note { margin: 0; font-size: 14px; color: var(--dusk); line-height: 1.35; }
+.mp-note:empty { display: none; }
+#mp-name { padding: 10px 12px; min-height: var(--tap); border-radius: 4px; border: 1px solid var(--line); background: rgba(10, 8, 16, .55); color: #fff; font: inherit; font-size: 18px; }
+#mp-out, #mp-in { display: flex; flex-direction: column; gap: 10px; }
+#mp-out[hidden], #mp-in[hidden] { display: none; }
+#mp-sheet .primary { font-size: calc(22px * var(--ui) + 2px); padding: 10px 20px; min-height: var(--tap); }
+#mp-sheet button:disabled { opacity: .5; cursor: progress; }
+#mp-code { text-transform: uppercase; letter-spacing: .18em; }
+#mp-join, #mp-leave { border: 1px solid var(--line); background: rgba(238, 240, 246, .08); border-radius: 6px; min-height: var(--tap); }
+.mp-code { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 4px; }
+.mp-code small { font-size: 13px; color: var(--dusk); letter-spacing: .08em; }
+.mp-code b { font-size: 34px; letter-spacing: .2em; font-variant-numeric: tabular-nums; color: var(--sodium); }
+#mp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+#mp-list li { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+#mp-list li i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+#mp-list li small { color: var(--dusk); }
+#mp-list li span { margin-left: auto; font-size: 13px; color: var(--dusk); }
+#mp-hud { position: absolute; right: calc(var(--pad-r) + 132px); top: calc(var(--pad-t) + 152px); padding: 4px 10px; border-radius: 4px;
+  background: var(--glass); border: 1px solid rgba(62, 224, 143, .5); font-size: 15px; font-variant-numeric: tabular-nums; }
+#mp-hud small { color: var(--dusk); letter-spacing: .12em; margin-left: 2px; }
+body.short #mp-hud { right: calc(var(--pad-r) + 104px); top: calc(var(--pad-t) + 128px); }
