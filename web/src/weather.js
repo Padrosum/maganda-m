@@ -37,6 +37,23 @@ function lerpColorHex(out, hexA, hexB, t) {
   return out.copy(_cA).lerp(_cB, t);
 }
 
+function cloudNoise() {
+  // Küçük, tekrarlanabilir gürültü dokusu. Ara değerleri GPU süzer.
+  const pixels = new Uint8Array(128 * 128);
+  let seed = 71;
+  for (let i = 0; i < pixels.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    pixels[i] = seed >>> 24;
+  }
+  const tex = new THREE.DataTexture(pixels, 128, 128, THREE.RedFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** Yıldızlı gece + ay + güneş + bulut örtüsü destekli dinamik gökyüzü materyali. */
 export function upgradeSkyMaterial(sky) {
   const mat = new THREE.ShaderMaterial({
@@ -45,6 +62,7 @@ export function upgradeSkyMaterial(sky) {
     depthTest: false,
     fog: false,
     uniforms: {
+      cloudMap: { value: cloudNoise() },
       top: { value: new THREE.Color("#1d2452") },
       mid: { value: new THREE.Color("#7c4f86") },
       horizon: { value: new THREE.Color("#e0916a") },
@@ -61,6 +79,7 @@ export function upgradeSkyMaterial(sky) {
       gl_Position.z = gl_Position.w;
     }`,
     fragmentShader: `
+      uniform sampler2D cloudMap;
       uniform vec3 top, mid, horizon, sunDir, moonDir;
       uniform float night, overcast, flash, time;
       varying vec3 vDir;
@@ -95,6 +114,18 @@ export function upgradeSkyMaterial(sky) {
           float m = max(dot(d, moonDir), 0.0);
           c += vec3(0.82, 0.88, 1.0) * (pow(m, 1600.0) * 2.6 + pow(m, 24.0) * 0.14) * starVis;
         }
+
+        // Ufukta incelen, rüzgârla kayan katmanlar. Gün batımında kenarlar ısınır.
+        vec2 uv = d.xz * vec2(0.016, 0.025) / (max(h, 0.0) + 0.12);
+        uv.x += time * 0.00055;
+        float n = texture2D(cloudMap, uv).r * 0.54
+                + texture2D(cloudMap, uv * 2.4 + 0.3).r * 0.30
+                + texture2D(cloudMap, uv * 6.1).r * 0.16;
+        float cloud = smoothstep(0.50, 0.74, n + overcast * 0.30) * smoothstep(0.02, 0.17, h);
+        vec3 light = mix(sunCol, horizon, night) * (0.32 + 0.55 * sunVis);
+        vec3 shade = mix(mid, top, 0.48) * (0.78 - overcast * 0.35);
+        vec3 vapor = mix(shade, light, (1.0 - overcast) * (0.95 - 0.65 * n));
+        c = mix(c, vapor, cloud * (0.56 + 0.32 * overcast));
 
         // Şimşek parlaması
         c += vec3(0.75, 0.84, 1.0) * flash * 0.55 * smoothstep(0.0, 0.6, h);
@@ -147,8 +178,8 @@ export class Weather {
     this.windowMats = [];
     if (city) this.registerCity(city);
 
-    // Oyuncu motoru gece farı (yalnız gece/yağmurda yanar, 0 maliyetli tek SpotLight)
-    this.headlight = new THREE.SpotLight("#fff2d6", 0, 58, Math.PI * 0.24, 0.55, 1.35);
+    // Oyuncunun gece ve yağmur farı
+    this.headlight = new THREE.SpotLight("#fff2d6", 0, 64, Math.PI * 0.165, 0.74, 1.38);
     this.headlight.castShadow = false;
     this.headlightTarget = new THREE.Object3D();
     scene.add(this.headlight, this.headlightTarget);
@@ -166,7 +197,16 @@ export class Weather {
     }
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute("position", new THREE.BufferAttribute(this.rainPos, 3));
+    // Her damlanın başı parlak, kuyruğu saydam. Sabit bir dağılım
+    // kullanarak oyun içi rastgele sayı dizisini değiştirmiyoruz.
+    const tint = new Float32Array(count * 8);
+    for (let i = 0; i < count; i++) {
+      const light = 0.36 + 0.64 * ((i * 73) % 101) / 100;
+      tint.set([1, 1, 1, light, 0.62, 0.78, 1, 0.015], i * 8);
+    }
+    rGeo.setAttribute("color", new THREE.BufferAttribute(tint, 4));
     this.rainMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
       color: "#c8dcff",
       transparent: true,
       opacity: 0,
@@ -341,6 +381,8 @@ export class Weather {
     lerpColorHex(this.hemi.groundColor, a[8], b[8], s);
     this.hemi.intensity = (a[9] + (b[9] - a[9]) * s) * (1 - overcast * 0.22) + this.flash * 0.65;
 
+    // Alçak güneşte sürücü ve yolun gölgede kalan yüzleri için gök ışığı.
+    this.hemi.intensity += 0.32 * (1 - THREE.MathUtils.smoothstep(elev, 0, 0.42)) * (1 - this.night * 0.6);
     this.renderer.toneMappingExposure = a[10] + (b[10] - a[10]) * s;
     if (this.bloom) {
       this.bloom.strength = 0.14 + this.night * 0.14 + this.wetness * 0.08;
@@ -349,6 +391,7 @@ export class Weather {
     // Islak asfalt yansımaları
     const w = this.wetness;
     for (const item of this.roadMats) {
+      if (item.m.userData.roadParams) item.m.userData.roadParams.w = w;
       item.m.roughness = item.r0 * (1 - 0.78 * w) + 0.12 * w;
       item.m.envMapIntensity = item.env0 * (1 + 1.35 * w);
     }
@@ -374,13 +417,14 @@ export class Weather {
     const fall = (22 + this.rain * 14) * dt;
     const windX = (bike ? -Math.sin(bike.yaw) * bike.speed * 0.18 : 0) + 1.8;
     const windZ = (bike ? -Math.cos(bike.yaw) * bike.speed * 0.18 : 0) + 0.7;
-    const streakLen = 0.55 + this.rain * 0.45;
+    const streakLen = 0.29 + this.rain * 0.35;
 
     const pos = this.rainPos;
     const seeds = this.rainSeeds;
     for (let i = 0; i < this.rainCount; i++) {
       const si = i * 3;
-      seeds[si + 1] -= fall;
+      const rate = 0.72 + (i % 13) * 0.04;
+      seeds[si + 1] -= fall * rate;
       if (seeds[si + 1] < -3) seeds[si + 1] += 18;
       const x = cx + seeds[si];
       const y = cy + seeds[si + 1] - 4;
@@ -389,26 +433,36 @@ export class Weather {
       pos[pi] = x;
       pos[pi + 1] = y;
       pos[pi + 2] = z;
-      pos[pi + 3] = x - windX * 0.03;
-      pos[pi + 4] = y + streakLen;
-      pos[pi + 5] = z - windZ * 0.03;
+      // Yakındaki damlaların ekranı boydan boya kesmesini önle.
+      const span = Math.min(1, (Math.abs(seeds[si]) + Math.abs(seeds[si + 2])) * 0.16) * rate;
+      pos[pi + 3] = x - windX * 0.019 * span;
+      pos[pi + 4] = y + streakLen * span;
+      pos[pi + 5] = z - windZ * 0.019 * span;
     }
     this.rainLines.geometry.attributes.position.needsUpdate = true;
   }
 
   updateHeadlight(bike) {
+    const brake = this.brake ?? 0;
+    for (const { m } of this.roadMats) {
+      if (!m.userData.roadLight) continue;
+      const p = bike?.object.position;
+      const tail = bike && !bike.crashed ? (0.045 * this.night + 0.12 * brake) * (0.5 + this.wetness) : 0;
+      m.userData.roadLight.set(this.night + this.rain * 0.24, tail);
+      m.userData.rearLight.set(p?.x ?? 1e6, p?.z ?? 1e6, Math.sin(bike?.yaw ?? 0), Math.cos(bike?.yaw ?? 0));
+    }
     if (!bike) {
       this.headlight.intensity = 0;
       return;
     }
-    const power = Math.max(0, this.night - 0.15) * 48 + this.rain * 16;
+    const power = Math.max(0, this.night - 0.15) * 92 + this.rain * 26;
     this.headlight.intensity = bike.crashed ? power * 0.25 : power;
     if (this.headlight.intensity < 0.2) return;
     const p = bike.object.position;
     const fx = -Math.sin(bike.yaw);
     const fz = -Math.cos(bike.yaw);
     this.headlight.position.set(p.x + fx * 1.0, p.y + 1.05, p.z + fz * 1.0);
-    this.headlightTarget.position.set(p.x + fx * 22, p.y - 0.5, p.z + fz * 22);
+    this.headlightTarget.position.set(p.x + fx * 22, p.y - 1.3, p.z + fz * 22);
     this.headlightTarget.updateMatrixWorld();
   }
 }

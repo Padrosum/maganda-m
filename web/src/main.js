@@ -495,6 +495,24 @@ const branches = {
   burger: new FoodShop(scene, KS.burger, kGltf.burger, sfx, crowd.bubbles, { shadows: !mobile, kind: "burger" }),
   cigkofte: new FoodShop(scene, KS.cigkofte, kGltf.cigkofte, sfx, crowd.bubbles, { shadows: !mobile, kind: "cigkofte" }),
 };
+// İki kentte de cepheleri bırak, uzaktan seçilemeyen eşya ve karakterleri gizle.
+const shopDetails = [];
+for (const shop of [tekel, doner, burger, cigkofte, ...Object.values(branches)]) {
+  if (!shop.obj) continue;
+  const parts = [];
+  shop.obj.traverse(o => {
+    if (/_Props$/.test(o.name) || ["Panter", "Usta", "Mavis", "Doner_Spit"].includes(o.name)) parts.push(o);
+  });
+  shopDetails.push({ root: shop.obj, parts });
+}
+function updateShopDetails() {
+  const range = mobile ? 110 : 170;
+  for (const { root, parts } of shopDetails) {
+    const near = camera.position.distanceToSquared(root.position) < range * range;
+    for (const part of parts) part.visible = near;
+  }
+}
+
 const rally = new Rally(scene, cityData.rally, rallyGltf, sfx, crowd.bubbles, { shadows: !mobile });
 // Hız kamerası (bulvar): ceza + maganda puanı
 addHighway((cityData.ribbons || []).find((r) => r.name === "Körfez Yolu"));
@@ -2565,6 +2583,7 @@ function handleEvents() {
 
 // ---------- Oyun adımı (çizimden bağımsız; testte hızlı simülasyon için) ----------
 function step(dt) {
+  weather.brake = mode === "ride" ? input.brake : 0;
   if (mode === "paused" || mode === "map") return null;
   if (mode === "cutscene") { updateCutscene(dt); animals.update(dt, null); return null; }
   if (mode === "walk") {
@@ -2795,11 +2814,12 @@ else {
 }
 
 let last = performance.now();
-let frames = 0, frameTime = 0, statAt = 0, lowFpsFor = 0;
+let frames = 0, statAt = last, lowFpsFor = 0;
 renderer.setAnimationLoop((now) => {
   // 120 Hz ekranlarda (iPhone 15 Pro, S25) telefonda 60 fps yeter: GPU ve pil yarı yarıya
   if (mobile && now - last < 15.5) return;
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const elapsed = now - last;
+  const dt = Math.min(0.05, elapsed / 1000);
   last = now;
   const loc = step(dt);
   net.update(dt);
@@ -2816,7 +2836,6 @@ renderer.setAnimationLoop((now) => {
     grass.update(now / 1000, camera.position, grassPush);
   }
   balconies?.update(dt, camera.position);
-  trees?.update(dt, now / 1000, camera.position);
   if (mode === "ride") drawHud();
   if (toastTimer > 0 && (toastTimer -= dt) <= 0) $("toast").classList.remove("show");
   engine.update(bike.rpm, mode === "garage" ? 0 : bike.throttle, bike.speed);
@@ -2830,15 +2849,22 @@ renderer.setAnimationLoop((now) => {
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
   if (mode !== "paused" && mode !== "map" && mode !== "walk" && mode !== "cutscene") placeCamera(dt);
+  updateShopDetails();
+  trees?.update(dt, now / 1000, camera);
   renderer.info.reset();
   if (cut?.video) { /* video ekranı kaplıyor: 3B sahneyi çizme */ }
   else if (POST) composer.render(dt);
   else renderer.render(scene, camera);
 
   frames++;
-  frameTime += dt;
+  // Fizik adımı 50 ms ile sınırlı. Grafik kararları gerçek süreye dayanmalı.
+  if (document.hidden || cut?.video || elapsed > 2000) {
+    frames = lowFpsFor = gfxSlow = gfxFast = 0;
+    statAt = now;
+    return;
+  }
   if (now - statAt > 2000) {
-    const fps = frames / frameTime;
+    const fps = 1000 * frames / (now - statAt);
     if (mobile) {
       if (fps < 45) lowFpsFor++;
       else lowFpsFor = 0;
@@ -2848,7 +2874,7 @@ renderer.setAnimationLoop((now) => {
     const info = renderer.info.render;
     report("stat", { fps: +fps.toFixed(1), kmh: Math.round(bike.speed * 3.6), lap, idx: loc?.i, mode,
       calls: info.calls, tris: info.triangles, pr: pixelRatio, bike: currentId });
-    frames = 0; frameTime = 0; statAt = now;
+    frames = 0; statAt = now;
   }
 });
 

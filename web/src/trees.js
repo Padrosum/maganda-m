@@ -194,6 +194,10 @@ export class Trees {
       }
     }
     this.t = 0;
+    this.frustum = new THREE.Frustum();
+    this.proj = new THREE.Matrix4();
+    this.rotation = new THREE.Quaternion();
+    this.bounds = new THREE.Sphere();
     this.cam = new THREE.Vector3(1e9, 0, 0);
   }
 
@@ -203,6 +207,13 @@ export class Trees {
     for (const d of this.data) {
       const dx = d.x - cam.x, dz = d.z - cam.z, q = dx * dx + dz * dz;
       if (q > far2) continue;
+      // Yakındaki gölge verenleri koru. Dönüş ve iki güncelleme arasındaki
+      // hareket için koniyi mesafeyle genişlet.
+      if (q > 75 * 75) {
+        this.bounds.center.set(d.x, d.m.elements[13] + 6, d.z);
+        this.bounds.radius = 22 + Math.sqrt(q) * 0.10;
+        if (!this.frustum.intersectsSphere(this.bounds)) continue;
+      }
       const list = this.meshes[`${d.kind}_${q < near2 ? "hi" : "lo"}`];
       if (!list) continue;
       for (const im of list) {
@@ -212,15 +223,28 @@ export class Trees {
       }
     }
     for (const list of Object.values(this.meshes)) for (const im of list) {
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      if (im.count) im.computeBoundingSphere(); // görüş konisi dışındaki tür/sürüm hiç çizilmez
+      if (!im.count) continue;
+      for (const attr of [im.instanceMatrix, im.instanceColor]) {
+        if (!attr) continue;
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, im.count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+      im.computeBoundingSphere(); // görüş konisi dışındaki tür/sürüm hiç çizilmez
     }
   }
 
-  update(dt, t, cam) {
+  update(dt, t, camera) {
     this.time.value = t;
-    if ((this.t -= dt) > 0 && this.cam.distanceToSquared(cam) < 64) return;
+    const cam = camera.position;
+    if ((this.t -= dt) > 0 && this.cam.distanceToSquared(cam) < 64 &&
+        Math.abs(this.rotation.dot(camera.quaternion)) > 0.9994 &&
+        this.fov === camera.fov && this.aspect === camera.aspect) return;
+    this.rotation.copy(camera.quaternion);
+    this.fov = camera.fov;
+    this.aspect = camera.aspect;
+    camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(this.proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.t = 0.4;
     this.cam.copy(cam);
     this.#fill(cam);

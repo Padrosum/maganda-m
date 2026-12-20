@@ -151,6 +151,36 @@ function crack(L, r, len, depth = 0.6, dark = 0.55) {
 }
 
 // ---------------- Zemin dokuları ----------------
+// Lambaların dünya konumlarını tek kanala işle. Yakın köşeler aynı ışığı
+// temsil eder, toplamak yerine en parlak katkıyı tut.
+function lampAtlas(city) {
+  const W = 2048, H = 1024, pixels = new Uint8Array(W * H);
+  const p = new THREE.Vector3(), seen = new Set();
+  city.traverse(o => {
+    if (!o.isMesh || !o.material?.name?.startsWith("Lamp_Street")) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (p.y < 3 || p.y > 9) continue;
+      const cx = Math.round((p.x + 720) * 0.8), cy = Math.round((p.z + 640) * 0.8);
+      const key = cy * W + cx;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) {
+        if (cx+x < 0 || cx+x >= W || cy+y < 0 || cy+y >= H) continue;
+        const j = key + y * W + x;
+        pixels[j] = Math.max(pixels[j], 255 * Math.exp(-(x*x + y*y) / 21));
+      }
+    }
+  });
+  const tex = new THREE.DataTexture(pixels, W, H, THREE.RedFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function asphalt(S) {
   const r = rng(11), L = layer(S);
   const big = fbm(S, 4, 4, r), fine = fbm(S, 64, 3, r), grain = vnoise(S, S / 2, r);
@@ -213,7 +243,13 @@ function asphalt(S) {
       }
     }
   }
-  return bake(L, 2.0);
+  // Tekerleğin aşındırdığı ince agrega. Yükseklikten bağımsız renk
+  // değişimi, eğik açıdaki parazitli parlak noktaları azaltır.
+  for (let i = 0; i < S*S; i++) {
+    const v = 1 + (fine[i] - 0.5) * 0.36 + (grain[i] - 0.5) * 0.32;
+    mulRGB(L, i, v, v, v);
+  }
+  return bake(L, 0.85);
 }
 
 /** Parke taşı (kilitli beton): 20×10 cm, sepet örgü; çoğu gri, bazıları kırmızımsı */
@@ -536,6 +572,11 @@ const TP_VERT_POS = "#include <worldpos_vertex>\nvTW = (modelMatrix * vec4(trans
 const TP_FRAG_COMMON = `#include <common>
 varying vec3 vTW;
 varying vec3 vTN;
+#ifdef TP_PUDDLE
+uniform sampler2D lampMap;
+uniform vec4 rearLight;
+uniform vec2 roadLight;
+#endif
 uniform sampler2D tpAlb;
 uniform sampler2D tpNrm;
 uniform vec4 tpP; // ölçek, normal gücü, makro, birikinti
@@ -546,7 +587,12 @@ float tpNoise(vec2 p) {
   return mix(mix(tpHash(i), tpHash(i + vec2(1.0, 0.0)), f.x), mix(tpHash(i + vec2(0.0, 1.0)), tpHash(i + 1.0), f.x), f.y);
 }
 vec3 tpTri(sampler2D t, vec3 p, vec3 bw) {
+#ifdef TP_PUDDLE
+  // Asfaltı yol düzlemine izdüşür. Her katmanda üç yerine tek örnek.
+  return texture2D(t, p.xz).rgb;
+#else
   return texture2D(t, p.zy).rgb * bw.x + texture2D(t, p.xz).rgb * bw.y + texture2D(t, p.xy).rgb * bw.z;
+#endif
 }`;
 const TP_MAP = `
 vec3 tpBW = pow(abs(vTN), vec3(4.0));
@@ -570,8 +616,33 @@ tpA *= 1.0 + (tpMac - 0.5) * tpP.z;
 #endif
 float tpPud = 0.0;
 #ifdef TP_PUDDLE
-  tpPud = smoothstep(0.66, 0.72, tpNoise(vTW.xz * 0.045 + 7.3) * 0.75 + tpNoise(vTW.xz * 0.3) * 0.25) * tpP.w * smoothstep(0.85, 0.95, vTN.y);
-  tpA *= mix(1.0, 0.6, tpPud);
+  if (tpP.w > 0.001) tpPud = smoothstep(0.66, 0.72, tpNoise(vTW.xz * 0.045 + 7.3) * 0.75 + tpNoise(vTW.xz * 0.3) * 0.25) * tpP.w * smoothstep(0.85, 0.95, vTN.y);
+  tpA *= mix(1.0, 0.63, tpPud);
+  // Sokak lambaları ve ıslak zeminde bakışa doğru uzayan sıcak izleri.
+  vec2 atlasScale = vec2(0.8 / 2048.0, 0.8 / 1024.0);
+  vec2 uvLamp = (vTW.xz + vec2(720.0, 640.0)) * atlasScale;
+  float pool = texture2D(lampMap, uvLamp).r;
+  vec2 ray = vTW.xz - cameraPosition.xz;
+  vec2 dir = ray * inversesqrt(dot(ray,ray) + 0.01);
+  float streak = texture2D(lampMap, uvLamp + dir * (6.0 + 3.0 * tpA.g) * atlasScale).r;
+  float grain = clamp(tpA.g * 1.5 - 0.46, 0.18, 1.55);
+  totalEmissiveRadiance += vec3(1.0, 0.56, 0.23) * roadLight.x * grain *
+    (0.085 * pool + tpP.w * 0.24 * streak * streak * (0.45 + tpPud));
+
+  // Arka ışığın zemindeki izi ve tekerleklerin altındaki temas gölgesi.
+  vec2 delta = vTW.xz - rearLight.xy;
+  vec2 axis = rearLight.zw;
+  float along = dot(delta, axis);
+  float across = dot(delta, vec2(axis.y, -axis.x));
+  float side2 = across * across;
+  tpA *= 1.0 - 0.58 * exp(-side2 * 7.0 - along * along * 0.8);
+  float back = (along - 1.52) / (0.76 + 1.45 * tpP.w);
+  float red = exp(-side2 * 3.8 - back * back) * smoothstep(0.35, 1.3, along);
+  totalEmissiveRadiance += vec3(1.0, 0.022, 0.008) * red * grain * roadLight.y;
+#endif
+#ifdef TP_PAINT
+  float coverage = smoothstep(0.57, 0.96, tpA.r);
+  tpA = vec3(mix(0.17, 0.94, coverage));
 #endif
 diffuseColor.rgb *= tpA;`;
 const TP_ROUGH = `#include <roughnessmap_fragment>
@@ -579,6 +650,10 @@ roughnessFactor = mix(roughnessFactor * (1.08 - tpA.g * 0.12), 0.06, tpPud);`;
 const TP_NORMAL = `#include <normal_fragment_maps>
 {
   vec3 wN = normalize(vTN);
+#ifdef TP_PUDDLE
+  vec2 slope = texture2D(tpNrm, tpQ.xz).xy * 2.0 - 1.0;
+  vec3 nW = normalize(wN + vec3(slope.x, 0.0, slope.y) * tpP.y);
+#else
   vec3 nX = texture2D(tpNrm, tpQ.zy).xyz * 2.0 - 1.0;
   vec3 nY = texture2D(tpNrm, tpQ.xz).xyz * 2.0 - 1.0;
   vec3 nZ = texture2D(tpNrm, tpQ.xy).xyz * 2.0 - 1.0;
@@ -590,6 +665,7 @@ const TP_NORMAL = `#include <normal_fragment_maps>
   nY = vec3(nY.xy + wN.xz, wN.y);
   nZ = vec3(nZ.xy + wN.xy, wN.z);
   vec3 nW = normalize(nX.zyx * tpBW.x + nY.xzy * tpBW.y + nZ.xyz * tpBW.z);
+#endif
   nW = normalize(mix(nW, wN, tpPud));
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 }`;
@@ -609,7 +685,7 @@ function meanColor(tex) {
   return new THREE.Color(s[0] / n, s[1] / n, s[2] / n);
 }
 
-function triplanar(mt, t, { scale, strength = 1, macro = 0.3, puddle = 0, tint = false, anti = true, top = false, lift = 1, base = null }) {
+function triplanar(mt, t, { scale, strength = 1, macro = 0.3, puddle = 0, lamps = null, paint = false, tint = false, anti = true, top = false, lift = 1, base = null }) {
   if (mt.userData.tp) return;
   mt.userData.tp = true;
   if (mt.map) { // eski UV dokusunun ortalama rengi malzeme rengine geçer
@@ -622,9 +698,16 @@ function triplanar(mt, t, { scale, strength = 1, macro = 0.3, puddle = 0, tint =
   mt.defines = { ...(mt.defines || {}) };
   if (anti) mt.defines.TP_ANTI = "";
   if (tint) mt.defines.TP_TINT = "";
+  if (paint) mt.defines.TP_PAINT = "";
   if (puddle) mt.defines.TP_PUDDLE = "";
   if (top) mt.defines.TP_TOP = "";
   const uni = { tpAlb: { value: t.alb }, tpNrm: { value: t.nrm }, tpP: { value: new THREE.Vector4(1 / scale, strength, macro, puddle) } };
+  if (puddle) {
+    mt.userData.roadParams = uni.tpP.value;
+    uni.lampMap = { value: lamps };
+    uni.rearLight = { value: (mt.userData.rearLight = new THREE.Vector4()) };
+    uni.roadLight = { value: (mt.userData.roadLight = new THREE.Vector2()) };
+  }
   const prev = mt.onBeforeCompile;
   mt.onBeforeCompile = (sh, r) => {
     prev?.call(mt, sh, r);
@@ -1014,7 +1097,9 @@ export async function detailCity(city, { mobile = false, anisotropy = 4 } = {}) 
   const anti = !mobile;
   // ad → [doku, ayarlar]
   const RULES = {
-    Asphalt: () => [get("asphalt", () => asphalt(GH)), { scale: 5, strength: 1.1, macro: 0.5, puddle: 1, anti, base: 0x3d3d41 }],
+    Line_White: () => [get("asphalt", () => asphalt(GH)), { scale: 3, strength: 0.26, macro: 0.36, anti: false, paint: true }],
+    Line_Yellow: () => [get("asphalt", () => asphalt(GH)), { scale: 3, strength: 0.26, macro: 0.36, anti: false, paint: true }],
+    Asphalt: () => [get("asphalt", () => asphalt(GH)), { scale: 5, strength: 0.52, macro: 0.48, lamps: get("lamps", () => lampAtlas(city)), puddle: 1, anti, base: 0x545359 }],
     Sidewalk: () => [get("pavers", () => pavers(GH)), { scale: 3.2, strength: 1.3, macro: 0.55, anti: false, top: true }],
     Curb: () => [get("curb", () => concrete(G / 2, 7, 2)), { scale: 2, strength: 1, macro: 0.2, anti: false }],
     Cobble: () => [get("cobble", () => cobble(G)), { scale: 2.4, strength: 1.5, macro: 0.3, anti: false }],

@@ -5,6 +5,11 @@ import * as THREE from "three";
 
 const VERT = `
 attribute float size;
+attribute vec3 velocity;
+attribute float kind;
+varying vec2 axis;
+varying float phase;
+varying float particle;
 attribute float alpha;
 attribute vec3 pcolor;
 varying float vA;
@@ -15,6 +20,14 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float d = max(0.1, -mv.z);
   gl_PointSize = min(size * scale / d, 0.35 * scale);
+  particle = kind;
+  phase = float(gl_VertexID) * 2.39996 + size * 2.0;
+  vec3 vel = mat3(modelViewMatrix) * velocity;
+  vec2 drift = vel.xy + mv.xy * vel.z / d;
+  axis = length(drift) > 0.001 ? normalize(drift) : vec2(0.0, 1.0);
+  if (kind == 2.0 || kind == 6.0) {
+    gl_PointSize = clamp(gl_PointSize + length(drift) * scale * 0.018 / d, 2.0, 38.0);
+  }
   // kameranın dibindeki parçacıklar ekranı kaplamasın
   vA = alpha * smoothstep(0.8, 3.5, d);
   vC = pcolor;
@@ -22,22 +35,45 @@ void main() {
 const FRAG = `
 varying float vA;
 varying vec3 vC;
-uniform float soft;
+varying vec2 axis;
+varying float phase;
+varying float particle;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
   float r = dot(q, q);
   if (r > 1.0) discard;
-  float a = vA * mix(1.0 - r, exp(-r * 3.0), soft);
-  gl_FragColor = vec4(vC, a);
+  float a = vA;
+  vec3 col = vC;
+  if (particle == 2.0 || particle == 6.0) {
+    q.y = -q.y;
+    float side = dot(q, vec2(axis.y, -axis.x));
+    float width = max(0.13, fwidth(side) * 0.72);
+    a *= exp(-side * side / (width * width)) * (1.0 - r);
+    col *= 1.25 + 0.85 * dot(q, axis);
+  } else if (particle == 1.0) {
+    col *= 1.0 + 3.0 * exp(-r * 9.0);
+    a *= exp(-r * 4.0) * (1.0 - r);
+  } else {
+    // Birbirinin aynısı daireler yerine katmanlı, dönen duman.
+    float fold = sin(5.0*q.x + phase + sin(7.0*q.y - phase));
+    float billow = sin(8.0*q.y + phase + 1.6*fold);
+    a *= (1.0 - smoothstep(0.04, 0.96, r + 0.14*fold + 0.09*billow)) * (1.0-r);
+    col *= 0.95 + 0.15 * fold - 0.21 * q.y;
+  }
+  gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
-// kind: 0 duman, 1 alev, 2 kıvılcım, 3 toz, 4 lastik dumanı
+// kind: 0 duman, 1 alev, 2 kıvılcım, 3 toz, 4 lastik dumanı, 5 su sisi, 6 damla
 const KIND = [
   { c0: [0.55, 0.55, 0.58], c1: [0.42, 0.42, 0.45], a: 0.26, s0: 0.12, s1: 0.7, drag: 1.4, g: -0.35 },
   { c0: [1.0, 0.8, 0.3], c1: [1.0, 0.22, 0.03], a: 1.0, s0: 0.5, s1: 0.12, drag: 5, g: -0.5 },
   { c0: [1.0, 0.95, 0.6], c1: [1.0, 0.45, 0.1], a: 1.0, s0: 0.05, s1: 0.03, drag: 0.6, g: 9.8 },
   { c0: [0.5, 0.39, 0.26], c1: [0.47, 0.4, 0.31], a: 0.2, s0: 0.3, s1: 1.4, drag: 2.5, g: -0.15 },
   { c0: [0.85, 0.85, 0.88], c1: [0.72, 0.72, 0.76], a: 0.16, s0: 0.25, s1: 1.1, drag: 2.0, g: -0.35 },
+  { c0: [0.52, 0.69, 0.88], c1: [0.32, 0.42, 0.56], a: 0.23, s0: 0.08, s1: 0.88, drag: 2.6, g: 1.7 },
+  { c0: [0.65, 0.84, 1.0], c1: [0.28, 0.41, 0.62], a: 0.78, s0: 0.022, s1: 0.012, drag: 1.1, g: 9.8 },
 ];
 
 class Pool {
@@ -56,13 +92,19 @@ class Pool {
     const g = new THREE.BufferGeometry();
     const attr = (arr, d) => new THREE.BufferAttribute(arr, d).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute("position", attr(this.p, 3));
+    // Dizin tamponu sayesinde yalnız canlı yuvaları çiz.
+    this.indices = new Uint16Array(n);
+    g.setIndex(attr(this.indices, 1));
+    g.setDrawRange(0, 0);
+    g.setAttribute("velocity", attr(this.v, 3));
+    g.setAttribute("kind", attr(this.k, 1));
     g.setAttribute("pcolor", attr(this.c, 3));
     g.setAttribute("size", attr(this.s, 1));
     g.setAttribute("alpha", attr(this.a, 1));
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { scale: { value: 600 }, soft: { value: additive ? 1 : 0 } },
+      uniforms: { scale: { value: 600 } },
     });
     this.pts = new THREE.Points(g, this.mat);
     this.pts.frustumCulled = false;
@@ -82,7 +124,7 @@ class Pool {
     let live = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.age[i] >= this.life[i]) { this.a[i] = 0; continue; }
-      live++;
+      this.indices[live++] = i;
       const K = KIND[this.k[i]];
       this.age[i] += dt;
       const t = Math.min(1, this.age[i] / this.life[i]);
@@ -95,8 +137,13 @@ class Pool {
     }
     this.live = live;
     const g = this.pts.geometry;
-    for (const n of ["position", "pcolor", "size", "alpha"]) g.attributes[n].needsUpdate = true;
     this.pts.visible = live > 0;
+    g.setDrawRange(0, live);
+    if (!live) return;
+    g.index.clearUpdateRanges();
+    g.index.addUpdateRange(0, live);
+    g.index.needsUpdate = true;
+    for (const n of ["position", "pcolor", "size", "alpha", "velocity", "kind"]) g.attributes[n].needsUpdate = true;
   }
 }
 
@@ -114,6 +161,7 @@ class Skids {
       color: 0x3b3542, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
+    g.setDrawRange(0, 0);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     scene.add(this.mesh);
@@ -135,6 +183,7 @@ class Skids {
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.i = (this.i + 1) % this.n;
     this.used = Math.min(this.n, this.used + 1);
+    this.mesh.geometry.setDrawRange(0, this.used * 6);
   }
   cut() { this.prev = null; }
 }
@@ -147,6 +196,8 @@ export class Fx {
     this.soft = new Pool(scene, mobile ? 320 : 520, false);
     this.glow = new Pool(scene, mobile ? 220 : 360, true);
     this.skids = new Skids(scene);
+    this.sprayAcc = 0;
+    this.tireAcc = 0;
     this.smokeAcc = 0;
     this.dustAcc = 0;
     this.lastGas = 0;
@@ -249,24 +300,44 @@ export class Fx {
       const wr = bike.wheelR ? bike.wheelR.getWorldPosition(this.w) : this.w.set(p.x + sy * 0.7, p.y, p.z + cy * 0.7);
       const gx = wr.x, gz = wr.z, gy = this.groundAt(gx, gz) + 0.03;
       const hard = surface === "asphalt" || surface === "cobble" || surface === "sidewalk";
+      // Islak asfaltta lastik iki yana su atar. Kısa ömürlü damlalar
+      // yerçekimiyle iner, daha hafif sis arkada asılı kalır.
+      const wet = bike.wetness ?? 0;
+      if (hard && !bike.crashed && wet > 0.04 && bike.speed > 3 && p.y - gy < 0.65) {
+        const speed = Math.min(1, (bike.speed - 3) / 21);
+        this.sprayAcc += dt * wet * speed * (this.mobile ? 60 : 108);
+        while (this.sprayAcc >= 1) {
+          this.sprayAcc--;
+          const side = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 2.3);
+          const ahead = bike.speed * (0.08 + Math.random() * 0.18);
+          const mist = Math.random() < 0.38;
+          const rise = (0.55 + Math.random() * 1.85) * (0.56 + speed * 0.44);
+          this.soft.emit(mist ? 5 : 6, gx, gy + 0.06, gz,
+            cy * side - sy * ahead, mist ? rise * 0.64 : rise, -sy * side - cy * ahead,
+            mist ? 0.58 : 0.14 + rise * 0.12);
+        }
+      }
       const braking = !bike.crashed && brake > 0.5 && bike.speed > 5 && bike.pitch < 0.03;
       const launch = !bike.crashed && gas > 0.9 && bike.speed > 0.3 && bike.speed < 7 && bike.gear === 1 && bike.pitch < 0.05;
       const drifting = !bike.crashed && (bike.drift ?? 0) > 0.22 && bike.speed > 5 && bike.pitch < 0.05;
       // ATV/araba understeer: tutunma sınırında ön teker kayar, lastik öter
       const scrubbing = !bike.crashed && (bike.scrub ?? 0) > 0.25 && bike.speed > 6;
       if ((braking || launch || drifting || scrubbing) && hard) {
-        this.skids.add(gx, gy, gz, drifting && bike.car ? 0.14 : 0.09);
+        if (wet < 0.55) this.skids.add(gx, gy, gz, drifting && bike.car ? 0.14 : 0.09);
+        else this.skids.cut();
         const driftSkid = drifting ? Math.min(1, 0.5 + 0.5 * bike.drift) : 0;
         skid = Math.max(braking ? Math.min(1, bike.speed / 20) : 0, launch ? 0.8 : 0, driftSkid, scrubbing ? 0.35 + 0.45 * bike.scrub : 0);
         const smokeRate = drifting ? 32 * bike.drift : launch ? 40 : 18 * skid;
-        if (Math.random() < dt * smokeRate) {
+        this.tireAcc += dt * smokeRate * (1 - wet * 0.95);
+        while (this.tireAcc >= 1) {
+          this.tireAcc--;
           this.soft.emit(4, gx, gy + 0.15, gz, sy * (launch ? 2.5 : drifting ? 1.4 : 0.5) + (Math.random() - 0.5), 0.6, cy * (launch ? 2.5 : drifting ? 1.4 : 0.5) + (Math.random() - 0.5), 1.2 + Math.random());
         }
       } else this.skids.cut();
 
       // Toprakta toz
       if (surface === "dirt" && bike.speed > 4 && bike.pitch < 0.2) {
-        this.dustAcc += dt * Math.min(this.mobile ? 40 : 60, bike.speed * 2.5 + brake * 20 + (bike.drift ?? 0) * 35);
+        this.dustAcc += dt * (1 - wet * 0.88) * Math.min(this.mobile ? 40 : 60, bike.speed * 2.5 + brake * 20 + (bike.drift ?? 0) * 35);
         while (this.dustAcc > 1) {
           this.dustAcc--;
           this.soft.emit(3, gx + (Math.random() - 0.5) * 0.4, gy + 0.1, gz + (Math.random() - 0.5) * 0.4,
@@ -347,6 +418,9 @@ export class Fx {
 
   clear() {
     this.skids.cut();
+    this.sprayAcc = this.tireAcc = this.smokeAcc = this.dustAcc = 0;
+    this.soft.life.fill(0);
+    this.glow.life.fill(0);
     this.pops.length = 0;
   }
 }
