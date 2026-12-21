@@ -1,3 +1,4 @@
+import { resolveImpact } from "./impact.js";
 // Adrian Padros, Ablası için canını bile verir.
 //
 // سُورَةُ النَّاسِ
@@ -247,7 +248,7 @@ const [cityGltf, trackData, cityData, carsGltf, tekelGltf, ablaBoardGltf, kolaBo
   load("./assets/city.glb?v=20261223", true),
   fetch("./assets/track.json?v=20261223").then((r) => r.json()),
   fetch("./assets/city.json?v=20261223").then((r) => r.json()),
-  load("./assets/cars.glb", true),
+  load("./assets/cars.glb?v=2", true),
   load("./assets/tekel.glb", true),
   load("./assets/billboard_abla.glb", true),
   load("./assets/billboard_kola.glb?v=20261218", true),
@@ -1754,20 +1755,12 @@ function renderDamage(hit = false) {
   m.querySelector("span").textContent = bike.wrecked ? "Hurda! %100" : `Hasar %${d}`;
   if (hit) { m.classList.remove("hit"); void m.offsetWidth; m.classList.add("hit"); }
 }
-function carCrash(close, wall, vx, vz) {
+function carCrash(close, wall) {
   const p = bike.object.position;
   const sev = Math.min(1, (close - CAR_HIT) / 14);
   bike.damage = Math.min(100, bike.damage + 6 + close * 3.2);
-  // temas noktası: araç merkezinden duvara doğru, gövde yüksekliğinde
-  const hit = new THREE.Vector3(p.x - wall.nx * 1.0, p.y + 0.6, p.z - wall.nz * 1.0);
-  const fx_ = -Math.sin(bike.yaw), fz_ = -Math.cos(bike.yaw);
-  const ahead = (-wall.nx) * fx_ + (-wall.nz) * fz_; // önden mi yandan mı
-  hit.x += fx_ * ahead * 1.6;
-  hit.z += fz_ * ahead * 1.6;
+  const hit = new THREE.Vector3(wall.px, p.y + .6, wall.pz);
   bike.dent(hit, new THREE.Vector3(wall.nx, 0, wall.nz), 0.06 + sev * 0.28);
-  // savrulma: sert darbede araç döner ve geri seker
-  bike.yaw += (Math.random() < 0.5 ? -1 : 1) * sev * 0.5;
-  bike.speed *= 0.15 + (1 - sev) * 0.25;
   fx?.sparks(hit.x, hit.y, hit.z, 20 + Math.round(sev * 40), wall.nx * 2, wall.nz * 2);
   sfx.carCrash(0.3 + sev);
   engine.thump(1);
@@ -2651,29 +2644,40 @@ function step(dt) {
   for (const o of bike.car ? [0, 1.6, -1.6] : [0]) {
     const fx_ = -Math.sin(bike.yaw) * o, fz_ = -Math.cos(bike.yaw) * o;
     const qx = p.x + fx_, qz = p.z + fz_;
-    const h = cityMap.collideBike(qx, qz, bike.radius) || traffic.collide(qx, qz, bike.radius - 0.05) || police?.collide(qx, qz, bike.radius - 0.05) || checkpoints?.collide(qx, qz, bike.radius - 0.05);
-    if (h) { wall = { ...h, x: h.x - fx_, z: h.z - fz_ }; break; }
+    const h = cityMap.collideBike(qx, qz, bike.radius) || police?.collide(qx, qz, bike.radius - 0.05) || checkpoints?.collide(qx, qz, bike.radius - 0.05);
+    if (h) {
+      const radius = bike.radius - (h.car ? .05 : 0);
+      wall = { ...h, x: h.x - fx_, z: h.z - fz_, ox: fx_, oz: fz_,
+        px: h.x - radius * h.nx, pz: h.z - radius * h.nz };
+      break;
+    }
   }
+  const beforeKmh = Math.round(bike.speed * 3.6);
+  let response = null;
   if (wall) {
     p.x = wall.x;
     p.z = wall.z;
-    if (bike.speed > 2 && !bike.crashed) {
-      const vx = -Math.sin(bike.yaw) * bike.speed * bike.dir, vz = -Math.cos(bike.yaw) * bike.speed * bike.dir;
-      if (wall.police && clock - policeHitAt > 3) { policeHitAt = clock; wanted(1, "Ekip otosuna çarptın!"); }
-      let rx = vx, rz = vz;
-      if (wall.car) { rx -= wall.car[0]; rz -= wall.car[1]; }
-      const close = -(rx * wall.nx + rz * wall.nz);
-      if (bike.car && wall.kind !== "edge" && close > CAR_HIT) {
-        if (clock - carHitAt > 0.6) carCrash(close, wall, vx, vz);
-        carHitAt = clock;
-        bike.hitWall(-wall.nz, wall.nx);
-      } else if (wall.kind !== "edge" && !bike.car && close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
-        crashRider(wall.car ? "car" : "wall", new THREE.Vector3(vx, 0, vz));
-        engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
-        toast(wall.car ? "Araca çarptın" : HIT_TEXT[wall.kind] || "Çarptın", "Yavaşla, kalkıp motora bin");
-        report("crash", { bike: currentId, reason: wall.car ? "car" : "wall", v: +close.toFixed(1) });
-        lastCrash = { reason: wall.car ? "car" : "wall", v: +close.toFixed(1), x: +p.x.toFixed(1), z: +p.z.toFixed(1), kmh: Math.round(bike.speed * 3.6 / 0.35), t: +clock.toFixed(1), nx: wall.nx, nz: wall.nz, car: wall.car };
-      } else bike.hitWall(-wall.nz, wall.nx);
+    if (wall.kind === "edge") {
+      if (bike.speed > 2 && !bike.crashed) bike.hitWall(-wall.nz, wall.nx);
+    } else response = resolveImpact(bike, wall);
+  }
+  const collision = traffic.finishStep(bike);
+  if (collision && (!response || collision.result.close > response.close)) {
+    wall = collision.hit;
+    response = collision.result;
+  }
+  if (response) {
+    const { close, vx, vz } = response;
+    if (wall.police && close > 2 && clock - policeHitAt > 3) { policeHitAt = clock; wanted(1, "Ekip otosuna çarptın!"); }
+    if (bike.car && close > CAR_HIT) {
+      if (clock - carHitAt > 0.6) carCrash(close, wall);
+      carHitAt = clock;
+    } else if (!bike.crashed && !bike.car && close > (wall.car ? CRASH_CAR : CRASH_WALL) && !params.has("nocrash")) {
+      crashRider(wall.car ? "car" : "wall", new THREE.Vector3(vx, 0, vz));
+      engine.thump(1); buzz([60, 40, 90]); kick = 1.5;
+      toast(wall.car ? "Araca çarptın" : HIT_TEXT[wall.kind] || "Çarptın", "Yavaşla, kalkıp motora bin");
+      report("crash", { bike: currentId, reason: wall.car ? "car" : "wall", v: +close.toFixed(1) });
+      lastCrash = { reason: wall.car ? "car" : "wall", v: +close.toFixed(1), x: +p.x.toFixed(1), z: +p.z.toFixed(1), kmh: beforeKmh, t: +clock.toFixed(1), nx: wall.nx, nz: wall.nz, car: wall.car };
     }
   }
   followGround(dt);
@@ -2735,7 +2739,7 @@ function followGround(dt) {
   const yF = cityMap.groundAt(p.x + fx * 0.8, p.z + fz * 0.8), yB = cityMap.groundAt(p.x - fx * 0.8, p.z - fz * 0.8);
   const g = Math.max(-0.4, Math.min(0.4, (yF - yB) / 1.6));
   bike.grade = bike.crashed ? 0 : g;
-  p.y = Math.max(y, (yF + yB) / 2) + 0.02;
+  bike.followHeight(Math.max(y, (yF + yB) / 2) + 0.02, dt);
   groundPitch += (Math.atan(g) - groundPitch) * Math.min(1, dt * 14);
   bike.object.rotation.x = bike.crashed ? 0 : groundPitch;
   const onCurb = surface === "sidewalk" || surface === "grass";
@@ -2744,7 +2748,7 @@ function followGround(dt) {
     // bordürden çıkış/iniş: tok darbe ve yaylanma
     kick = Math.max(kick, 0.3 + bike.speed / 25);
     engine.thump(Math.min(0.8, 0.25 + bike.speed / 30));
-    bike.susp = onCurb ? -0.06 : 0.04;
+    bike.suspRate += onCurb ? -.85 : .55;
     buzz(25);
   }
   wasCurb = onCurb;
@@ -2755,7 +2759,7 @@ function followGround(dt) {
     onBump = true;
     kick = Math.max(kick, 0.35 + bike.speed / 18);
     engine.thump(Math.min(1, 0.3 + bike.speed / 25));
-    bike.susp = -0.07;
+    bike.suspRate -= Math.min(1.3, bike.speed * .075);
     buzz(35);
     if (bike.speed > 16 && !bumpWarned) { bumpWarned = true; toast("Hız kesici!", "Maganda olma, yavaşla"); }
   } else if (bh < 0.01) onBump = false;
@@ -2821,7 +2825,10 @@ renderer.setAnimationLoop((now) => {
   const elapsed = now - last;
   const dt = Math.min(0.05, elapsed / 1000);
   last = now;
-  const loc = step(dt);
+  // Düşük kare hızında ince gövdeleri tek adımda atlamayı önle.
+  const parts = mode === "ride" ? Math.max(1, Math.ceil(dt * (bike.speed + 36) / 1.15)) : 1;
+  let loc;
+  for (let i = 0; i < parts; i++) loc = step(dt / parts);
   net.update(dt);
   radioLevel(dt);
   if (sea) {

@@ -25,10 +25,10 @@ from lib import V, Builder, empty, mat  # noqa: E402
 lib.reset()
 
 PAINT = mat("Car_Paint", (0.8, 0.8, 0.8), metal=0.3, rough=0.35, coat=1.0, coat_rough=0.04)
-GLASS = mat("Car_Glass", (0.02, 0.025, 0.03), metal=0.2, rough=0.06)
+GLASS = mat("Car_Glass", (0.028, 0.065, 0.10), metal=0.2, rough=0.06)
 TRIM = mat("Car_Trim", (0.02, 0.02, 0.022), rough=0.6)
 TIRE = mat("Car_Tire", (0.02, 0.02, 0.02), rough=0.9)
-RIM = mat("Car_Rim", (0.55, 0.55, 0.57), metal=1.0, rough=0.3)
+RIM = mat("Car_Rim", (0.55, 0.55, 0.57), metal=0.57, rough=0.32)
 HEAD = mat("Car_Head", (1, 1, 1), emit=(1, 0.95, 0.85), strength=4)
 TAIL = mat("Car_Tail", (0.5, 0.02, 0.02), emit=(1, 0.05, 0.03), strength=2)
 SIGNM = mat("Taxi_Sign", (1, 0.9, 0.5), emit=(1, 0.85, 0.4), strength=3)
@@ -76,10 +76,21 @@ def build(name, S):
     cpid = b.tag(b.loft(rings, PAINT))
     zt = max(s[1] for s in S["cabin"])
     zb = max(s[1] for s in S["body"])
-    # Camlar: kabinin bel çizgisi ile tavan arası bant
-    b.region(cpid, [((0, 0, zb + 0.04), (0, 0, 1)), ((0, 0, zt - 0.06), (0, 0, -1))], GLASS, inset=0.006,
-             depth=-0.01)
-    # Kapı/ön cam direkleri: ön camın iki yanı boyalı kalsın (yan kenarda dar bant)
+    # Cam bandını gövde rengindeki direklerle böl.
+    cuts = [-1.8, -1.02, -.18, .72] if name == "van" else ([-1.32, -.20] if name == "suv" else [-.22])
+    for lo, hi in zip([-4] + cuts, cuts + [4]):
+        b.region(cpid, [((0, 0, zb + .025), (0, 0, 1)), ((0, 0, zt - .075), (0, 0, -1)),
+                        ((0, lo + .048, 0), (0, 1, 0)), ((0, hi - .048, 0), (0, -1, 0))],
+                 GLASS, inset=.006, depth=-.012)
+    # Eğik A ve C direkleri, ön ve arka camı yanlardan ayırır.
+    for front in (True, False):
+        base, roof = S["cabin"][:2] if front else S["cabin"][:-3:-1]
+        slope = (roof[0] - base[0]) / (roof[1] - base[1])
+        y0 = base[0] + (-.23 if front else .21)
+        for sx in (-1, 1):
+            b.region(cpid, [((0, y0 - .069, base[1]), (0, 1, -slope)),
+                            ((0, y0 + .069, base[1]), (0, -1, slope)),
+                            ((sx * .39, 0, 0), (sx, 0, 0))], PAINT)
     yF, yR = S["body"][0][0], S["body"][-1][0]
     # Farlar, ızgara, stoplar, tampon altı
     for sx in (-1, 1):
@@ -100,18 +111,57 @@ def build(name, S):
     # Tekerlekler: lastik + jant kapağı (oyun döndürmez)
     for sy in (1, -1):
         for sx in (-1, 1):
-            c = V((sx * S["track"], sy * S["wb"] / 2, S["r"]))
+            c = V((sx * (S["body"][3][4] - .072), sy * S["wb"] / 2, S["r"]))
             w = Builder()
             prof = [(-0.1, 0.2), (-0.11, S["r"] * 0.86), (-0.09, S["r"]), (0.09, S["r"]), (0.11, S["r"] * 0.86),
                     (0.1, 0.2), (-0.1, 0.2)]
             w.lathe(prof, (0, 0, 0), TIRE, seg=20)
-            w.lathe([(sx * 0.1, 0.2), (sx * 0.112, 0.19), (sx * 0.112, 0.0)], (0, 0, 0), RIM, seg=20)
+            w.lathe([(sx * 0.1, 0.2), (sx * 0.112, 0.19), (sx * 0.112, 0.0)], (0, 0, 0), TRIM, seg=20)
+            w.lathe([(sx * .113, .17), (sx * .12, .18), (sx * .117, .202)], (0, 0, 0), RIM, seg=20)
+            for j in range(11):
+                a = (j - 5) * math.pi / 11
+                radius = S["r"] + .009
+                w.box((sx * .055, -radius * math.sin(a), radius * math.cos(a)),
+                      (.067, radius * .30, .041), TRIM, rot=Matrix.Rotation(a, 4, 'X'))
+            spokes = 6 if name in ("suv", "van") else 5
+            for j in range(spokes):
+                a = math.tau * j / spokes
+                w.box((sx * .115, -.092 * math.sin(a), .092 * math.cos(a)),
+                      (.017, .054, .19), RIM, rot=Matrix.Rotation(a, 4, 'X'))
             b.merge(w, Matrix.Translation(c))
-    # Aynalar
+    width = S["body"][3][4]
+    tall = name in ("suv", "van")
+    # Plaka yuvaları, panjur ve gündüz farları
+    for y, sign in [(yF, 1), (yR, -1)]:
+        h = zg + (.015 if sign == 1 else .15)
+        b.box((0, y - sign * .033, h), (.56, .115, .156), TRIM)
+        b.box((0, y + sign * .026, h), (.49, .012, .109), RIM)
+    b.box((0, yF - .024, zg + .15), (.84, .081, .12), TRIM)
+    b.box((0, yR + .036, zg - .032), (1.32, .104, .084), TRIM)
+    for z in (.62, .665) if tall else (.52, .565):
+        b.box((0, yF, z + .08), (.83, .038, .024), RIM)
     for sx in (-1, 1):
-        y = S["cabin"][0][0] - 0.1
-        z = S["cabin"][0][1] + 0.08
-        b.rbox((sx * (S["body"][3][4] + 0.08), y, z), (0.14, 0.08, 0.1), PAINT, bevel=0.03, segs=2)
+        y = S["cabin"][0][0] - .31
+        z = zb + .085
+        b.box((sx * (width - .06), y, z - .03), (.31, .066, .066), TRIM)
+        b.rbox((sx * (width + .078), y, z), (.205, .14, .113), PAINT, bevel=.035, segs=2)
+        b.box((sx * (width + .078), y - .07, z), (.156, .012, .076), GLASS)
+        for handle in (-.06, -.95):
+            b.box((sx * (width - .014), handle, zb - .153), (.062, .165, .038), RIM)
+        b.box((sx * (width - .024), 0, .46 if tall else .375),
+              (.061, S["wb"] - .78, .114 if tall else .061), TRIM)
+        if name == "suv":
+            b.box((sx * .6, -.55, zt), (.067, 2.32, .16), TRIM)
+            b.box((sx * .6, -.55, zt + .085), (.07, 2.33, .028), RIM)
+        if name == "van":
+            b.box((sx * (width - .012), -.25, .77), (.048, 4.47, .125), TRIM)
+            b.box((sx * .74, yR + .026, 1.15), (.132, .097, .54), TAIL)
+        if name == "taxi":
+            for j in range(22):
+                b.box((sx * (width - .006), -1.05 + .10 * j, .64 + .08 * (j % 2)), (.028, .10, .08), TRIM)
+    if name in ("hatch", "suv"):
+        b.box((0, yR + .075, zt - .108), (1.46, .32, .057), PAINT)
+        b.box((0, yR - .087, zt - .108), (.51, .02, .038), TAIL)
     if name == "taxi":
         b.rbox((0, -0.2, zt + 0.08), (0.6, 0.22, 0.16), SIGNM, bevel=0.03, segs=2)
     return b

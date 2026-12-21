@@ -1,3 +1,4 @@
+import { motion } from "./impact.js";
 // Adrian Padros, Ablası için canını bile verir.
 // Motor: arcade ama fiziğe dayalı sürüş + görsel bağlantı.
 //
@@ -131,6 +132,7 @@ export class Bike {
   }
 
   reset() {
+    this.impact = motion();
     this.speed = 0;
     this.yawRate = 0;
     this.steer = 0;
@@ -138,7 +140,11 @@ export class Bike {
     this.leanVel = 0;
     this.pitch = 0; // ön kaldırma (rad, + burun yukarı)
     this.pitchVel = 0;
-    this.susp = 0; // süspansiyon yunuslaması (görsel)
+    this.susp = this.suspRate = 0;
+    this.verticalSpeed = 0;
+    this.groundHeight = null;
+    this.airborne = false;
+    this.cornerGrip = 1;
     this.footDown = 1;
     this.gearIdx = 0;
     this.gear = 1;
@@ -229,8 +235,15 @@ export class Bike {
     let drive = 0;
     if (this.shiftT <= 0 && r < 1.0) drive = gas * P.accel * boostDrive * tq(r) * (this.gearTop[0] / this.gearTop[g]) ** 0.75;
     // Ön havadayken yalnız arka fren: yarısı kadar etkili; ıslak asfaltta fren mesafesi biraz uzar
-    const wetGrip = 1 - 0.14 * (this.wetness || 0);
-    const brakeA = brake * P.brake * wetGrip * (this.pitch > 0.05 ? 0.5 : 1);
+    // Lastiğin boyuna ve yanal kuvvetleri aynı tutunma sınırını paylaşır.
+    const loose = this.rough * (this.offroad || (this.quad && !this.car) ? .10 : .32);
+    const traction = this.airborne ? 0 : (1 - .21 * this.wetness) * (1 - loose);
+    const lateral = Math.min(.85, Math.abs(this.yawRate * v) / (G * (P.grip ?? 1.1)));
+    const available = traction * Math.sqrt(1 - lateral * lateral);
+    drive = Math.min(drive, P.accel * available);
+    const brakeA = brake * P.brake * available * (this.pitch > .05 ? .5 : 1);
+    const load = Math.min(.94, Math.abs(drive - brakeA) / Math.max(1, P.brake * traction));
+    this.cornerGrip = Math.sqrt(1 - load * load);
 
     // ---------------- Ön kaldırma (yunuslama) ----------------
     // Torklar arka aks çevresinde, kütle başına (m²/s²).
@@ -286,7 +299,7 @@ export class Bike {
     if (this.driftBoost > 0) this.driftBoost = Math.max(0, this.driftBoost - dt);
     const resist = this.drag * v * v + (v > 0.1 ? 0.25 : 0) + engineBrake + roughR + driftDrag;
     // yokuş: yerçekiminin yol boyu payı (grade = eğim, + yokuş yukarı)
-    this.accel = drive + exitBoost - resist - brakeA - G * this.grade;
+    this.accel = this.airborne ? -this.drag * v * v : drive + exitBoost - resist - brakeA - G * this.grade;
     this.speed = Math.max(0, v + this.accel * dt);
     if (this.speed < 0.05 && gas < 0.05) this.speed = 0;
 
@@ -345,6 +358,7 @@ export class Bike {
     if (air) yawRate *= 0.4;
     const yawCap = 2.4 + 1.05 * this.drift;
     yawRate = Math.max(-yawCap, Math.min(yawCap, yawRate));
+    yawRate *= this.airborne ? 0 : this.cornerGrip;
     this.yawRate = yawRate;
     this.yaw += yawRate * dt;
 
@@ -362,7 +376,7 @@ export class Bike {
 
     // Süspansiyon: gazda arka çöker (burun kalkar), frende ön dalar
     const suspT = Math.max(-0.05, Math.min(0.03, this.accel * 0.0035));
-    this.susp += (suspT - this.susp) * Math.min(1, 6 * dt);
+    this.#suspend(suspT, dt);
 
     this.#move(dt);
     this.#visuals(dt, input);
@@ -384,7 +398,7 @@ export class Bike {
     // Tutunma: araca özgü; ıslakta ve toprakta azalır (ATV toprağa alışkın), frenlerken ön yük artar
     const grip = (P.grip ?? 0.78) * (1 - 0.18 * wet) * (1 - this.rough * (this.offroad || (this.quad && !this.car) ? 0.05 : 0.2))
       * (1 + 0.06 * Math.min(1, input.brake));
-    const latMax = (grip + 0.55 * this.drift) * G;
+    const latMax = (grip + 0.55 * this.drift) * G * this.cornerGrip;
     let target = want;
     let excess = 0;
     if (vs > 0.5) {
@@ -398,7 +412,7 @@ export class Bike {
     // Dönüş ataleti: ağır araç yavaş tepki verir, el freninde arka hemen savrulur
     const resp = (P.yawResp ?? 9) * (1 + 0.8 * this.drift) * (1 + 0.6 * smooth(4, 0, vs));
     this.yawRate += (target - this.yawRate) * Math.min(1, resp * dt);
-    this.yaw += this.yawRate * dt;
+    if (!this.airborne) this.yaw += this.yawRate * dt;
     const yawRate = this.yawRate;
     const slipScale = this.car ? 1.25 : 1.05;
     const slipTarget = this.drift > 0.02
@@ -419,7 +433,7 @@ export class Bike {
     // Süspansiyon: gazda arka çöker, frende burun dalar (araba daha belirgin)
     const sk = this.car ? 0.0045 : 0.003;
     const suspT = Math.max(this.car ? -0.055 : -0.04, Math.min(0.03, this.accel * sk));
-    this.susp += (suspT - this.susp) * Math.min(1, (this.car ? 5 : 6) * dt);
+    this.#suspend(suspT, dt);
   }
 
   /** Geri: fren geri götürür, gaz durdurur; durunca gazla ileri vitese geçer */
@@ -430,7 +444,9 @@ export class Bike {
     let a = (this.speed < vmax ? push : 0) - input.gas * P.brake * 0.6 - (this.speed > 0.05 ? 0.8 : 0);
     // ileri yön yokuş yukarıysa (grade > 0) geri giderken yokuş aşağıdır: hızlanır
     if (this.speed > 0.05 || input.brake > 0.5) a += G * this.grade;
+    if (this.airborne) a = 0;
     this.accel = -a;
+    this.#suspend(-a * .003, dt);
     this.speed = Math.max(0, Math.min(vmax * 1.6, this.speed + a * dt));
     if (input.gas > 0.2 && this.speed < 0.15) {
       this.reverse = false;
@@ -440,7 +456,7 @@ export class Bike {
     if (this.speed < 0.05 && input.brake < 0.1) this.speed = 0;
     const steer = input.steer * this.steerMax;
     this.yawRate = (-this.speed * Math.tan(steer)) / this.wheelbase;
-    this.yaw += this.yawRate * dt;
+    if (!this.airborne) this.yaw += this.yawRate * dt;
     this.steer += (steer - this.steer) * Math.min(1, 12 * dt);
     this.lean -= this.lean * Math.min(1, 6 * dt);
     this.roll = this.lean;
@@ -473,9 +489,52 @@ export class Bike {
     this.pitchNode.rotation.x = px;
   }
 
+  #suspend(target, dt) {
+    const w = this.car ? 10 : 15;
+    this.suspRate += (w * w * (target - this.susp) - 1.35 * w * this.suspRate) * dt;
+    this.susp = Math.max(-.10, Math.min(.08, this.susp + this.suspRate * dt));
+  }
+
+  // Tepe ve tümsek çıkışında zemin alçalırsa düşey momentum korunur.
+  followHeight(height, dt) {
+    const p = this.object.position;
+    if (this.groundHeight === null || !dt || this.crashed) {
+      this.verticalSpeed = 0;
+      this.airborne = false;
+      p.y = height;
+    } else {
+      const next = p.y + this.verticalSpeed * dt - .5 * G * dt * dt;
+      if (next > height + (this.airborne ? 0 : .012) && this.speed > 1) {
+        p.y = next;
+        this.verticalSpeed -= G * dt;
+        this.airborne = true;
+      } else {
+        if (this.airborne) {
+          this.suspRate -= Math.min(.95, Math.max(0, -this.verticalSpeed) * .24);
+          this.verticalSpeed = 0;
+        }
+        const slopeSpeed = Math.max(-6, Math.min(8, (height - this.groundHeight) / dt));
+        // Lastik ve süspansiyon kısa darbelerin büyük kısmını emer.
+        const rise = this.verticalSpeed + (slopeSpeed - this.verticalSpeed) * (1 - Math.exp(-18 * dt));
+        this.verticalSpeed = Math.max(-6, Math.min(4, this.speed * .18, rise));
+        this.airborne = false;
+        p.y = height;
+      }
+    }
+    this.groundHeight = height;
+  }
+
   #move(dt) {
     const o = this.object;
     const v = this.speed * this.dir;
+    const m = this.impact;
+    this.yaw += m.spin * dt;
+    o.position.x += m.vx * dt;
+    o.position.z += m.vz * dt;
+    const damping = Math.exp(-dt * (this.crashed ? 2.2 : 3.6) * (1 - .35 * this.wetness));
+    m.vx *= damping;
+    m.vz *= damping;
+    m.spin *= damping;
     o.rotation.y = this.yaw + this.slip;
     o.position.x += -Math.sin(this.yaw) * v * dt;
     o.position.z += -Math.cos(this.yaw) * v * dt;

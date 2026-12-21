@@ -1,3 +1,5 @@
+import { solveContacts } from "./contacts.js";
+import { motion, recover } from "./impact.js";
 // Adrian Padros, Ablası için canını bile verir.
 // Akan trafik: araçlar şerit grafiğinde ilerler (city.json segs), kavşakta
 // rastgele yön seçer. Takip: IDM (akıllı sürücü modeli); öndeki araç, kırmızı
@@ -181,7 +183,8 @@ export class Traffic {
       const seg = this.segs[si];
       const s = 6 + R() * (seg.len - 12);
       if (this.cars.some((c) => c.seg === si && Math.abs(c.s - s) < 14)) continue;
-      const [x, z] = this.posAt(seg, s);
+      const [x, z, tx, tz] = this.posAt(seg, s);
+      const yaw = Math.atan2(-tx, -tz);
       if (avoid && Math.hypot(x - avoid[0], z - avoid[1]) < 35) continue;
       let r = R(), type = TYPES[0][0];
       for (const [n, w] of TYPES) { if ((r -= w) <= 0) { type = n; break; } }
@@ -190,7 +193,7 @@ export class Traffic {
       const maganda = type !== "van" && R() < 0.2;
       if (maganda) color.set(pick(R, ["#0d0d0f", "#f2f2f2", "#b30000", "#101830"]));
       const car = { type, slot: kind.n++, seg: si, s, v: seg.speed * (0.5 + R() * 0.4), next: -1,
-        len: kind.length, width: kind.width, x, z, yaw: 0, brake: false, color,
+        len: kind.length, width: kind.width, x, z, yaw, routeYaw: yaw, impact: motion(), brake: false, color,
         cautious: maganda ? 1.25 + R() * 0.2 : 0.85 + R() * 0.3,
         maganda, glow: new THREE.Color(pick(R, GLOW)), hornCool: R() * 4, blocked: 0 };
       car.next = this.chooseNext(si);
@@ -229,6 +232,8 @@ export class Traffic {
       bySeg.get(c.seg).push(c);
     }
     const bx = bike.object.position.x, bz = bike.object.position.z;
+    const clearance = bike.car ? (bike.spec.id === "impala" ? 3 : 2.5) : 1.2;
+    const grip = 1 - .21 * (bike.wetness || 0);
     for (const c of this.cars) {
       const seg = this.segs[c.seg];
       // Önündeki en yakın engel (yol boyu mesafe) ve hızı
@@ -265,11 +270,11 @@ export class Traffic {
         const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw);
         const dx = bx - c.x, dz = bz - c.z;
         const along = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
-        let d = along > 0 && along < 45 && lat < 1.9 ? Math.max(0.01, along - c.len / 2 - 1.2) : Infinity;
-        d = Math.min(d, this.#bikeOnPath(c, bx, bz));
+        let d = along > 0 && along < 45 && lat < 1.9 ? Math.max(0.01, along - c.len / 2 - clearance) : Infinity;
+        d = Math.min(d, this.#bikeOnPath(c, bx, bz, clearance));
         if (d < gap) {
           gap = d;
-          lv = Math.max(0, bike.speed * Math.cos(bike.yaw - c.yaw));
+          lv = Math.max(0, bike.speed * bike.dir * Math.cos(bike.yaw - c.yaw));
           byBike = d < 14;
         }
       }
@@ -280,9 +285,9 @@ export class Traffic {
         v0 = Math.min(v0, Math.sqrt(vn * vn + 2 * 2.2 * Math.max(0, rest - 2)));
       }
       const P = c.maganda ? IDM_M : IDM;
-      const sStar = P.s0 + Math.max(0, c.v * P.T + (c.v * (c.v - lv)) / (2 * Math.sqrt(P.a * P.b)));
+      const sStar = P.s0 + Math.max(0, c.v * P.T / grip + (c.v * (c.v - lv)) / (2 * Math.sqrt(P.a * P.b)));
       let acc = P.a * (1 - (c.v / Math.max(v0, 0.1)) ** 4 - (gap < 200 ? (sStar / Math.max(gap, 0.1)) ** 2 : 0));
-      acc = Math.max(-9, Math.min(P.a, acc));
+      acc = Math.max(-9 * grip, Math.min(P.a, acc));
       // Korna: motor önünü kesiyorsa sabırsızlanır; maganda yeşilde de çalar
       c.hornCool -= dt;
       c.blocked = byBike && c.v < 3 ? c.blocked + dt : 0;
@@ -291,6 +296,8 @@ export class Traffic {
         this.events.push({ x: c.x, z: c.z, maganda: c.maganda });
         c.hornCool = c.maganda ? 2.5 : 5;
       }
+      const m = c.impact;
+      if (m.brake > 0) acc = Math.min(acc, -7 * grip);
       c.brake = acc < -0.6 || c.v < 0.3;
       c.v = Math.max(0, c.v + acc * dt);
       c.s += c.v * dt;
@@ -301,17 +308,25 @@ export class Traffic {
         c.next = this.chooseNext(c.seg);
       }
       const [x, z, tx, tz] = this.posAt(this.segs[c.seg], c.s);
-      c.x = x; c.z = z;
+      recover(m, dt);
+      c.x = x + m.x; c.z = z + m.z;
       const yaw = Math.atan2(-tx, -tz);
-      let d = yaw - c.yaw;
+      let d = yaw - c.routeYaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      c.yaw += d * Math.min(1, dt * 10);
+      c.routeYaw += d * Math.min(1, dt * 10);
+      c.yaw = c.routeYaw + m.angle;
     }
+    if (!rideActive) this.finishStep();
+  }
+
+  finishStep(bike = null) {
+    const collision = solveContacts(this.cars, bike);
     this.#draw();
+    return collision;
   }
 
   /** Motor aracın önündeki yolun üstündeyse yol boyu uzaklık. */
-  #bikeOnPath(c, bx, bz) {
+  #bikeOnPath(c, bx, bz, clearance) {
     let seg = this.segs[c.seg], s = c.s, off = 0, next = c.next;
     for (let d = 1; d < 40; d += 1.5) {
       let ss = s + d - off;
@@ -325,7 +340,7 @@ export class Traffic {
         if (ss > seg.len) break;
       }
       const [x, z] = this.posAt(seg, ss);
-      if ((x - bx) ** 2 + (z - bz) ** 2 < 1.9 * 1.9) return Math.max(0.01, d - c.len / 2 - 1.2);
+      if ((x - bx) ** 2 + (z - bz) ** 2 < 1.9 * 1.9) return Math.max(0.01, d - c.len / 2 - clearance);
     }
     return Infinity;
   }
@@ -447,7 +462,10 @@ export class Traffic {
         nx = fx * s; nz = fz * s;
         x += nx * pl; z += nz * pl;
       }
-      return { x, z, nx, nz, car: [fx * c.v, fz * c.v] };
+      return { x, z, nx, nz, npc: c, car: [
+        -Math.sin(c.routeYaw) * c.v + c.impact.vx,
+        -Math.cos(c.routeYaw) * c.v + c.impact.vz,
+      ] };
     }
     return null;
   }
