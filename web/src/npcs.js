@@ -16,6 +16,21 @@ const HAIR = ["#1d1410", "#3b2416", "#6b4423", "#b8863b", "#111", "#7a2e1c"];
 const SHIRT = ["#c0392b", "#2c3e50", "#27ae60", "#f1c40f", "#8e44ad", "#ecf0f1", "#d35400", "#16a085", "#e84393", "#34495e"];
 const PANTS = ["#1f2a3a", "#2d2d2d", "#4a3b2a", "#3b4f6b", "#6b6b6b"];
 const SHOES = ["#141414", "#f2f2f2", "#5a3a22", "#202a44", "#8a1c1c"];
+const ELDER_HAIR = ["#e4e6eb", "#cfd4dc", "#b6bcc6"];
+const ELDER_SHIRT = ["#7d5a3c", "#556347", "#7e3b33", "#4a5368", "#a87e48", "#6b4f62"];
+const ELDER_HAT = ["#3b2c22", "#4b525c", "#6c4a32", "#8e5c38", "#2d343e"];
+const ELDER_CANE = ["#5a381d", "#3f2612", "#6e4624"];
+const DUTLUK_MAIN = "Buralar eskiden dutluktu, Motoriçem geldi şehir büyüdü!";
+const DUTLUK_LINES = [
+  DUTLUK_MAIN,
+  "Eskiden burada tek bir dut ağacı vardı, şimdi bulvar olmuş!",
+  "Motoriçem bu şehri şenlendirdi, maşallah!",
+  "Hey gidi günler, buralar hep dutluktu yeğenim!",
+];
+const DUTLUK_HONK = [
+  "Yavaş ol evladım, buralar eskiden dutluktu!",
+  "Korna çalma yeğenim, eskiden burada dut toplardık!",
+];
 const DIVA_LINES = ["Ben divayım!", "Ben divayım, çekil!", "Diva geçiyor!", "Gerçek Diva Motoriçe'dir!"];
 const MAN_LINES = ["Abi yavaş!", "Maganda mısın kardeşim?", "Oha, ne hız!", "Egzozu delik mi abi?", "Maganda!"];
 const WOMAN_FAST = ["Ayy bu motorcular da yok mu?", "Maganda!", "Ayy, ödüm koptu!"];
@@ -115,7 +130,7 @@ class Bubbles {
 function topAt(geo, h) { geo.translate(0, -h / 2, 0); return geo; } // menteşe üstte
 
 export class Crowd {
-  constructor(scene, city, sfx, { count = 50, shadows = true, far = 160 } = {}) {
+  constructor(scene, city, sfx, { count = 50, shadows = true, far = 160, spawn = null } = {}) {
     this.sfx = sfx;
     this.far = far;
     this.bubbles = new Bubbles(scene);
@@ -134,10 +149,19 @@ export class Crowd {
       return m;
     };
     const N = count;
-    // Eklemli gövde: uyluk/baldır/ayakkabı, üst kol/ön kol (el dahil), gövde, baş, saç, etek
+    const elderCount = N > 0 ? Math.min(N, Math.max(8, Math.round(N * 0.14))) : 0;
+    // Eklemli gövde: uyluk/baldır/ayakkabı, üst kol/ön kol (el dahil), gövde, baş, saç, etek + Eski Altaylı kasket & baston
     const fore = mergeGeometries([
       topAt(new THREE.BoxGeometry(0.085, 0.24, 0.09), 0.24),
       new THREE.BoxGeometry(0.08, 0.09, 0.05).translate(0, -0.28, -0.005),
+    ]);
+    const hatGeo = mergeGeometries([
+      new THREE.CylinderGeometry(0.132, 0.144, 0.065, 10),
+      new THREE.BoxGeometry(0.16, 0.024, 0.11).translate(0, -0.025, -0.105),
+    ]);
+    const caneGeo = mergeGeometries([
+      topAt(new THREE.CylinderGeometry(0.017, 0.013, 0.88, 6), 0.88),
+      new THREE.BoxGeometry(0.032, 0.032, 0.12).translate(0, -0.016, -0.04),
     ]);
     this.m = {
       thigh: mk(topAt(new THREE.BoxGeometry(0.14, LEG.thigh, 0.16), LEG.thigh), N * 2),
@@ -150,24 +174,58 @@ export class Crowd {
       cap: mk(new THREE.SphereGeometry(0.128, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), N, false),
       long: mk(new THREE.BoxGeometry(0.25, 0.34, 0.1), N, false),
       skirt: mk(new THREE.CylinderGeometry(0.19, 0.33, 0.46, 10, 1, true), N),
+      hat: mk(hatGeo, elderCount, false),
+      cane: mk(caneGeo, elderCount, false),
     };
     this.m.skirt.material.side = THREE.DoubleSide;
+    // Başlangıç bulvarına yakın bloklar: ilk Eski Altaylı ("dutlukçu") NPC'ler oyuncunun yolunda dolaşsın
+    const spX = spawn ? spawn[0] : -217;
+    const spZ = spawn ? spawn[2] : -17;
+    const nearPaths = [...this.paths].sort((a, b) => {
+      const da = Math.hypot((a[0] + a[2]) / 2 - (spX + 55), (a[1] + a[3]) / 2 - spZ);
+      const db = Math.hypot((b[0] + b[2]) / 2 - (spX + 55), (b[1] + b[3]) / 2 - spZ);
+      return da - db;
+    });
     this.peds = [];
+    this.elderLines = 0;
     for (let i = 0; i < N && this.paths.length; i++) {
-      const female = Math.random() < 0.5;
-      const path = this.paths[Math.floor(Math.random() * this.paths.length)];
+      const elder = i < elderCount;
+      const female = elder ? i % 2 === 1 : Math.random() < 0.5;
+      let path = this.paths[Math.floor(Math.random() * this.paths.length)];
+      let s0 = null;
+      let dir = Math.random() < 0.5 ? 1 : -1;
+      if (elder && i < 5 && nearPaths.length) {
+        // Başlangıç bulvarının kuzey/güney kaldırım ve yol kenarlarına yerleştir
+        path = nearPaths[i % Math.min(2, nearPaths.length)];
+        const w = path[2] - path[0], h = path[3] - path[1];
+        const southOfBulvar = path[1] > spZ; // güney bloğu: kuzey kenarı (s in [0, w]) bulvara bakar
+        const along = Math.max(8, Math.min(w - 8, 16 + i * 22));
+        s0 = southOfBulvar ? along : w + h + (w - along);
+        dir = i % 2 === 0 ? 1 : -1;
+      }
       const per = 2 * (path[2] - path[0] + path[3] - path[1]);
+      // Eski Altaylıların çoğu kaldırımdan hafifçe yol kenarına inip yolda dolaşır (bordürden ~0.55 m dışarıda)
+      const roadOff = elder && (i < 4 || Math.random() < 0.65) ? -2.25 : 0;
       this.peds.push({
-        female, diva: female && Math.random() < 0.45, skirt: female && Math.random() < 0.6,
-        path, per, s: Math.random() * per, dir: Math.random() < 0.5 ? 1 : -1,
-        v: 1.0 + Math.random() * 0.6, phase: Math.random() * 6, h: 0.92 + Math.random() * 0.14 - (female ? 0.05 : 0),
-        x: 0, y: CURB, z: 0, yaw: null, yawT: 0, cool: Math.random() * 5, down: false, panic: 0,
+        female, elder, roadOff, toldDutluk: false,
+        diva: !elder && female && Math.random() < 0.45,
+        skirt: female && Math.random() < (elder ? 0.75 : 0.6),
+        path, per, s: s0 !== null ? s0 : Math.random() * per, dir,
+        v: elder ? 0.74 + Math.random() * 0.24 : 1.0 + Math.random() * 0.6,
+        phase: Math.random() * 6,
+        h: (elder ? 0.88 + Math.random() * 0.08 : 0.92 + Math.random() * 0.14) - (female ? 0.05 : 0),
+        x: 0, y: roadOff < -1.7 ? 0.02 : CURB, z: 0, yaw: null, yawT: 0,
+        cool: elder && i < 5 ? 0.5 : Math.random() * 5, down: false, panic: 0,
         // animasyon durumu: walk | idle | react | panic; jest katmanı ve bakış
         state: "walk", stateT: 0, nextIdle: 8 + Math.random() * 50, spd: 0, k: Math.random(),
         gest: null, gT: 0, gDur: 0, gNext: null, look: 0, off: 0, offT: 0, nx: 0, nz: 0, faceBike: false,
         shoe: new THREE.Color(rnd(SHOES)),
-        skin: new THREE.Color(rnd(SKIN)), hair: new THREE.Color(rnd(HAIR)),
-        shirt: new THREE.Color(rnd(SHIRT)), pants: new THREE.Color(rnd(PANTS)),
+        skin: new THREE.Color(rnd(SKIN)),
+        hair: new THREE.Color(rnd(elder ? ELDER_HAIR : HAIR)),
+        shirt: new THREE.Color(rnd(elder ? ELDER_SHIRT : SHIRT)),
+        pants: new THREE.Color(rnd(PANTS)),
+        hat: elder ? new THREE.Color(rnd(ELDER_HAT)) : null,
+        cane: elder ? new THREE.Color(rnd(ELDER_CANE)) : null,
       });
     }
     this._m = new THREE.Matrix4();
@@ -192,9 +250,11 @@ export class Crowd {
     else if ((s -= w) < h) { x = x1; z = z0 + s; dx = 0; dz = 1; }
     else if ((s -= h) < w) { x = x1 - s; z = z1; dx = -1; dz = 0; }
     else { s -= w; x = x0; z = z1 - s; dx = 0; dz = -1; }
-    // yürüme çizgisine dik (sağ el) yön: kenara çekilme ofseti
+    // yürüme çizgisine dik (sağ el) yön: kenara çekilme + yol kenarı dolaşma ofseti
     p.nx = -dz; p.nz = dx;
-    p.x = x + p.nx * (p.off || 0); p.z = z + p.nz * (p.off || 0);
+    const totalOff = (p.off || 0) + (p.roadOff || 0);
+    p.x = x + p.nx * totalOff; p.z = z + p.nz * totalOff;
+    p.y = totalOff < -1.7 ? 0.02 : CURB;
     // three.js: yaw 0 = -Z'ye bakar; yürüyüş yönüne çevir
     p.yawT = Math.atan2(-dx * p.dir, -dz * p.dir);
   }
@@ -293,8 +353,23 @@ export class Crowd {
     if (!bike) return;
     // laf atma + jest
     if (p.cool <= 0 && p.panic <= 0) {
-      const col = p.female ? "#ff4fa3" : "#3fa9ff";
-      if (honk && db < 22) {
+      const col = p.elder ? "#f2ae2e" : p.female ? "#ff4fa3" : "#3fa9ff";
+      if (p.elder && honk && db < 26) {
+        const t = rnd(DUTLUK_HONK);
+        this.bubbles.say(t, p, 2.1 * p.h, col, 3.8);
+        if (!speak(t, { female: p.female, d: db, role: "elder" })) this.sfx?.chatter(db, p.female);
+        this.elderLines++;
+        p.cool = 7;
+        this.#stop(p, 3.2, "wave", true);
+      } else if (p.elder && db < 20) {
+        const t = !p.toldDutluk || Math.random() < 0.55 ? DUTLUK_MAIN : rnd(DUTLUK_LINES);
+        p.toldDutluk = true;
+        this.bubbles.say(t, p, 2.1 * p.h, col, 4.0);
+        if (!speak(t, { female: p.female, d: db, role: "elder" })) this.sfx?.chatter(db, p.female);
+        this.elderLines++;
+        p.cool = 10 + Math.random() * 5;
+        this.#stop(p, 3.8, "wave", true);
+      } else if (honk && db < 22) {
         const t = rnd(p.female ? HONK_W : HONK_M);
         this.bubbles.say(t, p, 2.05 * p.h, col);
         if (!speak(t, { female: p.female, d: db })) this.sfx?.chatter(db, p.female);
@@ -350,7 +425,7 @@ export class Crowd {
     const M = this.m;
     this.t += dt;
     const T = this.t;
-    let n2 = 0, n = 0, nLong = 0, nSkirt = 0;
+    let n2 = 0, n = 0, nLong = 0, nSkirt = 0, nHat = 0, nCane = 0;
     const { _m: m, _p: P, _q: q, _e: e, _v: v, _s: one, _k: K, _pose: pose, _base: base } = this;
     /** out = parent · T(x,y,z) · R(euler) */
     const chain = (out, parent, x, y, z, rx, ry, rz, order) => {
@@ -383,6 +458,7 @@ export class Crowd {
       // ---- poz: yürüyüş/koşu + durma + jest + bakış ----
       Object.assign(pose, base);
       gait(pose, p.phase, p.spd, { hip: p.diva ? 2 : p.female ? 1.4 : 1, arm: p.female ? 0.8 : 1 });
+      if (p.elder) pose.lean += 0.11; // hafif yaşlı duruşu
       idle(pose, T, p.k, 1 - smooth(0.05, 0.7, p.spd));
       if (p.gest) layer(pose, GESTURES[p.gest](p.gT, p.k), envelope(p.gT, p.gDur, 0.2, 0.3) * (p.gest === "panic" ? 0.8 : 1));
       pose.headYaw += p.look * 0.72;
@@ -391,13 +467,14 @@ export class Crowd {
       const hipY = Math.max(footDrop(pose.lThigh, pose.lKnee), footDrop(pose.rThigh, pose.rKnee));
 
       // ---- matrisler ----
-      P.compose(v.set(p.x, CURB, p.z), q.setFromEuler(e.set(0, p.yaw, 0)), one.set(p.h, p.h, p.h));
+      P.compose(v.set(p.x, p.y, p.z), q.setFromEuler(e.set(0, p.yaw, 0)), one.set(p.h, p.h, p.h));
       const pel = chain(K[0], P, 0, hipY, 0, 0, pose.pelvisYaw, pose.pelvisRoll, "YZX");
       const tor = chain(K[1], pel, 0, 0, 0, -pose.lean, pose.twist, pose.roll, "XYZ");
       put(M.torso, n, chain(m, tor, 0, 0.28, 0, 0, 0, 0, "XYZ"), p.shirt);
       const neck = chain(K[2], tor, 0, 0.58, 0, -pose.headPitch, pose.headYaw, pose.headRoll, "YXZ");
       put(M.head, n, chain(m, neck, 0, 0.13, 0, 0, 0, 0, "XYZ"), p.skin);
       put(M.cap, n, chain(m, neck, 0, 0.155, 0.01, -0.25, 0, 0, "XYZ"), p.hair);
+      if (p.elder) put(M.hat, nHat++, chain(m, neck, 0, 0.235, 0.0, -0.06, 0, 0, "XYZ"), p.hat);
       if (p.female) put(M.long, nLong++, chain(m, neck, 0, 0.04, 0.085, 0.08, 0, 0, "XYZ"), p.hair);
       if (p.skirt) put(M.skirt, nSkirt++, chain(m, pel, 0, -0.19, 0, 0, 0, 0, "XYZ"), p.shirt);
       const legC = p.skirt ? p.skin : p.pants;
@@ -406,7 +483,12 @@ export class Crowd {
         // kol: omuz → (yana açma, öne kaldırma) → dirsek
         const sh = chain(K[3], tor, side * 0.235, 0.53, 0, pose[L + "Pitch"], 0, side * pose[L + "Roll"], "ZXY");
         put(M.upper, n2, sh, p.shirt);
-        put(M.fore, n2, chain(m, sh, 0, -0.3, 0, pose[L + "Elbow"], 0, 0, "XYZ"), p.skin);
+        const fArm = chain(K[6], sh, 0, -0.3, 0, pose[L + "Elbow"], 0, 0, "XYZ");
+        put(M.fore, n2, fArm, p.skin);
+        if (p.elder && side === 1) {
+          // sağ elde baston: yürürken öne doğru hafif açıyla yere uzanır
+          put(M.cane, nCane++, chain(m, fArm, 0.02, -0.27, -0.04, -0.18, 0, 0, "XYZ"), p.cane);
+        }
         // bacak: kalça → diz → ayak (yere paralel kalır)
         const th = pose[L + "Thigh"], kn = pose[L + "Knee"];
         const hip = chain(K[4], pel, side * 0.09, 0, 0, th, 0, 0, "XYZ");
@@ -426,13 +508,14 @@ export class Crowd {
     for (const k of ["thigh", "shin", "shoe", "upper", "fore"]) set(M[k], n2);
     set(M.torso, n); set(M.head, n); set(M.cap, n);
     set(M.long, nLong); set(M.skirt, nSkirt);
+    set(M.hat, nHat); set(M.cane, nCane);
     this.bubbles.update(dt);
   }
 
   /** Test/hata ayıklama: durum sayıları */
   stats() {
-    const s = { walk: 0, idle: 0, react: 0, panic: 0, gest: 0, drawn: this.m.torso.count };
-    for (const p of this.peds) if (!p.down) { s[p.state]++; if (p.gest) s.gest++; }
+    const s = { walk: 0, idle: 0, react: 0, panic: 0, gest: 0, elders: 0, elderLines: this.elderLines, drawn: this.m.torso.count };
+    for (const p of this.peds) if (!p.down) { s[p.state]++; if (p.gest) s.gest++; if (p.elder) s.elders++; }
     return s;
   }
 }
@@ -540,7 +623,7 @@ export class Roaches {
       if (r.gossipIn > 0 && (r.gossipIn -= dt) <= 0) {
         if (talk && db < 40) {
           this.#say(r, ROACH_GOSSIP, db, 4.2);
-          if (!speak(ROACH_GOSSIP, { female: true, d: db, rate: 1.15, pitch: 1.7 })) this.sfx?.lululu(db);
+          if (!speak(ROACH_GOSSIP, { female: true, d: db, rate: 1.08, role: "roach" })) this.sfx?.lululu(db);
         }
       }
       if (talk && honk && db < 30 && r.honkCd <= 0) {

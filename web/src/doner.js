@@ -3,6 +3,7 @@
 // selam verir), yaklaşınca konuşur. Hepsi blender/shop_kit.py yerleşimini izler.
 // FoodShop ortak sınıf; her dükkânın replikleri ve usta hareketi CONFIG'te.
 import * as THREE from "three";
+import { speak } from "./voice.js";
 
 const CURB = 0.15;
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
@@ -101,9 +102,9 @@ export class FoodShop {
     this.bubblePos = { x: wp.x + fx * 6.4, y: wp.y, z: wp.z + fz * 6.4 };
   }
 
-  #say(text, d, dur = 3.0) {
+  #say(text, d, dur = 3.0, force = false) {
     this.bubbles?.say(text, this.inside ? this.pos : this.bubblePos, 1.95, this.cfg.color, dur);
-    this.sfx?.chatter?.(d);
+    if (!speak(text, { female: false, d, force, role: this.kind })) this.sfx?.chatter?.(d);
     this.wave = 2.4;
   }
 
@@ -217,7 +218,7 @@ export class FoodShop {
       this.buyCool = 0.6;
       this.cool = 3.5;
       this.sfx?.nope?.();
-      this.#say(rnd(this.cfg.broke), 5, 3.4);
+      this.#say(rnd(this.cfg.broke), 4, 3.4, true);
       return { denied: true, item };
     }
     this.buyCool = 0.35;
@@ -226,7 +227,7 @@ export class FoodShop {
     this.slice = 0;
     if (item.drink || this.cfg.drinks.includes(item.id)) this.sfx?.sip?.();
     else this.sfx?.sizzle?.();
-    this.#say(item.line, 5, 3.4);
+    this.#say(item.line, 4, 3.4, true);
     return item;
   }
 

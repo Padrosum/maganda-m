@@ -2,6 +2,7 @@
 // satıcı Kara Panter'i canlandırır (nefes, kuyruk, tespih, baş takibi, el
 // sallama), yaklaşınca / kornada / ayrılırken konuşturur ve hırlatır.
 import * as THREE from "three";
+import { speak } from "./voice.js";
 
 const CURB = 0.15;
 const GOLD = "#f2ae2e";
@@ -79,7 +80,7 @@ export class Tekel {
 
   #say(text, d, dur = 3.0) {
     this.bubbles?.say(text, this.bubblePos, 1.95, GOLD, dur);
-    this.sfx?.panther(d);
+    if (!speak(text, { female: false, d, role: "tekel" })) this.sfx?.panther(d);
     this.wave = 2.6;
   }
 
@@ -130,8 +131,9 @@ export class Tekel {
     const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
     const inside = Math.abs(lx) < 5.6 && lz > 0.35 && lz < 8.3;
     if (inside && !this.inside && this.cool <= 3) {
-      this.bubbles?.say(this.greetIn ? rnd(INSIDE_LINES) : INSIDE_LINES[0], this.pos, 1.95, GOLD, 3.2);
-      this.sfx?.panther(d);
+      const line = this.greetIn ? rnd(INSIDE_LINES) : INSIDE_LINES[0];
+      this.bubbles?.say(line, this.pos, 1.95, GOLD, 3.2);
+      if (!speak(line, { female: false, d, role: "tekel" })) this.sfx?.panther(d);
       this.wave = 2.6;
       this.greetIn = true;
       this.cool = 6;
@@ -182,7 +184,9 @@ export class Tekel {
       this.buyCool = 0.6;
       this.cool = 3.5;
       this.sfx?.nope?.();
-      this.bubbles?.say(rnd(NO_MONEY_LINES), this.inside ? this.pos : this.bubblePos, 1.95, GOLD, 3.4);
+      const line = rnd(NO_MONEY_LINES);
+      this.bubbles?.say(line, this.inside ? this.pos : this.bubblePos, 1.95, GOLD, 3.4);
+      speak(line, { female: false, d: 3, force: true, role: "tekel" });
       return { denied: true, item };
     }
     this.buyCool = 0.35;
@@ -190,6 +194,7 @@ export class Tekel {
     this.cool = 4.5;
     this.sfx?.sip?.();
     this.bubbles?.say(item.line, this.inside ? this.pos : this.bubblePos, 1.95, GOLD, 3.4);
+    speak(item.line, { female: false, d: 3, force: true, role: "tekel" });
     return item;
   }
 

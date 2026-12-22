@@ -2,6 +2,7 @@
 // (Park 0) yerleştirir, kürsüdeki Başkan'ı ve önündeki coşkulu kalabalığı
 // canlandırır; yaklaşınca ve kornaya basınca sloganlar attırır.
 import * as THREE from "three";
+import { speak } from "./voice.js";
 
 const CURB = 0.21; // park çimi + bordür üstü (0.15 + 0.06)
 const GOLD = "#f2ae2e";
@@ -155,7 +156,7 @@ export class Rally {
 
   #sayLeader(text, d, dur = 3.2) {
     this.bubbles?.say(text, this.speechPos, 0.25, GOLD, dur);
-    this.sfx?.megaphone?.(d);
+    if (!speak(text, { female: false, d: d * 0.65, role: "adrian" })) this.sfx?.megaphone?.(d);
     setTimeout(() => this.sfx?.rallyCheer(d), 1400); // Başkan konuşur, kalabalık coşar
     this.cheer = 2.8;
   }
@@ -197,7 +198,10 @@ export class Rally {
     if (honk && d < 60) {
       this.#sayLeader(rnd(HONK_SPEECH), d, 3.0);
       const u = this.crowdUnits[Math.floor(Math.random() * this.crowdUnits.length)];
-      if (u) this.bubbles?.say(rnd(CROWD_LINES), { x: u.wx, y: CURB + 1.55, z: u.wz }, 0.2, PINK, 2.2);
+      if (u) {
+        const line = rnd(CROWD_LINES);
+        this.bubbles?.say(line, { x: u.wx, y: CURB + 1.55, z: u.wz }, 0.2, PINK, 2.2);
+      }
       this.cool = 4.0;
       this.crowdCool = 2.8;
       return;
@@ -212,7 +216,11 @@ export class Rally {
 
     if (this.crowdCool <= 0) {
       const u = this.crowdUnits[Math.floor(Math.random() * this.crowdUnits.length)];
-      if (u) this.bubbles?.say(rnd(CROWD_LINES), { x: u.wx, y: CURB + 1.55, z: u.wz }, 0.2, PINK, 2.3);
+      if (u) {
+        const line = rnd(CROWD_LINES);
+        this.bubbles?.say(line, { x: u.wx, y: CURB + 1.55, z: u.wz }, 0.2, PINK, 2.3);
+        speak(line, { female: Math.random() < 0.5, d: d * 0.8 });
+      }
       this.crowdCool = 3.8;
     }
   }

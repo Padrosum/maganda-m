@@ -63,7 +63,7 @@ import { Sea } from "./sea.js";
 import { Radar, RADARS, CHECKPOINTS, Checkpoints, addHighway, ticket } from "./radar.js";
 import { GetUp } from "./getup.js";
 installGrade(); // CustomToneMapping kancası ilk gölgelendirici derlemesinden önce
-import { speak, hush } from "./voice.js";
+import { speak, hush, attachVoiceContext, voiceStats } from "./voice.js";
 import { Body, J } from "./body.js";
 import { Blood } from "./gore.js";
 import { Radio, STATIONS } from "./radio.js";
@@ -382,7 +382,7 @@ goldPlaques(scene, cityData.gold_statue);
 // Açık arazi girişleri: tepe yolunun başı ve Dağ Terası'nın yanı (şehre bakar)
 offroadSigns(scene, cityMap.ground.offroad.flatMap((r) => [[r[0] + 520, r[1] + 9], [r[0] + 270, r[1] + 32]])
   .map(([x, z]) => ({ x, z, y: cityMap.ground.terrainAt(x, z) - 0.1, yaw: Math.PI })));
-const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 48 : 120, shadows: !mobile, far: mobile ? 110 : 180 });
+const crowd = new Crowd(scene, cityData, sfx, { count: params.has("nonpc") ? 0 : mobile ? 48 : 120, shadows: !mobile, far: mobile ? 110 : 180, spawn: trackData.spawn.position });
 crowd.camera = camera;
 // Hamam böcekleri: Altay'ın arsaları ve parkları, doğuşa yakın olandan başlayarak sırayla
 const roachAreas = (() => {
@@ -966,7 +966,7 @@ function updatePolice(dt) {
     renderMaganda(true);
     toast("🚔 Yakalandın!", `Ceza −${fine} ₺${lost ? ` · Maganda puanı −${lost}` : ""}`);
     crowd.bubbles.say("Ehliyet, ruhsat!", playerState(), 2.6, "#7fb2ff", 3);
-    speak("Ehliyet, ruhsat lütfen!", { force: true });
+    speak("Ehliyet, ruhsat lütfen!", { force: true, female: false, role: "police" });
     buzz([80, 60, 80]);
     report("busted", { stars: r.busted, fine });
   } else if (r.escaped) {
@@ -979,8 +979,8 @@ function updatePolice(dt) {
   }
   if (r.line && r.linePos) {
     crowd.bubbles.say(r.line, r.linePos, 3.2, "#7fb2ff", 2.6);
-    sfx.megaphone?.(Math.hypot(r.linePos.x - camera.position.x, r.linePos.z - camera.position.z));
-    speak(r.line, { rate: 1.05 });
+    const pd = Math.hypot(r.linePos.x - camera.position.x, r.linePos.z - camera.position.z);
+    if (!speak(r.line, { female: false, d: pd * 0.7, rate: 1.04, role: "police" })) sfx.megaphone?.(pd);
   }
   if ((goreFrame & 7) === 0 || r.busted || r.escaped) renderWanted();
   return r.siren;
@@ -1380,7 +1380,8 @@ const AMB_LINES = [
 ];
 const CUTS = {
   odul: {
-    url: "./assets/cutscene.glb", lines: CUT_LINES, video: "./assets/cutscenes/odul.mp4?v=20261219c",
+    url: "./assets/cutscene.glb", lines: CUT_LINES, video: "./assets/cutscenes/odul.mp4?v=20261222",
+    voice: { female: false, role: "adrian", rate: 1.0 },
     place(root) {
       const G = cityData.gold_statue;
       root.position.set(G.p[0], G.y - 2.4, G.p[1]);
@@ -1393,7 +1394,8 @@ const CUTS = {
     },
   },
   aglama: {
-    url: "./assets/cutscene_office.glb", lines: OFFICE_LINES, video: "./assets/cutscenes/aglama.mp4?v=20261219c",
+    url: "./assets/cutscene_office.glb", lines: OFFICE_LINES, video: "./assets/cutscenes/aglama.mp4?v=20261222",
+    voice: { female: false, role: "adrian", rate: 0.96 },
     // kapalı oda: şehrin çok uzağında (gölge kamerasının dışında), kendi ışığıyla
     place(root) {
       root.position.set(3000, 0, 3000);
@@ -1406,7 +1408,7 @@ const CUTS = {
     done() { toast("Başkan Adrian çok üzgün", "Yayalara dikkat et, yavaş sür"); },
   },
   ambulans: {
-    url: "./assets/cutscene_ambulance.glb?v=20261219", lines: AMB_LINES, where: "dead", video: "./assets/cutscenes/ambulans.mp4?v=20261219c",
+    url: "./assets/cutscene_ambulance.glb?v=20261219", lines: AMB_LINES, where: "dead", video: "./assets/cutscenes/ambulans.mp4?v=20261222",
     // akşam sokağı: diğer setlerin uzağında; sokak lambaları ve tepe lambası ışıkları
     place(root) {
       root.position.set(3000, 0, -3000);
@@ -1449,8 +1451,8 @@ const CUTS = {
     },
   },
   giris: {
-    url: "./assets/cutscene_intro.glb?v=20261219k", lines: GIRIS_LINES, where: "garage", video: "./assets/cutscenes/giris.mp4?v=20261219c",
-    voice: { female: false, pitch: 0.82, rate: 0.96 },
+    url: "./assets/cutscene_intro.glb?v=20261219k", lines: GIRIS_LINES, where: "garage", video: "./assets/cutscenes/giris.mp4?v=20261222",
+    voice: { female: false, role: "adrian", pitch: 0.82, rate: 0.98 },
     // açık sokak: şehrin ve makam odasının uzağında, kendi ışığıyla
     place(root) {
       root.position.set(-3000, 0, 3000);
@@ -1476,12 +1478,22 @@ function openCutVideo(url) {
       v.oncanplay = v.onerror = null;
       if (!ok) { stopCutVideo(); res(null); return; }
       v.hidden = false;
-      v.play().then(() => res(v), () => { stopCutVideo(); res(null); });
+      v.muted = false;
+      v.volume = 1;
+      $("cut-unmute").hidden = true;
+      v.play().then(() => res(v), () => {
+        // Tarayıcı ilk açılışta sesli autoplay'i engelledi: sessiz başlat, "Sesi aç" göster
+        v.muted = true;
+        v.play().then(() => {
+          $("cut-unmute").hidden = false;
+          res(v);
+        }, () => { stopCutVideo(); res(null); });
+      });
     };
     const timer = setTimeout(() => finish(false), 12000);
     v.oncanplay = () => finish(true);
     v.onerror = () => finish(false);
-    v.muted = true;
+    v.muted = false;
     v.src = url;
     v.load();
   });
@@ -1489,8 +1501,18 @@ function openCutVideo(url) {
 function stopCutVideo() {
   cutVideo.pause();
   cutVideo.hidden = true;
+  $("cut-unmute").hidden = true;
   if (cutVideo.getAttribute("src")) { cutVideo.removeAttribute("src"); cutVideo.load(); }
 }
+$("cut-unmute").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (!cut?.video) return;
+  cut.video.muted = false;
+  cut.video.volume = 1;
+  cut.video.play().catch(() => {});
+  $("cut-unmute").hidden = true;
+  hush();
+});
 function abortCutscene() {
   cutGen++;
   cutBusy = false;
@@ -1623,8 +1645,11 @@ function cutLines() {
     const [, who, text] = L[i] || [];
     if (text) {
       $("cut-sub").innerHTML = `<b>${who}:</b> ${text}`;
-      const v = L[i][3] || cut.C.voice || {};
-      speak(text, { force: true, female: v.female ?? true, rate: v.rate ?? 1.0, pitch: v.pitch ?? 0.9 });
+      // MP4 ara sahne kendi gömülü sesini çalıyorsa çift ses üretme; GLB yedeğinde ya da sessizde speak() kullan
+      if (!cut.video || cut.video.muted) {
+        const v = L[i][3] || cut.C.voice || {};
+        speak(text, { force: true, female: v.female ?? true, rate: v.rate ?? 1.0, pitch: v.pitch ?? 0.9, role: v.role ?? "" });
+      }
     }
   }
 }
@@ -1890,7 +1915,7 @@ function getUp() {
 $("crash-prompt").addEventListener("click", () => (bike.wrecked ? repairCar() : getUp()));
 $("horn").addEventListener("pointerdown", (e) => { e.stopPropagation(); playerHorn(); });
 $("radio").addEventListener("pointerdown", (e) => { e.stopPropagation(); cycleRadio(); });
-const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); };
+const startAudio = () => { engine.start(); engine.setEngine(bike.phys.engine); attachVoiceContext(engine.ctx); };
 input.firstGesture = startAudio;
 addEventListener("pointerdown", startAudio, { once: true });
 addEventListener("touchend", startAudio, { once: true }); // iOS Safari sesi dokunma bitince açar
@@ -2919,5 +2944,5 @@ window.pmg = {
   set money(v) { money = Math.max(0, Math.round(v)); store.set("money", money); renderMoney(); },
   radio, cycleRadio, weather, ragdoll, getUp, blood, corpses, hurt, runOver,
   get hp() { return hp; }, set hp(v) { hp = v; renderHp(); }, get dead() { return dead; }, get runOvers() { return runOvers; },
-  get orbit() { return orbit; }, set orbit(v) { orbit = v; }, net,
+  get orbit() { return orbit; }, set orbit(v) { orbit = v; }, net, speak, voiceStats,
 };

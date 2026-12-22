@@ -451,6 +451,9 @@ kbd { font: inherit; font-size: 0.8em; padding: 1px 6px; border-radius: 4px; bor
 #cut-sub b { color: #ffcf3a; }
 #cut-skip { position: absolute; right: 18px; top: calc(12vh + 12px); pointer-events: auto; padding: 8px 14px; border-radius: 4px;
   border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.5); color: #fff; font-size: 16px; }
+#cut-unmute { position: absolute; left: 18px; top: calc(12vh + 12px); pointer-events: auto; padding: 8px 14px; border-radius: 4px;
+  border: 1px solid rgba(255,207,58,.65); background: rgba(0,0,0,.65); color: #ffcf3a; font-size: 16px; font-weight: 600; cursor: pointer; }
+#cut-unmute[hidden] { display: none; }
 
 /* Araba hasarı */
 #dmg-meter { position: absolute; right: calc(var(--pad-r, 16px) + 4px); top: 300px; width: 110px; padding: 4px 8px; border-radius: 4px;
