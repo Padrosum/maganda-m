@@ -21,4 +21,5 @@ Third-party components keep their own licenses:
 - Draco decoder (web/vendor/three/addons/libs/draco) — Apache License 2.0
 - PeerJS (web/vendor/peerjs) — MIT, see web/vendor/peerjs/LICENSE
 - Barlow Condensed font (web/fonts) — SIL Open Font License 1.1, see web/fonts/OFL.txt
+- Jersey 10 font (web/acilis) — SIL Open Font License 1.1, see web/acilis/OFL-Jersey10.txt
 - Female voice clips (web/assets/voices/f_*.mp3) — generated with EMA Lightning (Apache License 2.0)

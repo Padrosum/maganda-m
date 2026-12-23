@@ -244,6 +244,17 @@
     <button id="shop-touch" class="touch-only" type="button" hidden><span aria-hidden="true">🍺</span>Tekel</button>
     <div id="shop-panel" hidden></div>
 
+    <script>
+      // Padros Gaming açılışı: oyun arkada yüklenirken görünür, tuş ya da dokunuş geçer (testlerde çıkmaz)
+      if (!/[?&](nocut|auto|nomenu)\b/.test(location.search)) {
+        const h = document.documentElement.classList;
+        h.add("acilis");
+        window.acilis = import("./acilis/padros-acilis.js?v=20261223")
+          .then((m) => m.padrosAcilis({ kap: document.getElementById("app") }))
+          .catch((e) => console.warn("açılış", e))
+          .finally(() => h.remove("acilis"));
+      }
+    </script>
     <div id="loading"><span class="wordmark">MAGANDA</span><span class="load-sub">Motoriçe</span><div id="load-text">Yükleniyor</div><div class="load-made"><b>p3ge</b> motoru ile yapılmıştır</div></div>
     <div id="fade"></div>
     <div id="radar-flash"></div>

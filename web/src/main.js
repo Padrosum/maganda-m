@@ -2839,7 +2839,7 @@ $("loading").classList.add("done");
 if (params.has("nomenu")) startRide();
 else {
   renderGarage();
-  if (!params.has("nocut") && !params.has("auto")) playCutscene("giris");
+  if (!params.has("nocut") && !params.has("auto")) Promise.resolve(window.acilis).then(() => playCutscene("giris"));
 }
 
 let last = performance.now();
