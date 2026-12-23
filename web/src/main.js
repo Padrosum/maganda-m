@@ -801,7 +801,7 @@ function updateGore(dt) {
     const d = ambulance ? ambulance.update(dt, camera.position) : Infinity;
     // tek siren sesi: en yakındaki; polis yakında "yelp" (hızlı) çalar
     if (dp < d) sfx.siren(dp, dp < 60 ? 2 : 1);
-    else sfx.siren(d, ambulance.state === "coming" && ambulance.remaining < 50 ? 2 : 1);
+    else sfx.siren(d, ambulance?.state === "coming" && ambulance.remaining < 50 ? 2 : 1);
   }
 }
 function renderDeadText() {
